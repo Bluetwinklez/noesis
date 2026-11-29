@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import { FileText, Plus, LayoutTemplate } from 'lucide-react';
+import { FileText, Plus, LayoutTemplate, FileUp } from 'lucide-react';
 import { repos, useApp, wsId } from '../../app/state';
 import { useT } from '../../i18n';
 import { Button, EmptyState, Input, PageHeader, Select, useAsync, cx } from '../../components/ui';
 import { createPage } from '../actions';
 import { relativeTime } from '../../lib/util';
 import type { DocNode } from '../../core/doc';
+import { PdfNoteImport } from './PdfNoteImport';
 
 type SortKey = 'updated' | 'created' | 'title';
 
@@ -14,6 +15,7 @@ export default function NotesPage() {
   const lang = useApp((s) => s.lang);
   const version = useApp((s) => s.version);
   const navigate = useApp((s) => s.navigate);
+  const [importOpen, setImportOpen] = useState(false);
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<SortKey>('updated');
   const [tag, setTag] = useState('');
@@ -34,11 +36,17 @@ export default function NotesPage() {
         title={t('nav.notes')}
         subtitle={`${list.length}`}
         actions={
-          <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => void createPage()}>
-            {t('nav.newPage')}
-          </Button>
+          <>
+            <Button icon={<FileUp className="size-4" />} onClick={() => setImportOpen(true)} disabled={importOpen} aria-expanded={importOpen}>
+              {t('notes.pdfImport')}
+            </Button>
+            <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => void createPage()}>
+              {t('nav.newPage')}
+            </Button>
+          </>
         }
       />
+      {importOpen ? <PdfNoteImport close={() => setImportOpen(false)} /> : null}
       {data?.templates.length ? (
         <div className="mb-6">
           <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-faint">
