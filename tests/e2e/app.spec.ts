@@ -198,6 +198,27 @@ test('create nested formatted pages that survive a restart', async ({ page }) =>
   await expect(page.getByText('Child page').first()).toBeVisible();
 });
 
+test('Notes imports only selected PDF pages as editable text', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await page.getByRole('button', { name: 'Notes', exact: true }).click();
+  await page.getByRole('button', { name: 'Import PDF as note' }).click();
+  await page.getByLabel('PDF file', { exact: true }).setInputFiles(join(FIX, 'sample.pdf'));
+  await page.getByLabel('Pages (leave blank for all)').fill('3');
+  await page.getByRole('button', { name: 'Create note from PDF' }).click();
+  await expect(page.getByRole('alert')).toContainText('Choose valid page numbers');
+  await page.getByLabel('Pages (leave blank for all)').fill('2');
+  await page.getByRole('button', { name: 'Create note from PDF' }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('sample');
+  await expect(editor(page)).toContainText('PDF page 2');
+  await expect(editor(page)).toContainText('Calvin cycle');
+  await expect(editor(page)).not.toContainText('thylakoid membranes');
+  await page.reload();
+  await page.getByRole('button', { name: 'Notes', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: /sample/ }).click();
+  await expect(editor(page)).toContainText('Calvin cycle');
+});
+
 test('import a PDF, inspect extracted text and find it in search', async ({ page }) => {
   await freshApp(page);
   await onboard(page);

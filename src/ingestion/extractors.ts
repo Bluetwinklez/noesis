@@ -178,7 +178,7 @@ export function extractCsv(bytes: Uint8Array): ExtractResult {
 
 // pdf.js is injected so the browser build can use its worker and Node tests can use the legacy build.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type PdfJs = { getDocument: (src: any) => { promise: Promise<any> } };
+export type PdfJs = { getDocument: (src: any) => { promise: Promise<any>; destroy?: () => Promise<void> } };
 let pdfjsLoader: (() => Promise<PdfJs>) | null = null;
 export function setPdfJsLoader(loader: () => Promise<PdfJs>) {
   pdfjsLoader = loader;
@@ -187,51 +187,86 @@ export function getPdfJsLoader() {
   return pdfjsLoader;
 }
 
-export async function extractPdf(bytes: Uint8Array, signal?: AbortSignal): Promise<ExtractResult> {
+interface PdfTextSelection {
+  pages: (total: number) => Iterable<number>;
+  maxCharacters: number;
+}
+
+export async function extractPdf(bytes: Uint8Array, signal?: AbortSignal, selection?: PdfTextSelection): Promise<ExtractResult> {
   if (!pdfjsLoader) throw new IngestionError('PDF support is not initialised.', 'extraction', 'unsupported');
   const pdfjs = await pdfjsLoader();
+  signal?.throwIfAborted();
+  const task = pdfjs.getDocument({ data: bytes.slice(), isEvalSupported: false, disableFontFace: true, useSystemFonts: false });
   let doc;
   try {
-    doc = await pdfjs.getDocument({ data: bytes.slice(), isEvalSupported: false, disableFontFace: true, useSystemFonts: false }).promise;
+    doc = await task.promise;
   } catch (e) {
+    await task.destroy?.().catch(() => {});
     const msg = (e as Error).message ?? '';
     if (/password/i.test(msg)) throw new IngestionError('This PDF is password-protected. Remove the password and import it again.', 'extraction', 'blocked');
     throw new IngestionError(`The PDF could not be read: ${msg || 'invalid structure'}.`, 'extraction', 'corrupt');
   }
-  const pages: PageText[] = [];
-  for (let i = 1; i <= doc.numPages; i++) {
-    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-    const page = await doc.getPage(i);
-    const content = await page.getTextContent();
-    let text = '';
-    let lastY: number | null = null;
-    for (const item of content.items as { str?: string; transform?: number[]; hasEOL?: boolean }[]) {
-      if (typeof item.str !== 'string') continue;
-      const y = item.transform?.[5] ?? null;
-      if (lastY !== null && y !== null && Math.abs(y - lastY) > 2 && !text.endsWith('\n')) text += '\n';
-      text += item.str;
-      if (item.hasEOL) text += '\n';
-      lastY = y;
+  try {
+    signal?.throwIfAborted();
+    if (selection) {
+      // PDF.js PermissionFlag.COPY (bit 5); null means no permission restrictions.
+      const permissions: number[] | null = await doc.getPermissions();
+      if (permissions !== null && !permissions.includes(16)) {
+        throw new IngestionError('This PDF does not allow copying text.', 'extraction', 'blocked');
+      }
     }
-    pages.push({ pageNumber: i, text: normalizeText(text) });
-    page.cleanup?.();
+    const pages: PageText[] = [];
+    let totalText = 0;
+    const count: number = doc.numPages;
+    // A generator keeps the existing full-document path from allocating an index array.
+    function* allPages() {
+      for (let n = 1; n <= count; n++) yield n;
+    }
+    for (const i of selection?.pages(count) ?? allPages()) {
+      signal?.throwIfAborted();
+      const page = await doc.getPage(i);
+      try {
+        const content = await page.getTextContent();
+        signal?.throwIfAborted();
+        let text = '';
+        let lastY: number | null = null;
+        for (const item of content.items as { str?: string; transform?: number[]; hasEOL?: boolean }[]) {
+          if (typeof item.str !== 'string') continue;
+          const y = item.transform?.[5] ?? null;
+          if (lastY !== null && y !== null && Math.abs(y - lastY) > 2 && !text.endsWith('\n')) text += '\n';
+          text += item.str;
+          if (item.hasEOL) text += '\n';
+          lastY = y;
+          if (selection && totalText + text.length > selection.maxCharacters) {
+            throw new IngestionError('The selected pages contain too much text for one note.', 'extraction', 'too_large');
+          }
+        }
+        text = normalizeText(text);
+        totalText += text.length;
+        pages.push({ pageNumber: i, text });
+      } finally {
+        page.cleanup?.();
+      }
+    }
+    if (totalText < (selection ? 1 : 20)) {
+      throw new IngestionError(
+        'No selectable text was found in this PDF and it could not be read with OCR.',
+        'extraction',
+        'empty',
+      );
+    }
+    const meta = await doc.getMetadata().catch(() => null);
+    signal?.throwIfAborted();
+    const info = (meta?.info ?? {}) as Record<string, unknown>;
+    return {
+      pages,
+      pageCount: count,
+      metadata: { author: info.Author ?? null, producer: info.Producer ?? null },
+      title: typeof info.Title === 'string' && info.Title.trim() ? info.Title.trim() : undefined,
+    };
+  } finally {
+    await doc.destroy?.();
   }
-  const meta = await doc.getMetadata().catch(() => null);
-  const info = (meta?.info ?? {}) as Record<string, unknown>;
-  await doc.destroy?.();
-  const totalText = pages.reduce((n, p) => n + p.text.length, 0);
-  if (totalText < 20)
-    throw new IngestionError(
-      'No selectable text was found in this PDF and it could not be read with OCR.',
-      'extraction',
-      'empty',
-    );
-  return {
-    pages,
-    pageCount: pages.length,
-    metadata: { author: info.Author ?? null, producer: info.Producer ?? null },
-    title: typeof info.Title === 'string' && info.Title.trim() ? info.Title.trim() : undefined,
-  };
 }
 
 export async function extractDocx(bytes: Uint8Array): Promise<ExtractResult> {
