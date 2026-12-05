@@ -575,6 +575,8 @@ test('today shortcut creates one daily note and the sidebar calendar navigates d
   await expect(page.getByRole('treeitem', { name: /Daily notes/ })).toBeVisible();
   await page.keyboard.press('Control+k');
   await page.getByLabel('Search or run a command…').fill("Open today's note");
+  // Wait for the filtered action before pressing Enter: pressing it while the list is still updating leaves the palette open.
+  await expect(page.getByRole('option', { name: /Open today's note/ }).first()).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(page.getByLabel('Page title')).toHaveValue(today.key);
   await expect(page.getByRole('treeitem', { name: new RegExp(today.key) })).toHaveCount(1);
@@ -945,4 +947,675 @@ test('the graph follows agent writes live, lists the activity of an agent and sw
   await expect(page.locator('aside').getByText('🤖 Claude Code')).toBeVisible();
   await page.getByRole('button', { name: '3D view' }).click();
   await expect(page.getByRole('img', { name: 'Knowledge Graph' })).toBeVisible();
+});
+
+function callMcpWithApproval(page: Page, name: string, args: Record<string, unknown>, client = 'Claude') {
+  return page.evaluate(
+    async ({ toolName, toolArgs, clientName }) => {
+      const serverModule = '/src/mcp/server.ts';
+      const hostModule = '/src/mcp/host.ts';
+      const { handleMcp } = (await import(/* @vite-ignore */ serverModule)) as typeof import('../../src/mcp/server');
+      const { createMcpContext, requestApproval } = (await import(/* @vite-ignore */ hostModule)) as typeof import('../../src/mcp/host');
+      const ctx = { ...createMcpContext(clientName), approve: requestApproval };
+      const res = await handleMcp(
+        { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: toolName, arguments: toolArgs } },
+        ctx,
+      );
+      const r = res!.result as { content: { text: string }[]; isError?: boolean };
+      return { isError: !!r.isError, text: r.content[0].text };
+    },
+    { toolName: name, toolArgs: args, clientName: client },
+  );
+}
+
+test('MCP page-management approvals localize previews, respect decline and apply changes', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  const { folderId, draftId } = await page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos; workspaceId: string; bump(): void } } }).__noesis.getState();
+    const folder = await state.repos.pages.create({ workspaceId: state.workspaceId, title: 'Folder' });
+    const draft = await state.repos.pages.create({
+      workspaceId: state.workspaceId,
+      title: 'Draft Note',
+      content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Original body text.' }] }] },
+    });
+    await state.repos.pages.create({ workspaceId: state.workspaceId, parentId: draft.id, title: 'Child Note' });
+    state.bump();
+    return { folderId: folder.id, draftId: draft.id };
+  });
+
+  await page.getByRole('treeitem', { name: /Draft Note/ }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Draft Note');
+  await expect(editor(page)).toContainText('Original body text.');
+  const dlg = page.getByRole('dialog');
+
+  // move_page: Decline leaves Folder childless, Allow moves Draft Note under Folder.
+  const moveDeclined = callMcpWithApproval(page, 'move_page', { page_id: draftId, parent_id: folderId });
+  await expect(dlg).toContainText('Claude asks to move “Draft Note”. Nothing changes unless you allow it.');
+  await expect(dlg.getByLabel('Proposed text')).toHaveText('Move under “Folder”');
+  await dlg.getByRole('button', { name: 'Decline', exact: true }).click();
+  expect((await moveDeclined).isError).toBe(true);
+  await expect(page.getByRole('treeitem', { name: /Folder/ })).not.toHaveAttribute('aria-expanded');
+
+  const moveAllowed = callMcpWithApproval(page, 'move_page', { page_id: draftId, parent_id: folderId });
+  await expect(dlg.getByLabel('Proposed text')).toHaveText('Move under “Folder”');
+  await dlg.getByRole('button', { name: 'Allow', exact: true }).click();
+  expect((await moveAllowed).isError).toBe(false);
+  await expect(page.getByRole('treeitem', { name: /Folder/ })).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Folder');
+
+  // rename_page: Decline keeps Draft Note, Allow renames in sidebar and open page.
+  const renameDeclined = callMcpWithApproval(page, 'rename_page', { page_id: draftId, title: 'Renamed Note' });
+  await expect(dlg).toContainText('Claude asks to rename “Draft Note”. Nothing changes unless you allow it.');
+  await expect(dlg.getByLabel('Proposed text')).toHaveText('Rename “Draft Note” to “Renamed Note”');
+  await dlg.getByRole('button', { name: 'Decline', exact: true }).click();
+  expect((await renameDeclined).isError).toBe(true);
+  await expect(page.getByRole('treeitem', { name: /Draft Note/ })).toBeVisible();
+  await expect(page.getByLabel('Page title')).toHaveValue('Draft Note');
+
+  const renameAllowed = callMcpWithApproval(page, 'rename_page', { page_id: draftId, title: 'Renamed Note' });
+  await expect(dlg.getByLabel('Proposed text')).toHaveText('Rename “Draft Note” to “Renamed Note”');
+  await dlg.getByRole('button', { name: 'Allow', exact: true }).click();
+  expect((await renameAllowed).isError).toBe(false);
+  await expect(page.getByRole('treeitem', { name: /Renamed Note/ })).toBeVisible();
+  await expect(page.getByLabel('Page title')).toHaveValue('Renamed Note');
+
+  // update_page with a title change discloses the rename in both dialog copy and preview.
+  const updateDeclined = callMcpWithApproval(page, 'update_page', {
+    page_id: draftId,
+    markdown: 'Approved replacement body.',
+    title: 'Replaced Note',
+  });
+  await expect(dlg).toContainText('Claude asks to REPLACE the entire content of “Renamed Note” and rename it to “Replaced Note”. Nothing changes unless you allow it.');
+  await expect(dlg.getByLabel('Proposed text')).toHaveText('Title: Renamed Note -> Replaced Note\n\nApproved replacement body.');
+  await dlg.getByRole('button', { name: 'Decline', exact: true }).click();
+  expect((await updateDeclined).isError).toBe(true);
+  await expect(editor(page)).toContainText('Original body text.');
+  await expect(page.getByLabel('Page title')).toHaveValue('Renamed Note');
+
+  const updateAllowed = callMcpWithApproval(page, 'update_page', {
+    page_id: draftId,
+    markdown: 'Approved replacement body.',
+    title: 'Replaced Note',
+  });
+  await expect(dlg.getByLabel('Proposed text')).toHaveText('Title: Renamed Note -> Replaced Note\n\nApproved replacement body.');
+  await dlg.getByRole('button', { name: 'Allow', exact: true }).click();
+  expect((await updateAllowed).isError).toBe(false);
+  await expect(page.getByLabel('Page title')).toHaveValue('Replaced Note');
+  await expect(page.getByRole('treeitem', { name: /Replaced Note/ })).toBeVisible();
+  await expect(editor(page)).toContainText('Approved replacement body.');
+  await expect(editor(page)).not.toContainText('Original body text.');
+
+  // trash_page: verify English preview, then switch UI to Turkish to check localized preview, Decline and Allow.
+  const trashEnDeclined = callMcpWithApproval(page, 'trash_page', { page_id: draftId });
+  await expect(dlg).toContainText('Claude asks to move “Replaced Note” to the trash (you can restore it later). Nothing changes unless you allow it.');
+  await expect(dlg.getByLabel('Proposed text')).toHaveText('Move “Replaced Note” and 1 sub-page to the trash.');
+  await dlg.getByRole('button', { name: 'Decline', exact: true }).click();
+  expect((await trashEnDeclined).isError).toBe(true);
+  await expect(page.getByRole('treeitem', { name: /Replaced Note/ })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Language', exact: true }).click();
+  await page.getByLabel('Language').selectOption('tr');
+  await expect(page.getByRole('heading', { name: 'Ayarlar', exact: true })).toBeVisible();
+
+  const trashTrDeclined = callMcpWithApproval(page, 'trash_page', { page_id: draftId });
+  await expect(dlg).toContainText('Claude, “Replaced Note” sayfasını çöpe taşımak istiyor (daha sonra geri yükleyebilirsin). Sen izin vermedikçe hiçbir şey değişmez.');
+  await expect(dlg.getByLabel('Önerilen metin')).toHaveText('“Replaced Note” sayfasını ve 1 alt sayfayı çöpe taşı.');
+  await dlg.getByRole('button', { name: 'Reddet', exact: true }).click();
+  expect((await trashTrDeclined).isError).toBe(true);
+  await expect(page.getByRole('treeitem', { name: /Replaced Note/ })).toBeVisible();
+
+  const trashTrAllowed = callMcpWithApproval(page, 'trash_page', { page_id: draftId });
+  await expect(dlg.getByLabel('Önerilen metin')).toHaveText('“Replaced Note” sayfasını ve 1 alt sayfayı çöpe taşı.');
+  await dlg.getByRole('button', { name: 'İzin ver', exact: true }).click();
+  expect((await trashTrAllowed).isError).toBe(false);
+  await expect(page.getByRole('treeitem', { name: /Replaced Note/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Çöp kutusu', exact: true }).click();
+  await expect(page.locator('main').getByRole('button', { name: /Replaced Note/ })).toBeVisible();
+});
+
+test('MCP update_page refreshes an open editor and typing afterwards does not restore old text', async ({ page }) => {
+  const db = await freshApp(page);
+  await onboard(page);
+  await newPage(page, 'Live Page');
+  await editor(page).click();
+  await page.keyboard.type('Old stale draft.');
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+
+  // Open a second page and keep Live Page open in the split pane.
+  await newPage(page, 'Side Page');
+  await editor(page).click();
+  await page.keyboard.type('Side note.');
+  const tabs = page.getByRole('navigation', { name: 'Open pages' });
+  await tabs.getByRole('button', { name: 'Live Page', exact: true }).locator('..').getByRole('button', { name: 'Toggle side-by-side view' }).click();
+  await expect(page.getByLabel('Page content')).toHaveCount(2);
+  const splitEditor = page.getByLabel('Page content').nth(1);
+  await expect(splitEditor).toContainText('Old stale draft.');
+
+  const liveId = await page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos; workspaceId: string } } }).__noesis.getState();
+    const list = await state.repos.pages.listTree(state.workspaceId);
+    return list.find((p) => p.title === 'Live Page')!.id;
+  });
+
+  // Type an unsaved change right before MCP update_page so a delayed autosave is pending.
+  await splitEditor.click();
+  await page.keyboard.type(' Unsaved tail.');
+
+  const updatePromise = callMcpWithApproval(page, 'update_page', {
+    page_id: liveId,
+    markdown: 'Brand new approved text.',
+  });
+  const dlg = page.getByRole('dialog');
+  await expect(dlg).toContainText('REPLACE');
+  await dlg.getByRole('button', { name: 'Allow', exact: true }).click();
+  expect((await updatePromise).isError).toBe(false);
+
+  await expect(splitEditor).toContainText('Brand new approved text.');
+  await expect(splitEditor).not.toContainText('Old stale draft.');
+  await expect(splitEditor).not.toContainText('Unsaved tail.');
+
+  // Typing afterwards must persist the replaced text plus the new edit without bringing old text back.
+  await splitEditor.click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Follow-up edit.');
+  await expect(splitEditor).toContainText('Follow-up edit.');
+  await page.waitForTimeout(650);
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await page.evaluate(async () => {
+    const modulePath = '/src/app/pendingWrites.ts';
+    const pending = await import(/* @vite-ignore */ modulePath);
+    await pending.flushAllWrites();
+  });
+
+  await page.goto(`/?db=${db}`);
+  await page.getByRole('treeitem', { name: /Live Page/ }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Live Page');
+  await expect(editor(page)).toContainText('Brand new approved text.');
+  await expect(editor(page)).toContainText('Follow-up edit.');
+  await expect(editor(page)).not.toContainText('Old stale draft.');
+  await expect(editor(page)).not.toContainText('Unsaved tail.');
+});
+
+test('rebuild search index in Settings -> Storage restores search and shows a summary toast', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await newPage(page, 'Index recovery note');
+  await editor(page).click();
+  await page.keyboard.type('Obsidian basalt needle for rebuild verification.');
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+
+  // Flush delayed editor/title saves, then clear search_index directly to simulate a stale index.
+  await page.evaluate(async () => {
+    const modulePath = '/src/app/pendingWrites.ts';
+    const pending = await import(/* @vite-ignore */ modulePath);
+    await pending.flushAllWrites();
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos; workspaceId: string } } }).__noesis.getState();
+    await state.repos.db.run('DELETE FROM search_index WHERE workspace_id = ?', [state.workspaceId]);
+    await state.repos.db.flushNow();
+  });
+
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.getByLabel('Search pages, notes, documents, tasks…').fill('basalt');
+  await expect(page.getByText('No results for "basalt"')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Storage & backups', exact: true }).click();
+  await page.getByRole('button', { name: 'Rebuild search index', exact: true }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Search index rebuilt: 1 page, 0 rows, 0 tasks, 0 notebooks, 0 chunks.' }),
+  ).toBeVisible();
+
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.getByLabel('Search pages, notes, documents, tasks…').fill('basalt');
+  await expect(page.getByRole('listbox')).toContainText('Index recovery note');
+});
+
+test('Settings -> Storage scans duplicate pages, redirects links and moves extra copies to trash', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+
+  const ids = await page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos; workspaceId: string; bump(): void } } }).__noesis.getState();
+    const { repos, workspaceId } = state;
+    const folder = await repos.pages.create({ workspaceId, title: 'Archive' });
+    const oldest = await repos.pages.create({ workspaceId, parentId: folder.id, title: 'Field Protocol' });
+    const extra = await repos.pages.create({ workspaceId, title: 'Field Protocol' });
+    const extraChild = await repos.pages.create({ workspaceId, parentId: extra.id, title: 'Extra Sub-note' });
+
+    await repos.db.run('UPDATE pages SET created_at = ? WHERE id = ?', [1_700_000_000_000, oldest.id]);
+    await repos.db.run('UPDATE pages SET created_at = ? WHERE id = ?', [1_700_000_100_000, extra.id]);
+
+    await repos.pages.saveContent(oldest.id, {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Standardised field sampling procedure for coastal marshes.' }] }],
+    });
+    await repos.pages.saveContent(extra.id, {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Standardised field sampling   procedure for coastal marshes.' }] }],
+    });
+    await repos.pages.saveContent(extraChild.id, {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Nested note under extra copy.' }] }],
+    });
+
+    const hub = await repos.pages.create({ workspaceId, title: 'Research Index' });
+    await repos.pages.saveContent(hub.id, {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'See ' },
+            { type: 'text', text: 'Field Protocol', marks: [{ type: 'link', attrs: { href: `noesis://page/${extra.id}` } }] },
+          ],
+        },
+      ],
+    });
+    await repos.db.flushNow();
+    state.bump();
+    return { oldestId: oldest.id, extraId: extra.id, extraChildId: extraChild.id, hubId: hub.id };
+  });
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Storage & backups', exact: true }).click();
+  await expect(page.getByLabel('Skip duplicate pages already in this workspace')).toBeChecked();
+
+  await page.getByRole('button', { name: 'Scan', exact: true }).click();
+  const list = page.getByRole('list', { name: 'Duplicate pages' });
+  await expect(list).toBeVisible();
+  await expect(list).toContainText('Field Protocol');
+  await expect(list).toContainText('2 copies');
+  await expect(list).toContainText('Archive');
+  await expect(list).toContainText('Workspace root');
+  await expect(list).toContainText('Keep (oldest)');
+
+  await list.getByRole('button', { name: 'Move extra copies to trash', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('Field Protocol');
+  await expect(dialog).toContainText('Research Index');
+  await dialog.getByRole('button', { name: 'Move extra copies to trash', exact: true }).click();
+
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Moved 1 extra copy to the trash and redirected links in 1 page.' }),
+  ).toBeVisible();
+  await expect(page.getByText('No duplicate pages found.', { exact: true })).toBeVisible();
+
+  const stateAfter = await page.evaluate(async ({ oldestId, extraId, extraChildId, hubId }) => {
+    const { repos } = (window as unknown as { __noesis: { getState(): { repos: Repos } } }).__noesis.getState();
+    const oldest = await repos.pages.get(oldestId);
+    const extra = await repos.pages.get(extraId);
+    const extraChild = await repos.pages.get(extraChildId);
+    const hub = await repos.pages.get(hubId);
+    const backlinks = await repos.pages.backlinks(oldestId);
+    return {
+      oldestDeleted: oldest?.deleted_at ?? null,
+      extraDeleted: extra?.deleted_at !== null,
+      extraChildDeleted: extraChild?.deleted_at !== null,
+      hubLinksOldest: hub?.content_json?.includes(`noesis://page/${oldestId}`) ?? false,
+      hubLinksExtra: hub?.content_json?.includes(`noesis://page/${extraId}`) ?? false,
+      backlinkIds: backlinks.map((b) => b.id),
+    };
+  }, ids);
+
+  expect(stateAfter).toEqual({
+    oldestDeleted: null,
+    extraDeleted: true,
+    extraChildDeleted: true,
+    hubLinksOldest: true,
+    hubLinksExtra: false,
+    backlinkIds: [ids.hubId],
+  });
+
+  // Trashed copy is restorable from Trash.
+  await page.getByRole('button', { name: 'Trash', exact: true }).click();
+  await expect(page.getByRole('main').getByText('Field Protocol')).toBeVisible();
+});
+
+test('Settings -> Storage checks link health, lists broken links and orphans, and opens the source page', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+
+  const ids = await page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos; workspaceId: string; bump(): void } } }).__noesis.getState();
+    const { repos, workspaceId } = state;
+    const target = await repos.pages.create({ workspaceId, title: 'Trashed Reference' });
+    const source = await repos.pages.create({ workspaceId, title: 'Research Overview' });
+    await repos.pages.saveContent(source.id, {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'See ' },
+            { type: 'text', text: 'Trashed Reference', marks: [{ type: 'link', attrs: { href: `noesis://page/${target.id}` } }] },
+          ],
+        },
+      ],
+    });
+    await repos.pages.trash(target.id);
+
+    const parent = await repos.pages.create({ workspaceId, title: 'Trashed Folder' });
+    const orphan = await repos.pages.create({ workspaceId, parentId: parent.id, title: 'Stranded Note' });
+    await repos.db.run('UPDATE pages SET deleted_at = ? WHERE id = ?', [Date.now(), parent.id]);
+
+    await repos.db.flushNow();
+    state.bump();
+    return { sourceId: source.id, targetId: target.id, parentId: parent.id, orphanId: orphan.id };
+  });
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Storage & backups', exact: true }).click();
+  await page.getByRole('button', { name: 'Check', exact: true }).click();
+
+  await expect(page.getByText('Found 1 broken link and 1 orphan page.', { exact: true })).toBeVisible();
+
+  const brokenList = page.getByRole('list', { name: 'Broken links' });
+  await expect(brokenList).toBeVisible();
+  await expect(brokenList).toContainText('Research Overview');
+  await expect(brokenList).toContainText('Trashed Reference');
+  await expect(brokenList).toContainText('In trash');
+
+  const orphanList = page.getByRole('list', { name: 'Orphan pages' });
+  await expect(orphanList).toBeVisible();
+  await expect(orphanList).toContainText('Stranded Note');
+  await expect(orphanList).toContainText('Trashed Folder');
+  await expect(orphanList).toContainText('In trash');
+
+  // Clicking a broken-link entry opens its source page.
+  await brokenList.getByRole('button', { name: 'Research Overview', exact: true }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Research Overview');
+
+  // Restoring the trashed target and parent resolves all link-health issues.
+  await page.evaluate(async ({ targetId, parentId }) => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos; bump(): void } } }).__noesis.getState();
+    await state.repos.pages.restore(targetId);
+    await state.repos.db.run('UPDATE pages SET deleted_at = NULL WHERE id = ?', [parentId]);
+    await state.repos.db.flushNow();
+    state.bump();
+  }, ids);
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Storage & backups', exact: true }).click();
+  await page.getByRole('button', { name: 'Check', exact: true }).click();
+  await expect(page.getByText('No broken links or orphan pages found.', { exact: true })).toBeVisible();
+});
+
+test('agent activity indicator appears on MCP writes and opens the filterable live activity timeline', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+
+  const mcpCall = (client: string, name: string, args: Record<string, unknown>) =>
+    page.evaluate(
+      async ({ client, name, args }) => {
+        const state = (window as unknown as { __noesis: { getState(): { repos: Repos; workspaceId: string } } }).__noesis.getState();
+        const serverModule = '/src/mcp/server.ts';
+        const hostModule = '/src/mcp/host.ts';
+        const { handleMcp } = (await import(/* @vite-ignore */ serverModule)) as typeof import('../../src/mcp/server');
+        const { notifyAgentWrite } = (await import(/* @vite-ignore */ hostModule)) as typeof import('../../src/mcp/host');
+        const res = await handleMcp(
+          { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
+          {
+            repos: state.repos,
+            workspaceId: state.workspaceId,
+            client,
+            approve: async () => true,
+            notify: (m) => notifyAgentWrite(client, m),
+          },
+        );
+        const r = res!.result as { content: { text: string }[] };
+        return JSON.parse(r.content[0].text) as Record<string, unknown>;
+      },
+      { client, name, args },
+    );
+
+  // No indicator before any agent activity.
+  await expect(page.getByRole('button', { name: /^Working:/ })).toHaveCount(0);
+
+  // First MCP write makes the top-bar indicator appear immediately.
+  const first = await mcpCall('Codex', 'create_page', { title: 'Agent Research Note', markdown: 'Initial findings.' });
+  await expect(page.getByRole('button', { name: /Working:.*Codex/ })).toBeVisible();
+
+  // Second agent writes appear in the indicator once the throttle interval elapses.
+  await mcpCall('Claude Code', 'append_to_page', { page_id: first.id as string, markdown: 'Additional evidence.' });
+  await mcpCall('Claude Code', 'create_page', { title: 'Claude Summary', markdown: 'Concise summary.' });
+  await expect(page.getByRole('button', { name: /Working:.*Claude Code/ })).toBeVisible({ timeout: 10_000 });
+
+  // Clicking the indicator opens the Activity panel in the Knowledge Graph.
+  await page.getByRole('button', { name: /^Working:/ }).click();
+  const timeline = page.getByRole('list', { name: 'Agent activity' });
+  await expect(timeline).toBeVisible();
+  await expect(timeline.getByRole('listitem')).toHaveCount(3);
+  await expect(timeline).toContainText('Agent Research Note');
+  await expect(timeline).toContainText('Claude Summary');
+
+  // An MCP write while the Activity panel is open updates the timeline live.
+  await mcpCall('Codex', 'rename_page', { page_id: first.id as string, title: 'Renamed Research Note' });
+  await expect(timeline.getByRole('listitem')).toHaveCount(4);
+  await expect(timeline.getByRole('listitem').first()).toContainText('Codex');
+  await expect(timeline.getByRole('listitem').first()).toContainText('renamed');
+  await expect(timeline.getByRole('listitem').first()).toContainText('Renamed Research Note');
+
+  // Filtering by agent narrows the timeline.
+  await page.getByLabel('Filter by agent').selectOption('Codex');
+  await expect(timeline.getByRole('listitem')).toHaveCount(2);
+  await expect(timeline).not.toContainText('Claude Summary');
+
+  // Combining the action filter narrows it further.
+  await page.getByLabel('Filter by action').selectOption('rename_page');
+  await expect(timeline.getByRole('listitem')).toHaveCount(1);
+  await expect(timeline.getByRole('listitem').first()).toContainText('Renamed Research Note');
+
+  // Clearing filters shows all entries again, and clicking an entry opens its page.
+  await page.getByLabel('Filter by agent').selectOption('');
+  await page.getByLabel('Filter by action').selectOption('');
+  await expect(timeline.getByRole('listitem')).toHaveCount(4);
+  await timeline.getByRole('button', { name: /Claude Summary/ }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Claude Summary');
+});
+
+test('sidebar context menu merges a page into a chosen target, redirects links, moves sub-pages and trashes the source', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+
+  const ids = await page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos; workspaceId: string; bump(): void } } }).__noesis.getState();
+    const { repos, workspaceId } = state;
+
+    const target = await repos.pages.create({ workspaceId, title: 'Coastal Ecology' });
+    await repos.pages.saveContent(target.id, {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Overview of coastal ecosystems.' }] }],
+    });
+
+    const source = await repos.pages.create({ workspaceId, title: 'Tidal Notes' });
+    await repos.pages.saveContent(source.id, {
+      type: 'doc',
+      content: [
+        { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Tidal Notes' }] },
+        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Estuary Patterns' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Neap and spring tide measurements.' }] },
+      ],
+    });
+
+    const child = await repos.pages.create({ workspaceId, parentId: source.id, title: 'Field Measurements' });
+    await repos.pages.saveContent(child.id, {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Salinity readings at low tide.' }] }],
+    });
+
+    const indexPage = await repos.pages.create({ workspaceId, title: 'Research Index' });
+    await repos.pages.saveContent(indexPage.id, {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'See ' },
+            { type: 'text', text: 'Tidal Notes', marks: [{ type: 'link', attrs: { href: `noesis://page/${source.id}` } }] },
+          ],
+        },
+      ],
+    });
+
+    await repos.db.flushNow();
+    state.bump();
+    return { targetId: target.id, sourceId: source.id, childId: child.id, indexId: indexPage.id };
+  });
+
+  // Open the source page first, then trigger "Merge into…" from its sidebar context menu.
+  const sourceItem = page.getByRole('treeitem', { name: /Tidal Notes/ });
+  await sourceItem.click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Tidal Notes');
+
+  await sourceItem.hover();
+  await sourceItem.getByRole('button', { name: 'Page actions' }).click();
+  await page.getByRole('menuitem', { name: 'Merge into…', exact: true }).click();
+
+  // Target picker opens, excludes the source and its own sub-page, and filters by query.
+  const picker = page.getByRole('dialog');
+  await expect(picker).toBeVisible();
+  await expect(picker).toContainText('Merge “Tidal Notes” into…');
+  await expect(picker.getByRole('button', { name: /Tidal Notes/ })).toHaveCount(0);
+  await expect(picker.getByRole('button', { name: /Field Measurements/ })).toHaveCount(0);
+  await picker.getByLabel('Filter pages…').fill('Coastal');
+  await picker.getByRole('button', { name: /Coastal Ecology/ }).click();
+
+  // Confirmation dialog opens; confirm the merge.
+  const confirm = page.getByRole('dialog');
+  await expect(confirm).toBeVisible();
+  await expect(confirm).toContainText('Merge “Tidal Notes” into “Coastal Ecology”');
+  await confirm.getByRole('button', { name: 'Merge', exact: true }).click();
+
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Merged “Tidal Notes” into “Coastal Ecology” and redirected links in 1 page.' }),
+  ).toBeVisible();
+
+  // Navigates to the target page with merged content, demoted heading, moved sub-page and redirected backlink.
+  await expect(page.getByLabel('Page title')).toHaveValue('Coastal Ecology');
+  const ed = editor(page);
+  await expect(ed).toContainText('Overview of coastal ecosystems.');
+  await expect(ed.locator('h2')).toHaveText('Tidal Notes');
+  await expect(ed.locator('h3')).toHaveText('Estuary Patterns');
+  await expect(ed).toContainText('Neap and spring tide measurements.');
+  await expect(page.getByRole('main')).toContainText('Field Measurements');
+  await expect(page.getByRole('main')).toContainText('Research Index');
+
+  // Source is removed from the sidebar tree and restorable from Trash.
+  await expect(page.getByRole('treeitem', { name: /Tidal Notes/ })).toHaveCount(0);
+
+  const after = await page.evaluate(async ({ targetId, sourceId, childId, indexId }) => {
+    const { repos } = (window as unknown as { __noesis: { getState(): { repos: Repos } } }).__noesis.getState();
+    const source = await repos.pages.get(sourceId);
+    const child = await repos.pages.get(childId);
+    const index = await repos.pages.get(indexId);
+    const backlinks = await repos.pages.backlinks(targetId);
+    return {
+      sourceDeleted: source?.deleted_at !== null,
+      childParentId: child?.parent_id ?? null,
+      indexPointsToTarget: index?.content_json?.includes(`noesis://page/${targetId}`) ?? false,
+      indexPointsToSource: index?.content_json?.includes(`noesis://page/${sourceId}`) ?? false,
+      backlinkIds: backlinks.map((b) => b.id),
+    };
+  }, ids);
+
+  expect(after).toEqual({
+    sourceDeleted: true,
+    childParentId: ids.targetId,
+    indexPointsToTarget: true,
+    indexPointsToSource: false,
+    backlinkIds: [ids.indexId],
+  });
+
+  await page.getByRole('button', { name: 'Trash', exact: true }).click();
+  await expect(page.getByRole('main').getByText('Tidal Notes')).toBeVisible();
+});
+
+test('Settings -> AI connections toggles MCP permissions and persists them across restarts', async ({ page }) => {
+  const db = await freshApp(page);
+  await onboard(page);
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'AI connections', exact: true }).click();
+
+  const createSwitch = page.getByRole('switch', { name: 'Create pages, tasks and clips' });
+  const modifySwitch = page.getByRole('switch', { name: 'Modify existing pages' });
+  const trashSwitch = page.getByRole('switch', { name: 'Move pages to trash' });
+
+  await expect(createSwitch).toHaveAttribute('aria-checked', 'true');
+  await expect(modifySwitch).toHaveAttribute('aria-checked', 'true');
+  await expect(trashSwitch).toHaveAttribute('aria-checked', 'true');
+
+  // Turn off modifying and trashing while keeping create enabled.
+  await modifySwitch.click();
+  await trashSwitch.click();
+  await expect(createSwitch).toHaveAttribute('aria-checked', 'true');
+  await expect(modifySwitch).toHaveAttribute('aria-checked', 'false');
+  await expect(trashSwitch).toHaveAttribute('aria-checked', 'false');
+
+  // Tool list in Settings reflects disabled groups immediately without hiding them.
+  await page.getByText('What assistants can do', { exact: true }).click();
+  const trashItem = page.locator('details li').filter({ has: page.locator('code', { hasText: /^trash_page$/ }) });
+  await expect(trashItem).toContainText('Disabled in Noesis settings (Settings -> AI connections)');
+  const createItem = page.locator('details li').filter({ has: page.locator('code', { hasText: /^create_page$/ }) });
+  await expect(createItem).not.toContainText('Disabled in Noesis settings');
+
+  // Wait until persisted in SQLite and flushed to IndexedDB before reloading.
+  await expect.poll(() => page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos } } }).__noesis.getState();
+    const saved = await state.repos.settings.get<{ mcpPermissions?: { create: boolean; modify: boolean; trash: boolean } }>('prefs', {});
+    await state.repos.db.flushNow();
+    return saved.mcpPermissions;
+  })).toEqual({ create: true, modify: false, trash: false });
+
+  // Reload and confirm the saved permission state survives a restart.
+  await page.goto(`/?db=${db}`);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'AI connections', exact: true }).click();
+
+  await expect(page.getByRole('switch', { name: 'Create pages, tasks and clips' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('switch', { name: 'Modify existing pages' })).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByRole('switch', { name: 'Move pages to trash' })).toHaveAttribute('aria-checked', 'false');
+});
+
+test('Settings -> Storage toggles "Take a backup before AI changes" and persists across restarts', async ({ page }) => {
+  const db = await freshApp(page);
+  await onboard(page);
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Storage & backups', exact: true }).click();
+
+  const snapshotSwitch = page.getByRole('switch', { name: 'Take a backup before AI changes' });
+  await expect(snapshotSwitch).toBeVisible();
+  await expect(snapshotSwitch).toHaveAttribute('aria-checked', 'true');
+
+  // Turn off the safety snapshot switch and wait for persistence in SQLite/IndexedDB.
+  await snapshotSwitch.click();
+  await expect(snapshotSwitch).toHaveAttribute('aria-checked', 'false');
+  await expect.poll(() => page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos } } }).__noesis.getState();
+    const saved = await state.repos.settings.get<{ backupBeforeAi?: boolean }>('prefs', {});
+    await state.repos.db.flushNow();
+    return saved.backupBeforeAi;
+  })).toBe(false);
+
+  // Reload and verify the off state survived a restart.
+  await page.goto(`/?db=${db}`);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Storage & backups', exact: true }).click();
+
+  const afterReload = page.getByRole('switch', { name: 'Take a backup before AI changes' });
+  await expect(afterReload).toHaveAttribute('aria-checked', 'false');
+
+  // Toggle back on and verify persistence.
+  await afterReload.click();
+  await expect(afterReload).toHaveAttribute('aria-checked', 'true');
+  await expect.poll(() => page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos } } }).__noesis.getState();
+    const saved = await state.repos.settings.get<{ backupBeforeAi?: boolean }>('prefs', {});
+    await state.repos.db.flushNow();
+    return saved.backupBeforeAi;
+  })).toBe(true);
 });
