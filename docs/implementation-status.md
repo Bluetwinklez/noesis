@@ -10,6 +10,69 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### Safety snapshot before AI bulk changes (unreleased)
+
+- Added optional `label` support (`BEFORE_AI_BACKUP_LABEL = 'before AI changes'`) to `BackupManifest` / `createBackup` (`src/core/backup.ts`), keeping older manifests backwards compatible.
+- Added `runBeforeAiBackup`, `listSavedBackups`, `readSavedBackup`, `pruneBackupList`, and `createMemoryBackupStore` in `src/app/maintenance.ts`, paired with prefix-isolated pruning (`prune_backups` with `noesis-before-ai-*.noesisbak`, keeping the newest 5 separately from `noesis-auto-*.noesisbak`) and `backup_list` / `backup_read` commands in `src-tauri/src/files.rs` and `src-tauri/src/lib.rs`.
+- Added `SafetySnapshotThrottle` (`src/mcp/safety-snapshot.ts`, injectable clock, 30-minute per-client window, live preference check) wired in `src/mcp/host.ts` through the optional `McpContext.beforeDestructive` hook in `src/mcp/server.ts`, firing after user approval and before mutation on `update_page`, `trash_page`, `merge_pages`, and `move_page` (never on reads, creates, appends, renames, or denied/disabled calls).
+- Added `Prefs.backupBeforeAi` (default `true`) and `Prefs.lastBeforeAiBackupAt` (`src/app/state.ts`, `loadSettings` migration in `src/app/services.ts`), a Settings → Storage switch "Take a backup before AI changes", and a saved backups list labelled "Before AI changes" that restores through the normal confirmation + safety-copy restore flow (`src/features/settings/SettingsPage.tsx`, English and Turkish strings).
+- Unit tests in `tests/unit/safety-snapshot.test.ts`, `tests/unit/mcp.test.ts`, `src-tauri/src/files.rs`, and `src-tauri/src/lib.rs`; Playwright E2E flow in `tests/e2e/app.spec.ts`. Automated verification run pending by maintainer.
+
+### MCP search filters, recent pages and outline tree (unreleased)
+
+- Pushed `SearchOptions.kinds` down into `keywordSearch`, `fullTextSearch`, and `semanticSearch` (`src/search/search.ts`) so kind-filtered queries do not get starved by higher-ranked hits of other kinds.
+- Extended MCP `search_notes` (`src/mcp/server.ts`) with optional `parent_id` (workspace-scoped recursive subtree CTE for pages), `kind` (`'page' | 'row' | 'task' | 'notebook' | 'chunk'`), `updated_since` (ISO 8601 date/time compared against `updated_at`), and `sort` (`'relevance'` default | `'recent'`), preserving existing defaults and `<private>...</private>` redaction.
+- Added two read-only (`readOnlyHint: true`) MCP tools in `src/mcp/server.ts`: `list_recent_pages` (`limit` 1–50 default 10, optional `parent_id` subtree and `since`, returning `id`, `title`, breadcrumb `path` of parent titles, `updated_at`, and a 120-character private-stripped snippet) and `get_page_outline_tree` (optional `parent_id`, `depth` 1–4 default 2, returning breadth-first nested `{ id, title, children, child_count }` capped at 300 nodes with `node_count` and `truncated`). Updated `initialize` instructions and the README MCP tool list.
+- Unit tests in `tests/unit/mcp-search.test.ts` and `tests/unit/mcp.test.ts`. Automated verification run pending by maintainer.
+
+### MCP permissions in Settings (unreleased)
+
+- Added `McpPermissions` (`{ create, modify, trash }`), `DEFAULT_MCP_PERMISSIONS` (all `true`), and `normalizeMcpPermissions` in `src/app/state.ts`, wired into `Prefs`, `DEFAULT_PREFS`, `loadSettings` (`src/app/services.ts`), and the Settings reset preservation list (`src/features/settings/SettingsPage.tsx`).
+- Every MCP tool in `src/mcp/server.ts` declares its capability group (`read`, `create`, `modify`, or `trash`), and `McpContext` accepts an optional `permissions` getter (wired to live `Prefs` in `src/mcp/host.ts`, defaulting to all allowed). Disabled groups return a `ToolError` (`This capability is turned off in Noesis settings (Settings -> AI connections)`) before requesting user approval, while `tools/list` keeps disabled tools visible with a disabled prefix in their descriptions.
+- Added three persisted permission switches (and live tool-list status) with English and Turkish strings in Settings → AI connections (`src/features/mcp/McpSettings.tsx`, `src/i18n/en.ts`, `src/i18n/tr.ts`).
+- Unit tests in `tests/unit/mcp.test.ts` (enforcement per group, zero approval prompts when disabled, `tools/list` descriptions, `Prefs` defaults and `loadSettings` migration); Playwright E2E flow in `tests/e2e/app.spec.ts`. Automated verification run pending by maintainer.
+
+### Merge pages (unreleased)
+
+- Added pure TipTap merge helpers in `src/core/merge.ts` (`demoteHeadingLevel`, `demoteHeadings`, `prepareSourceBlocks`, `buildMergedDoc`) and transactional `PageRepo.mergePages(workspaceId, targetId, sourceIds, options)` in `src/core/repos/pages.ts`. Appends sources in order under level-2 headings, skips leading H1s matching the source title, demotes headings by 1 (capped at 4), re-points `page_links` rows and internal link marks / `pageMention` nodes to the target, moves live sub-pages under the target, moves sources to trash (restorable), preserves a pre-merge target snapshot, and refreshes `search_index` while rejecting cycles, cross-workspace ids, trashed pages, databases and target-in-sources.
+- Added schema migration v9 (`agent_activity_merge_pages`) in `src/core/db/migrations.ts`, extended `AgentAction` / `AGENT_ACTIONS` (`src/core/repos/agent-activity.ts`) and workspace import (`src/import/importer.ts`) with `'merge_pages'`, and added the approval-gated MCP tool `merge_pages` (`target_id`, `source_ids[1..20]`, action `'merge'` with source-title and character-count preview) in `src/mcp/server.ts` and `src/features/mcp/McpApprovalDialog.tsx`.
+- Added "Merge into…" to the sidebar page context menu (`src/components/shell/Sidebar.tsx`, `src/features/pages/MergePageDialog.tsx`) with searchable target picker (excluding self, descendants and databases), confirmation dialog, live editor refresh in `src/features/pages/PageView.tsx` for external body updates, and English/Turkish strings.
+- Unit tests in `tests/unit/merge.test.ts`, `tests/unit/mcp.test.ts`, `tests/unit/db.test.ts` and `tests/unit/export.test.ts`; Playwright E2E flow in `tests/e2e/app.spec.ts`. Automated verification run pending by maintainer.
+
+### Agent activity visibility (unreleased)
+
+- Extended `AgentActivityRepo` (`src/core/repos/agent-activity.ts`) with `AGENT_ACTIONS`, `listFiltered(workspaceId, { client, action, limit, offset })` (newest-first with deterministic `rowid` tie-breaking, workspace-scoped page/task title joins keeping trashed page titles visible, and `{ items, total, hasMore }`) and `listClients(workspaceId)`.
+- Added throttled active-agent tracker (`src/app/agentActivity.ts`) wired into `useApp` (`lastAgentActivity`, `activeAgents`, `recordAgentActivity`, `clearAgentActivity` in `src/app/state.ts`) and driven from `notifyAgentWrite` in `src/mcp/host.ts`. State updates coalesce bursts to at most once per 2.5 s and automatically clear clients after 5 minutes of inactivity.
+- Added a top-bar "Working: …" indicator (`src/components/shell/TopBar.tsx`) listing MCP client(s) active in the last 5 minutes; clicking it navigates to `{ name: 'graph', tab: 'activity' }` to open the Knowledge Graph's combined Activity panel (`src/features/graph/AgentActivityPanel.tsx`, `src/features/graph/GraphPage.tsx`) with live updates, agent/action filters across all nine actions, "Load more" offset paging, and click-to-open navigation. Added English and Turkish strings.
+- Unit tests in `tests/unit/agent-activity.test.ts`; Playwright E2E flow in `tests/e2e/app.spec.ts`. Automated verification run pending by maintainer.
+
+### Link health and MCP read tools (unreleased)
+
+- Added workspace-scoped SQL method `PageRepo.linkHealth(workspaceId)` (`src/core/repos/pages.ts`) reporting broken internal links (`page_links` rows from live pages whose target is missing, in another workspace, or in the trash) and orphan pages (live pages whose parent is missing, in another workspace, or trashed).
+- Added three read-only (`readOnlyHint: true`) MCP tools in `src/mcp/server.ts` with workspace isolation and `<private>...</private>` title stripping: `check_links` (broken links and orphans capped at 200 entries with total counts), `list_trash` (trashed pages with `id`, `title`, `deleted_at`, paginated via `limit`/`offset`), and `get_backlinks` (live pages linking to `page_id` with titles). Updated `initialize` instructions and README MCP tool list.
+- Added `LinkHealthPanel` (`src/features/settings/LinkHealthPanel.tsx`) under Settings → Storage with a "Check" button listing broken links and orphans (clicking an entry opens the source page) and English/Turkish strings.
+- Unit tests in `tests/unit/link-health.test.ts` and `tests/unit/mcp.test.ts`; Playwright E2E flow in `tests/e2e/app.spec.ts`. Automated verification run pending by maintainer.
+
+### Duplicate handling: import skip and duplicate finder UI (unreleased)
+
+- Extracted duplicate-page grouping from MCP `find_duplicate_pages` into `src/core/duplicates.ts` (`normalizeDuplicateText`, `findDuplicateGroups`, `findWorkspaceDuplicates`, `rewriteDocPageLinks`, `findAffectedBacklinks`, `trashDuplicateCopies`); MCP `find_duplicate_pages` now calls the shared helper while keeping `<private>` stripping intact.
+- `importWorkspace` (`src/import/importer.ts`) adds `skipDuplicates` (default `true`) and reports `skippedDuplicates` in `ImportResult` and the import toast (`src/features/import/runImport.ts`). Matching live pages under the same parent (same normalised title and normalised plain text) are skipped and internal links remap to the existing pages. Settings → Storage exposes a default-on English/Turkish checkbox for skipping duplicates.
+- Settings → Storage adds `DuplicatePagesPanel` (`src/features/settings/DuplicatePagesPanel.tsx`) with a "Scan" button listing duplicate groups (titles, copy count, character size, parent paths, oldest marker) and a confirmed per-group "Move extra copies to trash" action that keeps the oldest page, lists and redirects affected internal links (`noesis://page/` marks and `pageMention` nodes) to the kept page, and recursively trashes extra copies so they remain restorable.
+- Unit tests in `tests/unit/duplicates.test.ts`, `tests/unit/export.test.ts` and `tests/unit/import.test.ts`; Playwright E2E flow in `tests/e2e/app.spec.ts`. Automated verification run pending by maintainer.
+
+### MCP layered reading and private blocks (unreleased)
+
+- Pure private-block stripper `src/mcp/private.ts` (`stripPrivate`, `stripPrivateText`, `hasPrivateMarkers`) removes inline, multi-block, and unterminated `<private>...</private>` spans from TipTap documents and plain text without mutating inputs or changing in-app editing/search.
+- `src/mcp/server.ts` applies private stripping in `read_page`, `search_notes` (rebuilding snippets from clean text and dropping hits when no query words remain), `find_duplicate_pages`, and `append_to_page`/`update_page` previews (`docPreview`).
+- `read_page` supports `outline_only`, `heading` (first case-insensitive match up to the next heading of the same or higher level), and `max_chars` (capped at 100,000) / `offset` paging returning `truncated`, `next_offset` and `total_characters`. `search_notes` adds `detail` (`"index"` | `"full"`) and `snippet_chars` (40–1000). `initialize` instructions recommend the layered reading flow.
+- Unit tests in `tests/unit/mcp-private.test.ts` and `tests/unit/mcp.test.ts`. Automated verification run pending by maintainer.
+
+### Search index rebuild and self-healing (unreleased)
+
+- Workspace-scoped `rebuildSearchIndex(db, workspaceId)` in `src/core/search-rebuild.ts` clears and rebuilds `search_index` and `chunks_fts` in batched transactions for live (non-trashed, non-archived) pages, database rows (using `displayValue`), tasks, notebooks, notebook notes, ready sources and source chunks, returning per-kind counts. Backup restore shares the same indexing helper. Archiving a page removes it from `search_index`.
+- Background maintenance runs a once-per-launch count check (`searchIndexMismatch` / `healSearchIndexIfNeeded`) after boot and repairs the active workspace's search index with a toast when live and indexed page counts diverge.
+- Settings → Storage exposes a "Rebuild search index" button with busy state and a localized English/Turkish summary toast. Unit tests in `tests/unit/search-rebuild.test.ts` and a Playwright scenario in `tests/e2e/app.spec.ts` cover rebuild, exclusions, batching, startup mismatch detection and the Settings UI flow. Automated verification run pending by maintainer.
+
 ### Encryption design (2026-11-04)
 
 - [Encryption design](security/encryption-design.md) proposes native SQLCipher, password-wrapped keys, authenticated attachments/backups, staged migration and independent recovery. It is **not implemented** and awaits owner approval before coding.
@@ -144,7 +207,9 @@ Security scanning, immutable action references and an English audit were added. 
 | Markdown paste → blocks | done | Added in this revision (unit + E2E) |
 | Autosave + snapshots, crash-safe persistence | done | Linux desktop SIGKILL test |
 | Markdown import/export, HTML export, Word (.docx) export | done | DOCX via the `docx` package, native headings/lists/tables/images |
-| Notion export / Obsidian vault import | done | Nested pages, internal links, CSV → databases, images (unit + E2E) |
+| Notion export / Obsidian vault import | done | Nested pages, internal links, CSV → databases, images, duplicate-page skip on re-import with link remapping (unit + E2E) |
+| Duplicate pages finder & cleanup | done | Shared grouping module (`src/core/duplicates.ts`) used by MCP `find_duplicate_pages` and Settings → Storage scanner; keeps oldest copy, redirects internal links and recursively trashes extra copies (unit + E2E) |
+| Link health checker | done | Workspace-scoped SQL check (`PageRepo.linkHealth`) for broken internal links and orphan pages, exposed in Settings → Storage (`LinkHealthPanel`, click to open source page) and MCP `check_links` (unit + E2E) |
 | PDF export | done | Direct `.pdf` writer (pdfmake, embedded Roboto, selectable text). Emoji/CJK need the Print path |
 | Page templates, icons, covers | done | |
 | Workspaces, nested pages, tags, favorites, archive/trash/restore | done | |
@@ -160,18 +225,18 @@ Security scanning, immutable action references and an English audit were added. 
 | AI providers: OpenAI-compat, Gemini, Anthropic, Ollama | partial | Tested against a mock server only, never against the live APIs |
 | AI assistant actions incl. study guide, flashcards, quiz, compare, translate | done (mock) | Preview-before-apply enforced |
 | Audio overviews | done (mock) | Multi-speaker only where the provider supports it; no interactive mode |
-| Knowledge graph | done | Force layout; agent nodes (MCP clients) with live activity list, GitHub repository nodes, optional 3D view; performance with very large graphs not benchmarked |
-| Unified search (keyword/full-text/semantic/hybrid) | done | |
+| Knowledge graph | done | Force layout; agent nodes (MCP clients) with per-agent activity list and combined filterable/paged Activity panel, live top-bar active-agent indicator, GitHub repository nodes, optional 3D view; performance with very large graphs not benchmarked |
+| Unified search (keyword/full-text/semantic/hybrid) | done | Includes batched workspace index rebuild (Settings → Storage) and once-per-launch startup self-healing |
 | Settings (all §21 sections) | done | |
 | Onboarding (7 steps, AI skippable) | done | Two cosmetic issues fixed in this revision |
 | i18n English + Turkish | done | |
-| Backup/restore, integrity check, independent corrupt-DB recovery | done | |
+| Backup/restore, integrity check, independent corrupt-DB recovery | done | Includes separate "before AI changes" safety snapshots (newest 5, 30-minute per-client cooldown before destructive MCP writes) restorable from Settings → Storage |
 | Keyring secret storage | done | Linux/Windows backends compiled; Windows Credential Manager not verified on a real Windows host in this session |
 | Cloud sync | not-started | No sync code; the architecture doc describes the seam |
 | Quick capture (global shortcut, tray) | done | `Ctrl+Shift+Space` system-wide; notes go to an Inbox page |
 | Close to tray (desktop) | done in code, not verified interactively | Closing the window hides it (Settings → General, default on); tray left click, tray "Open" and a second launch show it again; "Quit" exits for real. Hide/show must be checked on a Windows desktop (CI cannot) |
 | Web clipper (browser extension) | done | `extensions/web-clipper`, MV3; developer-mode install; not in stores |
-| MCP server for AI assistants | done | 10 tools, approval for edits, one-click config for Claude Desktop/Cursor/Windsurf/LM Studio |
+| MCP server for AI assistants | done | 22 tools (paginated/filtered `list_pages`, `list_recent_pages`, `get_page_outline_tree`, layered `read_page` with `outline_only`/`heading`/`max_chars`/`offset`, `search_notes` with `detail`/`snippet_chars`/`parent_id`/`kind`/`updated_since`/`sort`, `<private>...</private>` filtering across MCP outputs, `check_links`, `list_trash`, `get_backlinks`, `update_page`, `move_page`, `rename_page`, `merge_pages`, `trash_page`, `restore_page`, `find_duplicate_pages`, plus create/append/clip/tasks/sources), per-group capability permissions (`create`/`modify`/`trash`) in Settings → AI connections, approval for mutating existing pages, no permanent deletion, schema v9 `agent_activity`, one-click config for Claude Desktop/Cursor/Windsurf/LM Studio |
 | Auto-update | done (config) | Tauri updater, minisign-signed, every push to `main` publishes a build. Needs the `TAURI_SIGNING_PRIVATE_KEY` secret; end-to-end update not yet observed |
 | Code signing | blocked | No certificate |
 | Performance benchmarks | done | Reproducible 5,000-page / 100,000-row / 1,000-source seed, data and browser startup, search, paginated table and full export/import measurements. Packaged WebView2 cold start remains manual |
