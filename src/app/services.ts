@@ -1,3 +1,4 @@
+import { normalizeCustomPrompts } from '../ai/custom-prompts';
 import { useApp, repos, wsId, DEFAULT_PREFS, normalizeMcpPermissions, type Prefs } from './state';
 import { createProvider } from '../ai/providers';
 import { AiError, DEFAULT_AI_CONFIG, PROVIDER_DEFAULTS, type AiConfig, type AiProvider, type ProviderId } from '../ai/types';
@@ -48,6 +49,7 @@ export async function loadSettings() {
   prefs.dailyNoteTitleFormat = stored.dailyNoteTitleFormat === 'short' || stored.dailyNoteTitleFormat === 'long' ? stored.dailyNoteTitleFormat : 'iso';
   prefs.dailyNoteTemplateId = typeof stored.dailyNoteTemplateId === 'string' && stored.dailyNoteTemplateId ? stored.dailyNoteTemplateId : null;
   prefs.mcpPermissions = normalizeMcpPermissions(stored.mcpPermissions);
+  prefs.aiCustomPrompts = normalizeCustomPrompts(stored.aiCustomPrompts);
   prefs.backupBeforeAi = typeof stored.backupBeforeAi === 'boolean' ? stored.backupBeforeAi : DEFAULT_PREFS.backupBeforeAi;
   prefs.lastBeforeAiBackupAt = typeof stored.lastBeforeAiBackupAt === 'number' && Number.isFinite(stored.lastBeforeAiBackupAt) ? stored.lastBeforeAiBackupAt : null;
   // Older versions had a serif on/off switch.

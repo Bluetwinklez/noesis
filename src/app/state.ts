@@ -1,3 +1,4 @@
+import type { CustomPrompt } from '../ai/custom-prompts';
 import { create } from 'zustand';
 import type { Repos } from '../core/store';
 import type { Lang } from '../i18n';
@@ -104,6 +105,8 @@ export interface Prefs {
   mcpAutoApprove: boolean;
   /** Capability groups enabled for connected MCP assistants (read tools remain on while MCP is enabled). */
   mcpPermissions: McpPermissions;
+  /** User-defined AI actions shown in the editor's AI menu. */
+  aiCustomPrompts: CustomPrompt[];
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -141,6 +144,7 @@ export const DEFAULT_PREFS: Prefs = {
   mcpEnabled: false,
   mcpAutoApprove: false,
   mcpPermissions: { ...DEFAULT_MCP_PERMISSIONS },
+  aiCustomPrompts: [],
 };
 
 export interface Toast {

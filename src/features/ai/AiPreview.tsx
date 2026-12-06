@@ -23,6 +23,8 @@ interface PreviewRequest {
   label: string;
   original: string;
   target?: string;
+  /** Instruction of a user-defined action (`action: 'custom'`). */
+  instruction?: string;
   /** Called only when the user explicitly accepts. */
   onReplace?: (markdown: string) => void;
   onInsert?: (markdown: string) => void;
@@ -53,7 +55,7 @@ export function AiPreviewHost() {
     setState('running');
     try {
       const provider = await providerWithConsent();
-      const text = await runAssistantAction(provider, r.action, r.original, { lang, target: r.target, signal: c.signal, onToken: (d) => setOut((o) => o + d) });
+      const text = await runAssistantAction(provider, r.action, r.original, { lang, target: r.target, instruction: r.instruction, signal: c.signal, onToken: (d) => setOut((o) => o + d) });
       if (!c.signal.aborted) {
         setOut(text);
         setState('done');
