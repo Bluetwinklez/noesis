@@ -8,6 +8,13 @@ updates:
       time: "08:00"
       timezone: "Europe/Istanbul"
     open-pull-requests-limit: 3
+    groups:
+      # TipTap packages pin each other with exact peer versions; a single-package bump cannot install.
+      tiptap:
+        patterns: ["@tiptap/*"]
+      # The Tauri CLI refuses to build when NPM and Rust Tauri packages differ in major/minor.
+      tauri:
+        patterns: ["@tauri-apps/*"]
   - package-ecosystem: "cargo"
     directory: "/src-tauri"
     schedule:
@@ -16,6 +23,9 @@ updates:
       time: "08:00"
       timezone: "Europe/Istanbul"
     open-pull-requests-limit: 3
+    groups:
+      tauri:
+        patterns: ["tauri", "tauri-*"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
