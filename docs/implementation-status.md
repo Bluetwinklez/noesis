@@ -10,6 +10,10 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### Weekly digest startup loading (unreleased)
+
+- Home loads its weekly digest action (including the rich-text conversion stack used for saving the digest) on first click, not on workspace startup. The existing browser journey checks that the module is deferred and that preview and save still work.
+
 ### Safety snapshot before AI bulk changes (unreleased)
 
 - Added optional `label` support (`BEFORE_AI_BACKUP_LABEL = 'before AI changes'`) to `BackupManifest` / `createBackup` (`src/core/backup.ts`), keeping older manifests backwards compatible.

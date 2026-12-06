@@ -5,7 +5,6 @@ import { cx, useAsync } from '../../components/ui';
 import { createDatabase, createNotebook, createPage } from '../actions';
 import { relativeTime } from '../../lib/util';
 import { reportError } from '../../app/services';
-import { openWeeklyDigest } from './weekly-digest';
 
 function QuickAction({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
   return (
@@ -86,7 +85,7 @@ export function HomePage() {
           <h2 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-faint">
             <FileText className="size-3.5" /> {t('home.edited')}
             <button
-              onClick={() => void openWeeklyDigest().catch(reportError)}
+              onClick={() => void import('./weekly-digest').then(({ openWeeklyDigest }) => openWeeklyDigest()).catch(reportError)}
               title={t('home.digest.hint')}
               className="ml-auto flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium normal-case tracking-normal text-accent hover:bg-hover"
             >

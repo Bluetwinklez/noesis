@@ -433,10 +433,18 @@ test('a custom AI prompt from Settings runs from the editor AI menu and can be r
   await expect(page.getByRole('list', { name: 'Custom prompts' })).toHaveCount(0);
 });
 
-test('weekly digest summarises recent pages for review and saves only on request', async ({ page }) => {
+test('weekly digest loads on demand, summarises recent pages for review and saves only on request', async ({ page }) => {
+  // These tests run on the Vite dev server, which serves each source module separately.
+  let digestLoaded = false;
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/src/features/home/weekly-digest.ts') digestLoaded = true;
+  });
   await freshApp(page);
   await onboard(page);
+  await expect(page.getByRole('button', { name: 'Weekly digest' })).toBeVisible();
+  expect(digestLoaded).toBe(false);
   await page.getByRole('button', { name: 'Weekly digest' }).click();
+  await expect.poll(() => digestLoaded).toBe(true);
   await expect(page.getByText('Nothing was written or finished in the last 7 days.')).toBeVisible();
   await configureMockAi(page);
   await newPage(page, 'Field trip');
