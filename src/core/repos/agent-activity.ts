@@ -59,6 +59,8 @@ export class AgentActivityRepo {
 
   async record(input: { workspaceId: string; client: string; action: AgentAction; pageId?: string | null; taskId?: string | null; createdAt?: number }): Promise<void> {
     const client = input.client.trim().slice(0, 200) || 'Unknown client';
+    // The database no longer lists the allowed actions (schema v10), so the list is enforced here.
+    if (!AGENT_ACTIONS.includes(input.action)) throw new Error(`Unknown agent action: ${String(input.action)}`);
     await this.db.run(
       'INSERT INTO agent_activity(id, workspace_id, client, action, page_id, task_id, created_at) VALUES (?,?,?,?,?,?,?)',
       [uid(), input.workspaceId, client, input.action, input.pageId ?? null, input.taskId ?? null, input.createdAt ?? now()],
