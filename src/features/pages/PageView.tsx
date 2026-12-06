@@ -37,6 +37,7 @@ import { exportDocx, exportPdf } from './exportDocx';
 import { reportError } from '../../app/services';
 import { registerFlusher } from '../../app/pendingWrites';
 import type { Page, PageMeta } from '../../core/types';
+import type { TagSuggestion } from '../../core/tag-suggestions';
 import { localHashEmbed, cosine } from '../../search/vectors';
 import { openAiPreview } from '../ai/AiPreview';
 import { HeadingList } from '../../editor/table-of-contents';
@@ -517,6 +518,9 @@ function TagRow({ pageId }: { pageId: string }) {
   const version = useApp((s) => s.version);
   const bump = useApp((s) => s.bump);
   const { data: tags } = useAsync(() => repos().pages.pageTags(pageId), [pageId, version]);
+  // null = not asked yet; suggestions belong to one page, so they are dropped when the page changes.
+  const [suggested, setSuggested] = useState<TagSuggestion[] | null>(null);
+  useEffect(() => setSuggested(null), [pageId]);
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1.5">
       {tags?.map((tag) => (
@@ -545,6 +549,32 @@ function TagRow({ pageId }: { pageId: string }) {
       >
         <TagIcon className="size-3" /> {t('page.addTag')}
       </button>
+      <button
+        className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-faint hover:bg-hover hover:text-muted"
+        onClick={async () => setSuggested(await repos().pages.suggestTags(pageId).catch((e) => (reportError(e), [])))}
+      >
+        <Sparkles className="size-3" /> {t('page.suggestTags')}
+      </button>
+      {suggested !== null && (
+        <div className="flex w-full flex-wrap items-center gap-1.5" role="group" aria-label={t('page.suggestTags')}>
+          {!suggested.length && <span className="text-xs text-muted">{t('page.suggestTags.none')}</span>}
+          {suggested.map((tag) => (
+            <button
+              key={tag.id}
+              title={t('page.suggestTags.hint')}
+              aria-label={t('page.suggestTags.add', { name: tag.name })}
+              className="flex items-center gap-1 rounded-full border border-dashed border-line px-2 py-0.5 text-xs text-muted hover:bg-hover"
+              onClick={async () => {
+                await repos().pages.addTag(pageId, tag.name, tag.color).catch(reportError);
+                setSuggested((list) => list?.filter((x) => x.id !== tag.id) ?? null);
+                bump();
+              }}
+            >
+              <Plus className="size-3" /> #{tag.name}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
