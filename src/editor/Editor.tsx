@@ -1,3 +1,4 @@
+import type { CustomPrompt } from '../ai/custom-prompts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { EditorContent, useEditor, type Editor as TEditor } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
@@ -351,12 +352,13 @@ function selectionMarkdownTarget(editor: TEditor) {
   return { from, to, text: editor.state.doc.textBetween(from, to, '\n\n') };
 }
 
-export function runAiOnSelection(editor: TEditor, action: AssistantAction) {
+export function runAiOnSelection(editor: TEditor, action: AssistantAction, custom?: CustomPrompt) {
   const { from, to, text } = selectionMarkdownTarget(editor);
   if (!text.trim()) return;
   openAiPreview({
     action,
-    label: tr(`ai.${action}` as never),
+    label: custom ? custom.name : tr(`ai.${action}` as never),
+    instruction: custom?.instruction,
     original: text,
     onReplace: (md) => editor.chain().focus().insertContentAt({ from, to }, markdownToHtml(md)).run(),
     onInsert: (md) => editor.chain().focus().insertContentAt(to, markdownToHtml(md)).run(),
@@ -378,7 +380,11 @@ function FormatBubble({ editor }: { editor: TEditor }) {
       {icon}
     </button>
   );
-  const items: MenuItem[] = AI_ACTIONS.map((a) => ({ label: t(`ai.${a}` as never), onSelect: () => runAiOnSelection(editor, a) }));
+  const customPrompts = useApp((st) => st.prefs.aiCustomPrompts);
+  const items: MenuItem[] = [
+    ...AI_ACTIONS.map((a) => ({ label: t(`ai.${a}` as never), onSelect: () => runAiOnSelection(editor, a) })),
+    ...customPrompts.map((p) => ({ label: p.name, onSelect: () => runAiOnSelection(editor, 'custom', p) })),
+  ];
   return (
     <BubbleMenu
       editor={editor}

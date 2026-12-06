@@ -402,6 +402,37 @@ test('AI edits are previewed and only applied after acceptance', async ({ page }
   await expect(editor(page)).toContainText('Improved:');
 });
 
+test('a custom AI prompt from Settings runs from the editor AI menu and can be removed', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await configureMockAi(page);
+  const add = page.getByRole('button', { name: 'Add prompt' });
+  await expect(add).toBeDisabled();
+  await page.getByLabel('Prompt name').fill('Make it a haiku');
+  await page.getByLabel('Instruction', { exact: true }).fill('Rewrite the text as a haiku.');
+  await add.click();
+  await expect(page.getByRole('list', { name: 'Custom prompts' })).toContainText('Rewrite the text as a haiku.');
+  await expect(page.getByLabel('Prompt name')).toHaveValue('');
+  await newPage(page, 'Haiku draft');
+  await editor(page).click();
+  await page.keyboard.type('autumn rain on the roof');
+  await editor(page).locator('p').first().click({ clickCount: 3 });
+  await page.getByRole('button', { name: 'AI', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Make it a haiku' }).click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg).toContainText('Make it a haiku');
+  await expect(dlg).toContainText('Improved:');
+  await expect(editor(page)).toHaveText('autumn rain on the roof');
+  await dlg.getByRole('button', { name: 'Replace selection' }).click();
+  await expect(editor(page)).toContainText('Improved:');
+  // The prompt survives a restart and disappears from the menu once removed.
+  await page.reload();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'AI providers' }).click();
+  await page.getByRole('button', { name: 'Remove prompt Make it a haiku' }).click();
+  await expect(page.getByRole('list', { name: 'Custom prompts' })).toHaveCount(0);
+});
+
 test('backup export and restore', async ({ page }) => {
   await freshApp(page);
   await onboard(page);

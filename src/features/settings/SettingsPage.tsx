@@ -25,7 +25,8 @@ import { DEFAULT_PREFS, repos, useApp, type Prefs } from '../../app/state';
 import { listSavedBackups, readSavedBackup, runAutoBackup } from '../../app/maintenance';
 import { openRecoveryBackups } from '../../app/recovery';
 import { LANGUAGES, useT, type MessageKey } from '../../i18n';
-import { Badge, Button, confirmDialog, cx, Input, Kbd, promptDialog, Select, Switch, useAsync } from '../../components/ui';
+import { Badge, Button, confirmDialog, cx, Input, Kbd, promptDialog, Select, Switch, Textarea, useAsync } from '../../components/ui';
+import { cleanCustomPrompt, MAX_CUSTOM_PROMPTS, MAX_PROMPT_INSTRUCTION, MAX_PROMPT_NAME } from '../../ai/custom-prompts';
 import { activeProvider, apiKeyName, configForProvider, errorMessage, reportError, saveAiConfig, saveLang, savePrefs, setWorkspace } from '../../app/services';
 import { McpSettings } from '../mcp/McpSettings';
 import { DuplicatePagesPanel } from './DuplicatePagesPanel';
@@ -483,7 +484,72 @@ export function AiSettings({ compact }: { compact?: boolean }) {
           {test.msg}
         </div>
       )}
+      {!compact && <CustomPrompts />}
     </section>
+  );
+}
+
+/** User-defined AI actions: listed in the editor's AI menu after the built-in ones. */
+function CustomPrompts() {
+  const t = useT();
+  const prompts = useApp((s) => s.prefs.aiCustomPrompts);
+  const [name, setName] = useState('');
+  const [instruction, setInstruction] = useState('');
+  const full = prompts.length >= MAX_CUSTOM_PROMPTS;
+  const draft = cleanCustomPrompt({ id: 'draft', name, instruction });
+  const add = async () => {
+    const prompt = cleanCustomPrompt({ id: crypto.randomUUID(), name, instruction });
+    if (!prompt || full) return;
+    await savePrefs({ aiCustomPrompts: [...prompts, prompt] });
+    setName('');
+    setInstruction('');
+  };
+  return (
+    <div className="space-y-3 border-t border-line pt-4">
+      <div>
+        <div className="text-sm font-medium">{t('settings.customPrompts')}</div>
+        <div className="mt-0.5 text-xs text-muted">{t('settings.customPromptsHint')}</div>
+      </div>
+      {prompts.length > 0 && (
+        <ul aria-label={t('settings.customPrompts')} className="space-y-2">
+          {prompts.map((p) => (
+            <li key={p.id} className="flex items-start justify-between gap-3 rounded-lg border border-line p-3">
+              <div className="min-w-0">
+                <div className="truncate text-sm font-medium">{p.name}</div>
+                <div className="mt-0.5 whitespace-pre-wrap break-words text-xs text-muted">{p.instruction}</div>
+              </div>
+              <Button
+                size="sm"
+                aria-label={t('settings.customPrompts.remove', { name: p.name })}
+                onClick={() => void savePrefs({ aiCustomPrompts: prompts.filter((x) => x.id !== p.id) }).catch(reportError)}
+              >
+                <Trash2 className="size-3.5" />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <label className="block space-y-1">
+        <span className="text-xs text-muted">{t('settings.customPrompts.name')}</span>
+        <Input value={name} maxLength={MAX_PROMPT_NAME} placeholder={t('settings.customPrompts.namePlaceholder')} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <label className="block space-y-1">
+        <span className="text-xs text-muted">{t('settings.customPrompts.instruction')}</span>
+        <Textarea
+          rows={3}
+          value={instruction}
+          maxLength={MAX_PROMPT_INSTRUCTION}
+          placeholder={t('settings.customPrompts.instructionPlaceholder')}
+          onChange={(e) => setInstruction(e.target.value)}
+        />
+      </label>
+      <div className="flex items-center gap-3">
+        <Button disabled={!draft || full} onClick={() => void add().catch(reportError)}>
+          <Plus className="size-3.5" /> {t('settings.customPrompts.add')}
+        </Button>
+        {full && <span className="text-xs text-muted">{t('settings.customPrompts.limit', { n: MAX_CUSTOM_PROMPTS })}</span>}
+      </div>
+    </div>
   );
 }
 
