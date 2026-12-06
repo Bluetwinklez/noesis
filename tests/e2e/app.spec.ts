@@ -323,6 +323,35 @@ test('Studio condenses a long source and preserves its coverage note after reloa
   await expect(page.getByRole('dialog').getByRole('status', { name: 'Source coverage' })).toContainText('Long source condensed');
 });
 
+test('flashcards can be studied with spaced repetition and the schedule survives a restart', async ({ page }) => {
+  const db = await freshApp(page);
+  await onboard(page);
+  await configureMockAi(page);
+  await page.getByRole('button', { name: 'AI Notebooks' }).click();
+  await page.getByRole('button', { name: 'New notebook' }).first().click();
+  await importFixture(page, 'Import files', 'sample.pdf');
+  await expect(page.getByLabel('Use Photosynthesis Field Notes')).toBeEnabled({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Flashcards', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('tab', { name: 'Study (2 due)' }).click({ timeout: 30_000 });
+  await expect(dialog.getByRole('group', { name: 'How well did you remember?' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Click to flip' }).click();
+  await dialog.getByRole('button', { name: /^Good/ }).click();
+  await expect(dialog.getByRole('tab', { name: 'Study (1 due)' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Click to flip' }).click();
+  await dialog.getByRole('button', { name: /^Easy/ }).click();
+  await expect(dialog.getByRole('status').filter({ hasText: 'All caught up.' })).toContainText('Next review:');
+  await page.keyboard.press('Escape');
+  // The browser database flushes on a short timer.
+  await page.waitForTimeout(700);
+  await page.goto(`/?db=${db}`);
+  await page.getByRole('button', { name: 'AI Notebooks' }).click();
+  await page.getByRole('button', { name: /Untitled notebook/ }).click();
+  await page.getByRole('tab', { name: 'Notes', exact: true }).click();
+  await page.getByRole('button', { name: /Flashcards/ }).last().click();
+  await expect(page.getByRole('dialog').getByRole('tab', { name: 'Study (0 due)' })).toBeVisible();
+});
+
 test('unsupported and uncited answers show a persisted evidence warning', async ({ page }) => {
   const db = await freshApp(page);
   await onboard(page);

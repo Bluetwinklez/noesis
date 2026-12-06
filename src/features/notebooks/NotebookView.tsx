@@ -36,6 +36,7 @@ import { StudioCoverage } from './StudioCoverage';
 import { EvidenceAnswer as AnswerText } from './EvidenceAnswer';
 import type { SourceCoverage, StudioPreparation } from '../../ai/studio-context';
 import { createPage } from '../actions';
+import { daysUntil, dueCards, nextDueAt, normalizeReviews, reviewCard, type ReviewGrade, type ReviewMap } from '../../core/spaced-repetition';
 
 type NbSource = Source & { selected: number };
 
@@ -618,7 +619,7 @@ function NoteDialog({ note, onClose }: { note: NotebookNote; onClose: () => void
     >
       <StudioCoverage coverage={Array.isArray(note.data.coverage) ? note.data.coverage as SourceCoverage[] : []} />
       {note.kind === 'flashcards' && Array.isArray(note.data.cards) ? (
-        <Flashcards cards={note.data.cards as Flashcard[]} />
+        <Flashcards note={note} cards={note.data.cards as Flashcard[]} />
       ) : note.kind === 'quiz' && Array.isArray(note.data.questions) ? (
         <Quiz questions={note.data.questions as QuizQuestion[]} />
       ) : editing ? (
@@ -630,29 +631,94 @@ function NoteDialog({ note, onClose }: { note: NotebookNote; onClose: () => void
   );
 }
 
-function Flashcards({ cards }: { cards: Flashcard[] }) {
+const GRADES: { grade: ReviewGrade; label: MessageKey; variant: 'ghost' | 'secondary' | 'primary' }[] = [
+  { grade: 'again', label: 'nb.review.again', variant: 'ghost' },
+  { grade: 'hard', label: 'nb.review.hard', variant: 'secondary' },
+  { grade: 'good', label: 'nb.review.good', variant: 'primary' },
+  { grade: 'easy', label: 'nb.review.easy', variant: 'secondary' },
+];
+
+function Flashcards({ note, cards }: { note: NotebookNote; cards: Flashcard[] }) {
   const t = useT();
+  const bump = useApp((s) => s.bump);
+  const [mode, setMode] = useState<'browse' | 'study'>('browse');
+  const data = useRef(note.data);
+  const [reviews, setReviews] = useState<ReviewMap>(() => normalizeReviews(note.data.reviews, cards.length));
   const [i, setI] = useState(0);
   const [flipped, setFlipped] = useState(false);
-  const card = cards[i];
+  // The study queue is fixed when a session starts or a card is graded, so time passing does not reshuffle it.
+  const [now, setNow] = useState(() => Date.now());
+  const queue = useMemo(() => dueCards(cards.length, reviews, now), [cards.length, reviews, now]);
+  const studying = mode === 'study';
+  const index = studying ? queue[0] : i;
+  const card = index === undefined ? undefined : cards[index];
+  const next = nextDueAt(cards.length, reviews, now);
+
+  const grade = async (g: ReviewGrade) => {
+    if (index === undefined) return;
+    const at = Date.now();
+    const updated = { ...reviews, [String(index)]: reviewCard(reviews[String(index)], g, at) };
+    setReviews(updated);
+    setNow(at);
+    setFlipped(false);
+    // Stored with the cards themselves, so the schedule travels with backups and exports.
+    data.current = { ...data.current, reviews: updated };
+    await repos().notebooks.updateNote(note.id, { data: data.current });
+    bump();
+  };
+
   return (
     <div className="flex flex-col items-center gap-4">
-      <button
-        onClick={() => setFlipped((f) => !f)}
-        className="flex min-h-56 w-full max-w-lg items-center justify-center rounded-2xl border border-line bg-gradient-to-br from-accent-soft to-elevated p-8 text-center text-lg shadow-soft"
-        aria-label={t('nb.flip')}
-      >
-        {flipped ? <Markdown text={card.back} /> : <span className="font-semibold">{card.front}</span>}
-      </button>
-      <div className="flex items-center gap-3 text-sm text-muted">
-        <Button size="sm" disabled={i === 0} onClick={() => (setI(i - 1), setFlipped(false))}>
-          ←
-        </Button>
-        {t('nb.cardOf', { i: i + 1, n: cards.length })} · {t('nb.flip')}
-        <Button size="sm" disabled={i === cards.length - 1} onClick={() => (setI(i + 1), setFlipped(false))}>
-          →
-        </Button>
-      </div>
+      <Tabs
+        value={mode}
+        onChange={(m) => (setMode(m), setFlipped(false), setNow(Date.now()))}
+        tabs={[
+          { value: 'browse', label: t('nb.review.browse') },
+          { value: 'study', label: t('nb.review.study', { n: queue.length }) },
+        ]}
+      />
+      {card ? (
+        <button
+          onClick={() => setFlipped((f) => !f)}
+          className="flex min-h-56 w-full max-w-lg items-center justify-center rounded-2xl border border-line bg-gradient-to-br from-accent-soft to-elevated p-8 text-center text-lg shadow-soft"
+          aria-label={t('nb.flip')}
+        >
+          {flipped ? <Markdown text={card.back} /> : <span className="font-semibold">{card.front}</span>}
+        </button>
+      ) : (
+        <div role="status" className="flex min-h-56 w-full max-w-lg flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-line p-8 text-center">
+          <div className="text-sm font-medium">{t('nb.review.done')}</div>
+          {next !== null && <div className="text-xs text-muted">{t('nb.review.next', { date: new Date(next).toLocaleDateString() })}</div>}
+        </div>
+      )}
+      {studying ? (
+        card &&
+        (flipped ? (
+          <div role="group" aria-label={t('nb.review.rate')} className="flex flex-wrap items-center justify-center gap-2">
+            {GRADES.map((g) => {
+              const due = reviewCard(reviews[String(index)], g.grade, now).due;
+              return (
+                <Button key={g.grade} size="sm" variant={g.variant} onClick={() => void grade(g.grade).catch(reportError)}>
+                  {t(g.label)}
+                  <span className="ml-1 text-xs opacity-70">{g.grade === 'again' ? t('nb.review.soon') : t('nb.review.days', { n: daysUntil(due, now) })}</span>
+                </Button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="text-sm text-muted">{t('nb.review.hint')}</div>
+        ))
+      ) : (
+        <div className="flex items-center gap-3 text-sm text-muted">
+          <Button size="sm" disabled={i === 0} onClick={() => (setI(i - 1), setFlipped(false))}>
+            ←
+          </Button>
+          {t('nb.cardOf', { i: i + 1, n: cards.length })} · {t('nb.flip')}
+          <Button size="sm" disabled={i === cards.length - 1} onClick={() => (setI(i + 1), setFlipped(false))}>
+            →
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
