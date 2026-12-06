@@ -1,3 +1,4 @@
+import { suggestTags, TAG_TEXT_LIMIT, type TagSuggestion } from '../tag-suggestions';
 import type { Database, Executor } from '../db/driver';
 import { extractDoc, type DocNode } from '../doc';
 import { rewriteDocPageLinks } from '../duplicates';
@@ -713,6 +714,36 @@ export class PageRepo {
   async removeTag(pageId: string, tagId: string) {
     await this.db.run('DELETE FROM page_tags WHERE page_id = ? AND tag_id = ?', [pageId, tagId]);
     await this.db.run('DELETE FROM tags WHERE id = ? AND id NOT IN (SELECT tag_id FROM page_tags)', [tagId]);
+  }
+
+  /**
+   * Local tag suggestions for a page: existing workspace tags ranked by similarity to the pages that
+   * already carry them. Read-only; nothing is added until the caller calls `addTag`.
+   */
+  async suggestTags(pageId: string, limit = 5): Promise<TagSuggestion[]> {
+    const page = await this.db.get<Pick<Page, 'workspace_id' | 'title' | 'content_text'>>(
+      'SELECT workspace_id, title, content_text FROM pages WHERE id = ? AND deleted_at IS NULL',
+      [pageId],
+    );
+    if (!page) return [];
+    const tags = await this.listTags(page.workspace_id);
+    if (!tags.length) return [];
+    const own = (await this.pageTags(pageId)).map((tag) => tag.id);
+    const tagged = await this.db.all<{ tag_id: string; title: string; content_text: string }>(
+      `SELECT pt.tag_id, p.title, substr(p.content_text, 1, ${TAG_TEXT_LIMIT}) AS content_text
+         FROM page_tags pt JOIN pages p ON p.id = pt.page_id
+        WHERE p.workspace_id = ? AND p.deleted_at IS NULL AND p.id != ?`,
+      [page.workspace_id, pageId],
+    );
+    return suggestTags(
+      `${page.title}
+${page.content_text}`,
+      tags,
+      tagged.map((row) => ({ tagId: row.tag_id, text: `${row.title}
+${row.content_text}` })),
+      own,
+      limit,
+    );
   }
 
   pagesWithTag(tagId: string) {

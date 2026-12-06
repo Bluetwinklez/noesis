@@ -1640,3 +1640,44 @@ test('Settings -> Storage toggles "Take a backup before AI changes" and persists
     return saved.backupBeforeAi;
   })).toBe(true);
 });
+
+test('tag suggestions come from similar tagged pages, offline, and are added only when picked', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  const flush = () =>
+    page.evaluate(async () => {
+      const modulePath = '/src/app/pendingWrites.ts';
+      const pending = await import(/* @vite-ignore */ modulePath);
+      await pending.flushAllWrites();
+    });
+  const addTag = async (name: string) => {
+    await page.getByRole('button', { name: 'Add tag' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox').fill(name);
+    await dialog.getByRole('button', { name: 'OK' }).click();
+    await expect(page.getByText(`#${name}`, { exact: true })).toBeVisible();
+  };
+
+  await newPage(page, 'Sourdough bread');
+  await editor(page).fill('Flour, water, salt and a slow overnight proof in the oven.');
+  await flush();
+  await addTag('cooking');
+  await newPage(page, 'Lisbon trip');
+  await editor(page).fill('Trams, viewpoints and a ferry across the river.');
+  await flush();
+  await addTag('travel');
+
+  await newPage(page, 'Focaccia');
+  await editor(page).fill('Flour, water, salt and olive oil, proofed overnight and baked in a hot oven.');
+  await flush();
+  await page.getByRole('button', { name: 'Suggest tags' }).click();
+  const suggestions = page.getByRole('group', { name: 'Suggest tags' });
+  await expect(suggestions.getByRole('button', { name: 'Add tag cooking' })).toBeVisible();
+  await expect(suggestions.getByRole('button', { name: 'Add tag travel' })).toHaveCount(0);
+  // Nothing is tagged until the suggestion is picked.
+  await expect(page.getByRole('button', { name: 'Remove tag cooking' })).toHaveCount(0);
+
+  await suggestions.getByRole('button', { name: 'Add tag cooking' }).click();
+  await expect(page.getByRole('button', { name: 'Remove tag cooking' })).toBeVisible();
+  await expect(suggestions.getByRole('button', { name: 'Add tag cooking' })).toHaveCount(0);
+});
