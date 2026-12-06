@@ -187,8 +187,8 @@ describe('migration v9 (agent_activity merge_pages)', () => {
       ),
     ).rejects.toThrow();
 
-    expect(await migrate(db)).toBe(1);
-    expect((await db.get<{ v: number }>('SELECT MAX(version) v FROM schema_migrations'))?.v).toBe(LATEST_VERSION);
+    expect(await migrate(db, migrations.slice(0, 9))).toBe(1);
+    expect((await db.get<{ v: number }>('SELECT MAX(version) v FROM schema_migrations'))?.v).toBe(9);
 
     expect(await db.get("SELECT id, workspace_id, client, action, page_id, task_id, created_at FROM agent_activity WHERE id = 'a1'")).toEqual({
       id: 'a1',
@@ -218,6 +218,41 @@ describe('migration v9 (agent_activity merge_pages)', () => {
     expect((await integrityCheck(db)).ok).toBe(true);
 
     // Foreign-key cascade still works after the table rebuild.
+    await db.run("DELETE FROM pages WHERE id = 'p'");
+    expect(await db.all('SELECT id FROM agent_activity')).toEqual([]);
+  });
+});
+
+describe('migration v10 (agent_activity open action list)', () => {
+  it('upgrades a v9 database, keeps rows, indexes and cascades, and no longer needs a migration per action', async () => {
+    const db = new Database(new NodeDriver(':memory:'));
+    await migrate(db, migrations.slice(0, 9)); // a v9 database
+    await db.run("INSERT INTO workspaces(id, name, created_at, updated_at) VALUES ('w','W',0,0)");
+    await db.run("INSERT INTO pages(id, workspace_id, title, created_at, updated_at) VALUES ('p','w','Page',0,0)");
+    await db.run(
+      "INSERT INTO agent_activity(id, workspace_id, client, action, page_id, task_id, created_at) VALUES ('a1','w','Claude','merge_pages','p',NULL,100)",
+    );
+
+    expect(await migrate(db, migrations.slice(0, 10))).toBe(1);
+    expect((await db.get<{ v: number }>('SELECT MAX(version) v FROM schema_migrations'))?.v).toBe(10);
+    expect(await db.get<{ action: string; created_at: number }>("SELECT action, created_at FROM agent_activity WHERE id = 'a1'")).toEqual({
+      action: 'merge_pages',
+      created_at: 100,
+    });
+
+    // A future action name is stored without another table rebuild; empty or oversized names are still refused.
+    await db.run(
+      "INSERT INTO agent_activity(id, workspace_id, client, action, page_id, task_id, created_at) VALUES ('a2','w','Claude','some_future_action','p',NULL,101)",
+    );
+    await expect(
+      db.run("INSERT INTO agent_activity(id, workspace_id, client, action, page_id, task_id, created_at) VALUES ('a3','w','Claude','','p',NULL,102)"),
+    ).rejects.toThrow();
+
+    const indexes = (
+      await db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'agent_activity'")
+    ).map((r) => r.name);
+    expect(indexes).toEqual(expect.arrayContaining(['idx_agent_activity_ws', 'idx_agent_activity_page']));
+    expect((await integrityCheck(db)).ok).toBe(true);
     await db.run("DELETE FROM pages WHERE id = 'p'");
     expect(await db.all('SELECT id FROM agent_activity')).toEqual([]);
   });
