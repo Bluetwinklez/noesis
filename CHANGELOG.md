@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add the weekly AI digest (`src/core/weekly-digest.ts`, "Weekly digest" on Home): summarises the pages created or edited and the tasks finished or opened in the last 7 days. It goes through the AI review dialog and is saved as a new page only on request; `<private>` text is never sent.
+
+- Add spaced repetition for notebook flashcards (`src/core/spaced-repetition.ts`, "Study" tab in the flashcard dialog): an SM-2 style schedule with Again / Hard / Good / Easy, due cards first, and the next review date when nothing is due. The schedule is stored in the flashcard note's own data, so there is no schema change and it travels with backups.
+- Add custom AI prompts (`src/ai/custom-prompts.ts`, Settings → AI providers → "Custom prompts"): up to 20 user-defined actions (name + instruction) stored in preferences and listed in the editor's AI menu after the built-in actions. They run through the same review dialog, so nothing changes until the result is accepted; the selected text stays fenced as data.
+
+- Add local tag suggestions (`src/core/tag-suggestions.ts`, `PageRepo.suggestTags`, "Suggest tags" next to "Add tag"): existing workspace tags ranked by similarity to the pages that already carry them, plus tag names mentioned in the page. Runs on the device with no AI provider; a tag is added only when picked.
+
 - Add the Node MCP sidecar (`src/mcp/node/`, `npm run build:mcp`, `docs/mcp-node-sidecar.md`): the same MCP tools over stdio on `node:sqlite`, for machines where the unsigned desktop app cannot start. It never migrates, backs up before the first write, masks secrets, follows the app's approval and permission settings, and is built and smoke-tested in CI.
 - Schema v10: `agent_activity.action` is no longer a database CHECK list (enforced in `AgentActivityRepo.record`), so adding an MCP tool no longer needs a table-rebuilding migration.
 

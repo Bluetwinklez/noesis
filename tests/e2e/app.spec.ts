@@ -323,6 +323,35 @@ test('Studio condenses a long source and preserves its coverage note after reloa
   await expect(page.getByRole('dialog').getByRole('status', { name: 'Source coverage' })).toContainText('Long source condensed');
 });
 
+test('flashcards can be studied with spaced repetition and the schedule survives a restart', async ({ page }) => {
+  const db = await freshApp(page);
+  await onboard(page);
+  await configureMockAi(page);
+  await page.getByRole('button', { name: 'AI Notebooks' }).click();
+  await page.getByRole('button', { name: 'New notebook' }).first().click();
+  await importFixture(page, 'Import files', 'sample.pdf');
+  await expect(page.getByLabel('Use Photosynthesis Field Notes')).toBeEnabled({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Flashcards', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('tab', { name: 'Study (2 due)' }).click({ timeout: 30_000 });
+  await expect(dialog.getByRole('group', { name: 'How well did you remember?' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Click to flip' }).click();
+  await dialog.getByRole('button', { name: /^Good/ }).click();
+  await expect(dialog.getByRole('tab', { name: 'Study (1 due)' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Click to flip' }).click();
+  await dialog.getByRole('button', { name: /^Easy/ }).click();
+  await expect(dialog.getByRole('status').filter({ hasText: 'All caught up.' })).toContainText('Next review:');
+  await page.keyboard.press('Escape');
+  // The browser database flushes on a short timer.
+  await page.waitForTimeout(700);
+  await page.goto(`/?db=${db}`);
+  await page.getByRole('button', { name: 'AI Notebooks' }).click();
+  await page.getByRole('button', { name: /Untitled notebook/ }).click();
+  await page.getByRole('tab', { name: 'Notes', exact: true }).click();
+  await page.getByRole('button', { name: /Flashcards/ }).last().click();
+  await expect(page.getByRole('dialog').getByRole('tab', { name: 'Study (0 due)' })).toBeVisible();
+});
+
 test('unsupported and uncited answers show a persisted evidence warning', async ({ page }) => {
   const db = await freshApp(page);
   await onboard(page);
@@ -371,6 +400,60 @@ test('AI edits are previewed and only applied after acceptance', async ({ page }
   await expect(editor(page)).toHaveText('this sentence need improvement');
   await dlg.getByRole('button', { name: 'Replace selection' }).click();
   await expect(editor(page)).toContainText('Improved:');
+});
+
+test('a custom AI prompt from Settings runs from the editor AI menu and can be removed', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await configureMockAi(page);
+  const add = page.getByRole('button', { name: 'Add prompt' });
+  await expect(add).toBeDisabled();
+  await page.getByLabel('Prompt name').fill('Make it a haiku');
+  await page.getByLabel('Instruction', { exact: true }).fill('Rewrite the text as a haiku.');
+  await add.click();
+  await expect(page.getByRole('list', { name: 'Custom prompts' })).toContainText('Rewrite the text as a haiku.');
+  await expect(page.getByLabel('Prompt name')).toHaveValue('');
+  await newPage(page, 'Haiku draft');
+  await editor(page).click();
+  await page.keyboard.type('autumn rain on the roof');
+  await editor(page).locator('p').first().click({ clickCount: 3 });
+  await page.getByRole('button', { name: 'AI', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Make it a haiku' }).click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg).toContainText('Make it a haiku');
+  await expect(dlg).toContainText('Improved:');
+  await expect(editor(page)).toHaveText('autumn rain on the roof');
+  await dlg.getByRole('button', { name: 'Replace selection' }).click();
+  await expect(editor(page)).toContainText('Improved:');
+  // The prompt survives a restart and disappears from the menu once removed.
+  await page.reload();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'AI providers' }).click();
+  await page.getByRole('button', { name: 'Remove prompt Make it a haiku' }).click();
+  await expect(page.getByRole('list', { name: 'Custom prompts' })).toHaveCount(0);
+});
+
+test('weekly digest summarises recent pages for review and saves only on request', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await page.getByRole('button', { name: 'Weekly digest' }).click();
+  await expect(page.getByText('Nothing was written or finished in the last 7 days.')).toBeVisible();
+  await configureMockAi(page);
+  await newPage(page, 'Field trip');
+  await editor(page).click();
+  await page.keyboard.type('We counted nine herons at the lake. <private>door code 4471</private>');
+  await page.waitForTimeout(700);
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await page.getByRole('button', { name: 'Weekly digest' }).click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg).toContainText('## Field trip (new,');
+  await expect(dlg).toContainText('nine herons');
+  await expect(dlg).not.toContainText('4471');
+  await expect(dlg).toContainText('Improved:');
+  await dlg.getByRole('button', { name: 'Save as page' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(editor(page)).toContainText('Improved:');
+  await expect(page.getByRole('button', { name: /Weekly digest · / }).first()).toBeVisible();
 });
 
 test('backup export and restore', async ({ page }) => {
@@ -1639,4 +1722,45 @@ test('Settings -> Storage toggles "Take a backup before AI changes" and persists
     await state.repos.db.flushNow();
     return saved.backupBeforeAi;
   })).toBe(true);
+});
+
+test('tag suggestions come from similar tagged pages, offline, and are added only when picked', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  const flush = () =>
+    page.evaluate(async () => {
+      const modulePath = '/src/app/pendingWrites.ts';
+      const pending = await import(/* @vite-ignore */ modulePath);
+      await pending.flushAllWrites();
+    });
+  const addTag = async (name: string) => {
+    await page.getByRole('button', { name: 'Add tag' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox').fill(name);
+    await dialog.getByRole('button', { name: 'OK' }).click();
+    await expect(page.getByText(`#${name}`, { exact: true })).toBeVisible();
+  };
+
+  await newPage(page, 'Sourdough bread');
+  await editor(page).fill('Flour, water, salt and a slow overnight proof in the oven.');
+  await flush();
+  await addTag('cooking');
+  await newPage(page, 'Lisbon trip');
+  await editor(page).fill('Trams, viewpoints and a ferry across the river.');
+  await flush();
+  await addTag('travel');
+
+  await newPage(page, 'Focaccia');
+  await editor(page).fill('Flour, water, salt and olive oil, proofed overnight and baked in a hot oven.');
+  await flush();
+  await page.getByRole('button', { name: 'Suggest tags' }).click();
+  const suggestions = page.getByRole('group', { name: 'Suggest tags' });
+  await expect(suggestions.getByRole('button', { name: 'Add tag cooking' })).toBeVisible();
+  await expect(suggestions.getByRole('button', { name: 'Add tag travel' })).toHaveCount(0);
+  // Nothing is tagged until the suggestion is picked.
+  await expect(page.getByRole('button', { name: 'Remove tag cooking' })).toHaveCount(0);
+
+  await suggestions.getByRole('button', { name: 'Add tag cooking' }).click();
+  await expect(page.getByRole('button', { name: 'Remove tag cooking' })).toBeVisible();
+  await expect(suggestions.getByRole('button', { name: 'Add tag cooking' })).toHaveCount(0);
 });
