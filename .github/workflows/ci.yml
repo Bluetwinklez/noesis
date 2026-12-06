@@ -25,6 +25,10 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Build and smoke-test the Node MCP sidecar
+        run: |
+          npm run build:mcp
+          node scripts/mcp-node-smoke.mjs --fresh
       - run: npm run eval:ai
         env:
           NOESIS_EVAL_PROVIDER: mock
