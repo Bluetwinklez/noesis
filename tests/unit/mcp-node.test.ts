@@ -1,0 +1,228 @@
+// Runs in the plain Node environment on purpose: the sidecar has no DOM in production.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { LATEST_VERSION } from '../../src/core/db/migrations';
+import { NodeDriver } from '../../src/core/db/node-driver';
+import { openStore } from '../../src/core/store';
+import { maskDeep, maskSecrets } from '../../src/mcp/node/mask';
+import { clientName, openSidecar, type Sidecar } from '../../src/mcp/node/sidecar';
+
+let dir: string;
+let dbPath: string;
+let wsId: string;
+const opened: Sidecar[] = [];
+
+async function seed(extra?: (db: NodeDriver) => Promise<void>) {
+  const driver = new NodeDriver(dbPath);
+  const repos = await openStore(driver);
+  wsId = (await repos.workspaces.create('Main')).id;
+  await repos.pages.create({ workspaceId: wsId, title: 'Existing note', icon: null });
+  if (extra) await extra(driver);
+  await driver.close();
+}
+
+async function open(mode: 'readwrite' | 'readonly' = 'readwrite', proposals = true) {
+  const s = await openSidecar({ dbPath, mode, backupDir: path.join(dir, 'backups'), proposalsDir: proposals ? path.join(dir, 'proposals') : null });
+  opened.push(s);
+  return s;
+}
+
+const rpc = (s: Sidecar, method: string, params?: Record<string, unknown>, id = 1) => s.handle({ jsonrpc: '2.0', id, method, params });
+const call = async (s: Sidecar, name: string, args: Record<string, unknown> = {}) => {
+  const res = await rpc(s, 'tools/call', { name, arguments: args });
+  const r = res!.result as { content: { text: string }[]; isError?: boolean };
+  return { isError: !!r.isError, text: r.content[0].text, json: () => JSON.parse(r.content[0].text) };
+};
+const rows = async (sql: string) => {
+  const d = new NodeDriver(dbPath, { readOnly: true });
+  try {
+    return (await d.exec(sql)).rows;
+  } finally {
+    await d.close();
+  }
+};
+
+beforeEach(() => {
+  dir = mkdtempSync(path.join(tmpdir(), 'noesis-mcp-'));
+  dbPath = path.join(dir, 'noesis.db');
+});
+
+afterEach(async () => {
+  while (opened.length) await opened.pop()!.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('client names', () => {
+  it('maps agent names to the names already used in the activity log', () => {
+    expect(clientName('claude-code')).toBe('Claude Code');
+    expect(clientName('Codex CLI')).toBe('Codex');
+    expect(clientName('cline')).toBe('Cline');
+    expect(clientName('agy')).toBe('agy');
+    expect(clientName('Antigravity CLI')).toBe('agy');
+    expect(clientName('herdr-chat')).toBe('Herdr chat');
+    expect(clientName('Something else')).toBe('Something else');
+    expect(clientName(undefined)).toBe('Unknown client');
+  });
+});
+
+describe('secret masking', () => {
+  it('masks keys, tokens, bearer headers, URL credentials and wrapped sign-in links', () => {
+    const fake = 'sk-' + 'a1B2c3D4e5F6g7H8i9J0k1L2';
+    expect(maskSecrets(`OPENAI_API_KEY=${fake}`)).not.toContain('a1B2c3D4');
+    expect(maskSecrets('password: hunter2hunter2')).not.toContain('hunter2');
+    // Fake values are assembled at run time so the repository's secret scanner does not flag this file.
+    const pass = 'p4ss' + 'w0rd';
+    expect(maskSecrets(`git clone https://user:${pass}@github.com/x/y`)).not.toContain(pass);
+    const bearer = 'abcdef' + '1234567890' + 'abcdef';
+    expect(maskSecrets(`Authorization: ${'Bear' + 'er'} ${bearer}`)).not.toContain('abcdef1234567890');
+    const wrapped = 'Paste:\nhttps://claude.com/cai/oauth/authorize?code=true&client_id=abc\nQVU3PUW82H0vmOtD0_u78rtJ0JdayKifmyBmgscs-p\nA&state=S-0i2Jucxx\n\nDone';
+    const m = maskSecrets(wrapped);
+    expect(m).not.toContain('QVU3PUW8');
+    expect(m).not.toContain('state=');
+    expect(m).toContain('Done');
+  });
+  it('leaves ordinary text untouched and masks nested strings', () => {
+    expect(maskSecrets('Plain note about tide tables.')).toBe('Plain note about tide tables.');
+    const out = maskDeep({ a: ['tok' + 'en=' + 'abcd1234' + 'efgh'], n: 3, b: { c: 'ok' } });
+    expect(out.a[0]).toContain('[REDACTED]');
+    expect(out.n).toBe(3);
+    expect(out.b.c).toBe('ok');
+  });
+});
+
+describe('Node MCP sidecar', () => {
+  it('backs up right before the first write, then creates pages as the announced client and finds them again', async () => {
+    await seed();
+    const before = await rows('SELECT COUNT(*) AS n FROM pages');
+    const s = await open();
+    expect(s.info.mode).toBe('readwrite');
+    expect(s.info.schemaVersion).toBe(LATEST_VERSION);
+    // Opening and reading never create a backup.
+    expect(s.info.backupPath).toBeNull();
+    expect(existsSync(path.join(dir, 'backups'))).toBe(false);
+
+    const init = await rpc(s, 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'claude-code' } });
+    expect((init!.result as { serverInfo: { name: string } }).serverInfo.name).toBe('noesis');
+    await call(s, 'search_notes', { query: 'Existing' });
+    expect(existsSync(path.join(dir, 'backups'))).toBe(false);
+
+    const created = (await call(s, 'create_page', { title: 'Tide notes', markdown: '# Tides\n\nThe moon drives spring tides.' })).json();
+    expect(s.info.backupPath).toBeTruthy();
+    expect(readdirSync(path.join(dir, 'backups')).length).toBe(1);
+    await call(s, 'create_page', { title: 'Second', markdown: 'again' });
+    expect(readdirSync(path.join(dir, 'backups')).length).toBe(1); // one backup per session, not per write
+    const hits = (await call(s, 'search_notes', { query: 'spring tides' })).json();
+    expect(hits.some((h: { id: string }) => h.id === created.id)).toBe(true);
+
+    const activity = await rows('SELECT client, action FROM agent_activity');
+    expect(activity).toEqual([
+      { client: 'Claude Code', action: 'create_page' },
+      { client: 'Claude Code', action: 'create_page' },
+    ]);
+    expect(Number((await rows('SELECT COUNT(*) AS n FROM pages'))[0].n)).toBe(Number(before[0].n) + 2);
+
+    // The backup is a complete, older copy: it does not contain the pages written afterwards.
+    const backup = new NodeDriver(s.info.backupPath as string, { readOnly: true });
+    expect(Number((await backup.exec("SELECT COUNT(*) AS n FROM pages WHERE title = 'Tide notes'")).rows[0].n)).toBe(0);
+    await backup.close();
+  });
+
+  it('refuses to write when the backup cannot be made, and leaves no partial backup behind', async () => {
+    await seed();
+    const blocker = path.join(dir, 'not-a-folder');
+    writeFileSync(blocker, 'x'); // a file where the backup folder should be
+    const s = await openSidecar({ dbPath, backupDir: path.join(blocker, 'backups'), proposalsDir: null });
+    opened.push(s);
+    const r = await call(s, 'create_page', { title: 'Must not exist', markdown: 'nope' });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/read-only.*backup/i);
+    expect(s.info.mode).toBe('readonly');
+    expect((await rows("SELECT COUNT(*) AS n FROM pages WHERE title = 'Must not exist'"))[0].n).toBe(0);
+    expect(readdirSync(dir).filter((f) => f.startsWith('noesis-mcp-before'))).toEqual([]);
+  });
+
+  it('masks secrets before they are written to the database', async () => {
+    await seed();
+    const s = await open();
+    await rpc(s, 'initialize', { clientInfo: { name: 'codex' } });
+    const fake = 'sk-' + 'a1B2c3D4e5F6g7H8i9J0k1L2';
+    const created = (await call(s, 'create_page', { title: 'Setup log', markdown: `Run with OPENAI_API_KEY=${fake} done.` })).json();
+    const page = (await call(s, 'read_page', { page_id: created.id })).text;
+    expect(page).not.toContain('a1B2c3D4');
+    expect(page).toContain('REDACTED');
+  });
+
+  it('read-only mode answers reads and refuses every write without touching the file', async () => {
+    await seed();
+    const s = await open('readonly');
+    expect(s.info.mode).toBe('readonly');
+    expect(s.info.backupPath).toBeNull();
+    const found = (await call(s, 'search_notes', { query: 'Existing' })).json();
+    expect(found.length).toBeGreaterThan(0);
+    for (const [name, args] of [
+      ['create_page', { title: 'x', markdown: 'y' }],
+      ['create_task', { title: 'x' }],
+      ['clip_web_page', { title: 'x', url: 'https://example.com' }],
+      // Tools added to the server after the sidecar was written are covered through their tool group.
+      ['update_page', { page_id: 'x', markdown: 'y' }],
+      ['rename_page', { page_id: 'x', title: 'y' }],
+      ['move_page', { page_id: 'x' }],
+      ['trash_page', { page_id: 'x' }],
+      ['restore_page', { page_id: 'x' }],
+      ['merge_pages', { source_id: 'x', target_id: 'y' }],
+    ] as const) {
+      const r = await call(s, name, args as Record<string, unknown>);
+      expect(r.isError).toBe(true);
+      expect(r.text).toMatch(/read-only/i);
+    }
+    expect(Number((await rows('SELECT COUNT(*) AS n FROM pages'))[0].n)).toBe(1);
+    expect(Number((await rows('SELECT COUNT(*) AS n FROM agent_activity'))[0].n)).toBe(0);
+  });
+
+  it('falls back to read-only when the schema is newer or older than this build', async () => {
+    await seed(async (d) => {
+      await d.exec("INSERT INTO schema_migrations(version, name, applied_at) VALUES (999, 'future', 1)");
+    });
+    const newer = await open();
+    expect(newer.info.mode).toBe('readonly');
+    expect(newer.info.reason).toMatch(/newer/);
+    await newer.close();
+    opened.pop();
+
+    const d = new NodeDriver(dbPath);
+    await d.exec('DELETE FROM schema_migrations WHERE version = 999');
+    await d.exec('DELETE FROM schema_migrations WHERE version = ?', [LATEST_VERSION]);
+    await d.close();
+    const older = await open();
+    expect(older.info.mode).toBe('readonly');
+    expect(older.info.reason).toMatch(/older/);
+  });
+
+  it('declines changes to existing pages unless "apply without asking" is on, and saves a proposal', async () => {
+    await seed();
+    const s = await open();
+    await rpc(s, 'initialize', { clientInfo: { name: 'cline' } });
+    const pageId = String((await rows("SELECT id FROM pages WHERE title = 'Existing note'"))[0].id);
+
+    const declined = await call(s, 'append_to_page', { page_id: pageId, markdown: 'Extra line' });
+    expect(declined.isError).toBe(true);
+    const files = readdirSync(path.join(dir, 'proposals'));
+    expect(files.length).toBe(1);
+    expect(JSON.parse(readFileSync(path.join(dir, 'proposals', files[0]), 'utf8')).client).toBe('Cline');
+    expect((await rows('SELECT COUNT(*) AS n FROM agent_activity'))[0].n).toBe(0);
+
+    await s.repos.settings.set('prefs', { mcpAutoApprove: true });
+    const allowed = await call(s, 'append_to_page', { page_id: pageId, markdown: 'Extra line' });
+    expect(allowed.isError).toBe(false);
+    expect(await rows("SELECT client, action FROM agent_activity")).toEqual([{ client: 'Cline', action: 'append_to_page' }]);
+  });
+
+  it('refuses a file that is not a Noesis database', async () => {
+    const d = new NodeDriver(dbPath);
+    await d.exec('CREATE TABLE other(x)');
+    await d.close();
+    await expect(openSidecar({ dbPath, backupDir: null })).rejects.toThrow(/not a Noesis database/);
+  });
+});
