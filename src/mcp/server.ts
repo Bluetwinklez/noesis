@@ -1370,6 +1370,11 @@ const TOOLS: ToolDef[] = [
   },
 ];
 
+/** Permission group of a tool (`read` for tools that never change anything), or null for an unknown name. */
+export function toolGroup(name: string): McpToolGroup | null {
+  return TOOLS.find((t) => t.name === name)?.group ?? null;
+}
+
 export function toolList(permissions: McpPermissions = ALL_PERMISSIONS) {
   return TOOLS.map(({ name, title, group, description, inputSchema, annotations }) => ({
     name,
