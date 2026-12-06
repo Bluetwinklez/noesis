@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add local tag suggestions (`src/core/tag-suggestions.ts`, `PageRepo.suggestTags`, "Suggest tags" next to "Add tag"): existing workspace tags ranked by similarity to the pages that already carry them, plus tag names mentioned in the page. Runs on the device with no AI provider; a tag is added only when picked.
+
 - Add the Node MCP sidecar (`src/mcp/node/`, `npm run build:mcp`, `docs/mcp-node-sidecar.md`): the same MCP tools over stdio on `node:sqlite`, for machines where the unsigned desktop app cannot start. It never migrates, backs up before the first write, masks secrets, follows the app's approval and permission settings, and is built and smoke-tested in CI.
 - Schema v10: `agent_activity.action` is no longer a database CHECK list (enforced in `AgentActivityRepo.record`), so adding an MCP tool no longer needs a table-rebuilding migration.
 
