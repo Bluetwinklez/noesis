@@ -210,6 +210,7 @@ Security scanning, immutable action references and an English audit were added. 
 | Notion export / Obsidian vault import | done | Nested pages, internal links, CSV → databases, images, duplicate-page skip on re-import with link remapping (unit + E2E) |
 | Duplicate pages finder & cleanup | done | Shared grouping module (`src/core/duplicates.ts`) used by MCP `find_duplicate_pages` and Settings → Storage scanner; keeps oldest copy, redirects internal links and recursively trashes extra copies (unit + E2E) |
 | Link health checker | done | Workspace-scoped SQL check (`PageRepo.linkHealth`) for broken internal links and orphan pages, exposed in Settings → Storage (`LinkHealthPanel`, click to open source page) and MCP `check_links` (unit + E2E) |
+| PDF → note | done | Notes imports selectable text from up to 100 chosen pages, using the existing local PDF worker; scanned pages use Sources OCR instead. |
 | PDF export | done | Direct `.pdf` writer (pdfmake, embedded Roboto, selectable text). Emoji/CJK need the Print path |
 | Page templates, icons, covers | done | |
 | Workspaces, nested pages, tags, favorites, archive/trash/restore | done | |
