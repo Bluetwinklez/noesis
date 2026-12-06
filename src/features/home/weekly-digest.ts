@@ -1,5 +1,6 @@
 import { repos, useApp, wsId } from '../../app/state';
 import { t } from '../../i18n';
+import { DAY_MS } from '../../core/spaced-repetition';
 import { DIGEST_DAYS, DIGEST_INSTRUCTION, buildDigestInput, isDigestEmpty } from '../../core/weekly-digest';
 import { openAiPreview } from '../ai/AiPreview';
 import { markdownToHtml } from '../../editor/markdown';
@@ -12,7 +13,7 @@ import { createPage } from '../actions';
  */
 export async function openWeeklyDigest(now = Date.now()) {
   const ws = wsId();
-  const since = now - DIGEST_DAYS * 86_400_000;
+  const since = now - DIGEST_DAYS * DAY_MS;
   const [pages, tasks] = await Promise.all([repos().pages.listAllLive(ws), repos().tasks.list(ws)]);
   const input = buildDigestInput(
     pages.filter((p) => p.kind === 'page' && !p.is_template),
