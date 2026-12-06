@@ -404,6 +404,29 @@ test('a custom AI prompt from Settings runs from the editor AI menu and can be r
   await expect(page.getByRole('list', { name: 'Custom prompts' })).toHaveCount(0);
 });
 
+test('weekly digest summarises recent pages for review and saves only on request', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await page.getByRole('button', { name: 'Weekly digest' }).click();
+  await expect(page.getByText('Nothing was written or finished in the last 7 days.')).toBeVisible();
+  await configureMockAi(page);
+  await newPage(page, 'Field trip');
+  await editor(page).click();
+  await page.keyboard.type('We counted nine herons at the lake. <private>door code 4471</private>');
+  await page.waitForTimeout(700);
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await page.getByRole('button', { name: 'Weekly digest' }).click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg).toContainText('## Field trip (new,');
+  await expect(dlg).toContainText('nine herons');
+  await expect(dlg).not.toContainText('4471');
+  await expect(dlg).toContainText('Improved:');
+  await dlg.getByRole('button', { name: 'Save as page' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(editor(page)).toContainText('Improved:');
+  await expect(page.getByRole('button', { name: /Weekly digest · / }).first()).toBeVisible();
+});
+
 test('backup export and restore', async ({ page }) => {
   await freshApp(page);
   await onboard(page);

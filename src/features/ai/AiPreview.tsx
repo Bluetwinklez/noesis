@@ -28,6 +28,8 @@ interface PreviewRequest {
   /** Called only when the user explicitly accepts. */
   onReplace?: (markdown: string) => void;
   onInsert?: (markdown: string) => void;
+  /** Label of the `onInsert` button when "Insert below" does not describe it. */
+  insertLabel?: string;
 }
 
 const usePreview = create<{ req: PreviewRequest | null }>(() => ({ req: null }));
@@ -106,7 +108,7 @@ export function AiPreviewHost() {
           </Button>
           {req.onInsert && (
             <Button disabled={state !== 'done'} onClick={() => (req.onInsert!(out), close())}>
-              {t('ai.insertBelow')}
+              {req.insertLabel ?? t('ai.insertBelow')}
             </Button>
           )}
           {req.onReplace && (
