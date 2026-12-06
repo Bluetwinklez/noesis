@@ -23,6 +23,11 @@ describe('AgentActivityRepo filtering and paging', () => {
     ws = (await s.workspaces.create('Main')).id;
   });
 
+  it('refuses an action that is not in AGENT_ACTIONS (the list is enforced in code since schema v10)', async () => {
+    await expect(s.activity.record({ workspaceId: ws, client: 'Claude', action: 'purge_page' as never })).rejects.toThrow(/Unknown agent action/);
+    expect(await s.db.all('SELECT id FROM agent_activity')).toEqual([]);
+  });
+
   it('returns entries newest-first with joined page and task titles, including trashed pages', async () => {
     const p1 = await s.pages.create({ workspaceId: ws, title: 'Alpha Page' });
     const p2 = await s.pages.create({ workspaceId: ws, title: 'Trashed Page' });
