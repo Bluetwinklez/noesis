@@ -17,7 +17,8 @@
     "bench": "vitest run --config vitest.bench.config.ts",
     "seed:large": "node scripts/seed-large-data.mjs",
     "predev": "node scripts/copy-ocr-assets.mjs",
-    "prebuild": "node scripts/copy-ocr-assets.mjs"
+    "prebuild": "node scripts/copy-ocr-assets.mjs",
+    "build:mcp": "vite build --config vite.mcp.config.ts"
   },
   "dependencies": {
     "@sqlite.org/sqlite-wasm": "^3.54.1-build1",
