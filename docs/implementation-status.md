@@ -10,6 +10,13 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### Sync core, phase 1 part 1 (unreleased)
+
+- Schema v11 (`sync_change_log`): change-log tables and per-field triggers generated from the frozen `SYNC_TABLES_V11` list in `src/core/db/migrations.ts`; triggers record only while `sync_meta.mode = 'on'`.
+- `src/core/sync/engine.ts`: `enableSync` (first-time snapshot of existing rows), `disableSync`, `resetSync`, `exportBatch` / `markExported`, `applyBatches` (per-field LWW by HLC, conflict copies for page bodies, tombstones, tag merge, daily-note merge, schema gate). `restoreBackup` resets sync state.
+- `tests/unit/sync.test.ts` (15 tests): schema coverage of every table, two in-memory PCs converging, offline edit conflicts, deletes, tags, daily notes, no echo, schema gate, restore, and a randomized convergence test (passed for 40 seeds locally).
+- Not yet: folder transport, attachments, search/chunk refresh for touched pages, settings sync, UI. Verified locally: typecheck, 295 Vitest, 46 Playwright.
+
 ### Safety snapshot before AI bulk changes (unreleased)
 
 - Added optional `label` support (`BEFORE_AI_BACKUP_LABEL = 'before AI changes'`) to `BackupManifest` / `createBackup` (`src/core/backup.ts`), keeping older manifests backwards compatible.
@@ -233,7 +240,7 @@ Security scanning, immutable action references and an English audit were added. 
 | i18n English + Turkish | done | |
 | Backup/restore, integrity check, independent corrupt-DB recovery | done | Includes separate "before AI changes" safety snapshots (newest 5, 30-minute per-client cooldown before destructive MCP writes) restorable from Settings → Storage |
 | Keyring secret storage | done | Linux/Windows backends compiled; Windows Credential Manager not verified on a real Windows host in this session |
-| Cloud sync | not-started | No sync code; the architecture doc describes the seam |
+| Cloud sync | in-progress | Sync core (change log, merge rules, tests) done; shared-folder transport and UI pending (`docs/architecture/sync-design.md`) |
 | Quick capture (global shortcut, tray) | done | `Ctrl+Shift+Space` system-wide; notes go to an Inbox page |
 | Close to tray (desktop) | done in code, not verified interactively | Closing the window hides it (Settings → General, default on); tray left click, tray "Open" and a second launch show it again; "Quit" exits for real. Hide/show must be checked on a Windows desktop (CI cannot) |
 | Web clipper (browser extension) | done | `extensions/web-clipper`, MV3; developer-mode install; not in stores |

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add the sync core, phase 1 of sync between PCs (`src/core/sync/`, design in `docs/architecture/sync-design.md`). Schema v11 adds a change log (`sync_meta`, `sync_clock`, `sync_ops`, `sync_versions`, `sync_aliases`) filled by SQLite triggers only while sync is on, so nothing changes for people who never turn it on and writes from the MCP sidecar are captured too. Fields merge one by one, last writer wins by hybrid logical clock; two PCs that edited the same page body offline keep the other body as a "(conflict, PC, date)" sibling page with the same id on every PC; deletes win over edits made before they were seen; same-name tags merge; the earlier daily note of a day wins. Restoring a backup turns sync off and forgets the device. No transport or UI yet: the shared-folder transport and the Settings panel come in the next PRs.
+
 - Add the weekly AI digest (`src/core/weekly-digest.ts`, "Weekly digest" on Home): summarises the pages created or edited and the tasks finished or opened in the last 7 days. It goes through the AI review dialog and is saved as a new page only on request; `<private>` text is never sent.
 
 - Add spaced repetition for notebook flashcards (`src/core/spaced-repetition.ts`, "Study" tab in the flashcard dialog): an SM-2 style schedule with Again / Hard / Good / Easy, due cards first, and the next review date when nothing is due. The schedule is stored in the flashcard note's own data, so there is no schema change and it travels with backups.

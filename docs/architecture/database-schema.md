@@ -4,6 +4,8 @@ The initial DDL below is retained for reference; current schema version is **5**
 
 Migration v5 adds `chat_messages.insufficient INTEGER NOT NULL DEFAULT 0 CHECK (insufficient IN (0,1))`. New RAG answers persist their evidence flag. Existing completed assistant messages with no valid citation array are marked unsupported; user messages are unchanged. Legacy v4 backups receive the same normalization during restore. Citation presence is not proof that a source supports a claim.
 
+Migration v11 adds the sync change log: `sync_meta(key, value)` (mode `off`/`on`/`applying`, device id and name, last exported sequence), `sync_clock(id = 1, hlc)`, `sync_ops(seq, hlc, tbl, row_key, col, value, prev)`, `sync_versions(tbl, row_key, col, hlc, device)` and `sync_aliases(tbl, remote_id, local_id)`, plus insert/delete/per-column update triggers on every synced table (`SYNC_TABLES_V11`). The triggers record nothing while sync is off. These tables are per PC: they are not in backups or exports, and a restore resets them.
+
 ## Conventions
 
 - IDs are UUID strings; timestamps are Unix epoch milliseconds.

@@ -1,5 +1,172 @@
 import type { Database } from './driver';
 
+// ---- sync change log (src/core/sync, docs/architecture/sync-design.md) ----
+// Kept in this file because migrations must load without other modules (scripts/seed-large-data.mjs).
+
+export interface SyncTable {
+  name: string;
+  /** Primary key columns, in order. */
+  key: string[];
+  /** Columns that sync (key columns included). */
+  columns: string[];
+  /** Columns that stay on this PC (processing state, per-PC reminders). */
+  local?: string[];
+}
+
+/**
+ * Synced tables as of migration 11, in foreign-key order (parents first; also the order of a
+ * first full snapshot). Frozen: a later migration that changes a synced table defines a new list
+ * and re-creates the triggers with `syncTriggersSql(newList)`.
+ */
+export const SYNC_TABLES_V11: SyncTable[] = [
+  { name: 'workspaces', key: ['id'], columns: ['id', 'name', 'icon', 'created_at', 'updated_at'] },
+  {
+    name: 'pages',
+    key: ['id'],
+    columns: [
+      'id', 'workspace_id', 'parent_id', 'kind', 'title', 'icon', 'cover', 'content_json', 'content_text', 'is_favorite',
+      'is_pinned', 'is_template', 'archived_at', 'deleted_at', 'sort_order', 'created_at', 'updated_at',
+    ],
+  },
+  { name: 'tags', key: ['id'], columns: ['id', 'workspace_id', 'name', 'color'] },
+  { name: 'page_tags', key: ['page_id', 'tag_id'], columns: ['page_id', 'tag_id'] },
+  { name: 'page_links', key: ['source_id', 'target_id'], columns: ['source_id', 'target_id'] },
+  { name: 'attachments', key: ['id'], columns: ['id', 'workspace_id', 'file_name', 'mime', 'size', 'storage_key', 'sha256', 'created_at'] },
+  { name: 'db_properties', key: ['id'], columns: ['id', 'database_id', 'name', 'type', 'options_json', 'sort_order'] },
+  { name: 'db_rows', key: ['id'], columns: ['id', 'database_id', 'values_json', 'sort_order', 'created_at', 'updated_at'] },
+  { name: 'db_views', key: ['id'], columns: ['id', 'database_id', 'name', 'type', 'config_json', 'sort_order'] },
+  {
+    name: 'tasks',
+    key: ['id'],
+    columns: [
+      'id', 'workspace_id', 'parent_id', 'project_page_id', 'source_page_id', 'title', 'notes', 'status', 'priority', 'due_at',
+      'remind_at', 'recurrence', 'completed_at', 'sort_order', 'created_at', 'updated_at', 'next_task_id',
+    ],
+    local: ['notified_at'],
+  },
+  { name: 'notebooks', key: ['id'], columns: ['id', 'workspace_id', 'title', 'description', 'icon', 'created_at', 'updated_at'] },
+  {
+    name: 'sources',
+    key: ['id'],
+    columns: [
+      'id', 'workspace_id', 'title', 'kind', 'origin', 'mime', 'size', 'attachment_id', 'text_content', 'page_count', 'metadata_json',
+      'created_at', 'updated_at',
+    ],
+    // Chunks and embeddings are rebuilt on each PC, so their processing state is per PC.
+    local: ['status', 'stage', 'error', 'embedding_model'],
+  },
+  { name: 'notebook_sources', key: ['notebook_id', 'source_id'], columns: ['notebook_id', 'source_id', 'selected'] },
+  {
+    name: 'chat_messages',
+    key: ['id'],
+    columns: ['id', 'notebook_id', 'role', 'content', 'citations_json', 'status', 'created_at', 'insufficient'],
+  },
+  {
+    name: 'notebook_notes',
+    key: ['id'],
+    columns: ['id', 'notebook_id', 'kind', 'title', 'content_md', 'data_json', 'citations_json', 'created_at', 'updated_at'],
+  },
+  {
+    name: 'audio_overviews',
+    key: ['id'],
+    columns: [
+      'id', 'notebook_id', 'title', 'language', 'length', 'format', 'script_json', 'attachment_id', 'provider', 'source_ids_json',
+      'created_at',
+    ],
+  },
+  { name: 'daily_notes', key: ['workspace_id', 'day'], columns: ['workspace_id', 'day', 'page_id'] },
+];
+
+
+const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
+const MODE_ON = `(SELECT value FROM sync_meta WHERE key = 'mode') = 'on'`;
+const NOW_MS = `CAST((julianday('now') - 2440587.5) * 86400000.0 AS INTEGER)`;
+/** Hybrid logical clock: never goes backwards, follows wall time, and is pushed forward by remote ops. */
+const TICK = `UPDATE sync_clock SET hlc = MAX(hlc + 1, ${NOW_MS}) WHERE id = 1;`;
+const HLC = `(SELECT hlc FROM sync_clock WHERE id = 1)`;
+const DEVICE = `(SELECT value FROM sync_meta WHERE key = 'device')`;
+const EXPORTED = `(SELECT CAST(value AS INTEGER) FROM sync_meta WHERE key = 'exported')`;
+
+const rowKey = (t: SyncTable, rec: 'NEW' | 'OLD') => `json_array(${t.key.map((k) => `${rec}.${k}`).join(', ')})`;
+
+export function syncTriggerNames(tables: SyncTable[]): string[] {
+  return tables.flatMap((t) => [
+    `sync_${t.name}_ins`,
+    `sync_${t.name}_del`,
+    ...t.columns.filter((c) => !t.key.includes(c)).map((c) => `sync_${t.name}_upd_${c}`),
+  ]);
+}
+
+/** DROP + CREATE for every sync trigger; run by each migration that changes a synced table. */
+export function syncTriggersSql(tables: SyncTable[]): string {
+  const out: string[] = syncTriggerNames(tables).map((n) => `DROP TRIGGER IF EXISTS ${n};`);
+  for (const t of tables) {
+    const T = q(t.name);
+    const nk = rowKey(t, 'NEW');
+    const ok = rowKey(t, 'OLD');
+    const row = `json_object(${t.columns.map((c) => `${q(c)}, NEW.${c}`).join(', ')})`;
+    out.push(`CREATE TRIGGER sync_${t.name}_ins AFTER INSERT ON ${t.name} WHEN ${MODE_ON} BEGIN
+  ${TICK}
+  INSERT INTO sync_ops(hlc, tbl, row_key, col, value, prev) VALUES (${HLC}, ${T}, ${nk}, '*', ${row}, 0);
+  INSERT OR REPLACE INTO sync_versions(tbl, row_key, col, hlc, device) VALUES (${T}, ${nk}, '*', ${HLC}, ${DEVICE});
+END;`);
+    out.push(`CREATE TRIGGER sync_${t.name}_del AFTER DELETE ON ${t.name} WHEN ${MODE_ON} BEGIN
+  ${TICK}
+  DELETE FROM sync_ops WHERE tbl = ${T} AND row_key = ${ok} AND seq > ${EXPORTED};
+  INSERT INTO sync_ops(hlc, tbl, row_key, col, value, prev) VALUES (${HLC}, ${T}, ${ok}, '-', NULL, 0);
+  INSERT OR REPLACE INTO sync_versions(tbl, row_key, col, hlc, device) VALUES (${T}, ${ok}, '-', ${HLC}, ${DEVICE});
+END;`);
+    for (const c of t.columns.filter((x) => !t.key.includes(x))) {
+      const C = q(c);
+      const unsent = `tbl = ${T} AND row_key = ${nk} AND col = ${C} AND seq > ${EXPORTED}`;
+      // `prev` is the version this PC saw before the edit. Unsent edits of the same field are
+      // folded into one op that keeps the oldest `prev`, so a typing burst costs one op.
+      out.push(`CREATE TRIGGER sync_${t.name}_upd_${c} AFTER UPDATE OF ${c} ON ${t.name} WHEN ${MODE_ON} AND OLD.${c} IS NOT NEW.${c} BEGIN
+  ${TICK}
+  INSERT INTO sync_ops(hlc, tbl, row_key, col, value, prev) VALUES (${HLC}, ${T}, ${nk}, ${C}, json_quote(NEW.${c}),
+    COALESCE((SELECT prev FROM sync_ops WHERE ${unsent} ORDER BY seq LIMIT 1),
+      (SELECT hlc FROM sync_versions WHERE tbl = ${T} AND row_key = ${nk} AND col = ${C}),
+      (SELECT hlc FROM sync_versions WHERE tbl = ${T} AND row_key = ${nk} AND col = '*'), 0));
+  DELETE FROM sync_ops WHERE ${unsent} AND seq < (SELECT MAX(seq) FROM sync_ops);
+  INSERT OR REPLACE INTO sync_versions(tbl, row_key, col, hlc, device) VALUES (${T}, ${nk}, ${C}, ${HLC}, ${DEVICE});
+END;`);
+    }
+  }
+  return out.join('\n');
+}
+
+/** Tables for the change log; sync stays off until the user turns it on. */
+export const SYNC_TABLES_SQL = `
+CREATE TABLE sync_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+INSERT INTO sync_meta(key, value) VALUES ('mode', 'off'), ('device', ''), ('device_name', ''), ('exported', '0');
+CREATE TABLE sync_clock (id INTEGER PRIMARY KEY CHECK (id = 1), hlc INTEGER NOT NULL);
+INSERT INTO sync_clock(id, hlc) VALUES (1, 0);
+CREATE TABLE sync_ops (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  hlc INTEGER NOT NULL,
+  tbl TEXT NOT NULL,
+  row_key TEXT NOT NULL,
+  col TEXT NOT NULL,
+  value TEXT,
+  prev INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX idx_sync_ops_field ON sync_ops(tbl, row_key, col);
+CREATE TABLE sync_versions (
+  tbl TEXT NOT NULL,
+  row_key TEXT NOT NULL,
+  col TEXT NOT NULL,
+  hlc INTEGER NOT NULL,
+  device TEXT NOT NULL,
+  PRIMARY KEY (tbl, row_key, col)
+);
+CREATE TABLE sync_aliases (
+  tbl TEXT NOT NULL,
+  remote_id TEXT NOT NULL,
+  local_id TEXT NOT NULL,
+  PRIMARY KEY (tbl, remote_id)
+);
+`;
+
 export interface Migration {
   version: number;
   name: string;
@@ -409,6 +576,13 @@ ALTER TABLE agent_activity_new RENAME TO agent_activity;
 CREATE INDEX idx_agent_activity_ws ON agent_activity(workspace_id, created_at DESC);
 CREATE INDEX idx_agent_activity_page ON agent_activity(page_id);
 `,
+  },
+  {
+    version: 11,
+    name: 'sync_change_log',
+    // Change log for sync between PCs (src/core/sync, docs/architecture/sync-design.md). Off until
+    // the user turns sync on; while off the triggers record nothing.
+    sql: SYNC_TABLES_SQL + syncTriggersSql(SYNC_TABLES_V11),
   },
 ];
 
