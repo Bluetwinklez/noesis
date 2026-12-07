@@ -24,13 +24,14 @@ export const SYNC_TABLES_V11: SyncTable[] = [
     name: 'pages',
     key: ['id'],
     columns: [
-      'id', 'workspace_id', 'parent_id', 'kind', 'title', 'icon', 'cover', 'content_json', 'content_text', 'is_favorite',
+      'id', 'workspace_id', 'parent_id', 'kind', 'title', 'icon', 'cover', 'content_json', 'is_favorite',
       'is_pinned', 'is_template', 'archived_at', 'deleted_at', 'sort_order', 'created_at', 'updated_at',
     ],
+    // Derived from content_json on each PC, so it always matches the body that won.
+    local: ['content_text'],
   },
   { name: 'tags', key: ['id'], columns: ['id', 'workspace_id', 'name', 'color'] },
   { name: 'page_tags', key: ['page_id', 'tag_id'], columns: ['page_id', 'tag_id'] },
-  { name: 'page_links', key: ['source_id', 'target_id'], columns: ['source_id', 'target_id'] },
   { name: 'attachments', key: ['id'], columns: ['id', 'workspace_id', 'file_name', 'mime', 'size', 'storage_key', 'sha256', 'created_at'] },
   { name: 'db_properties', key: ['id'], columns: ['id', 'database_id', 'name', 'type', 'options_json', 'sort_order'] },
   { name: 'db_rows', key: ['id'], columns: ['id', 'database_id', 'values_json', 'sort_order', 'created_at', 'updated_at'] },
@@ -165,6 +166,7 @@ CREATE TABLE sync_aliases (
   local_id TEXT NOT NULL,
   PRIMARY KEY (tbl, remote_id)
 );
+CREATE TABLE sync_peers (device TEXT PRIMARY KEY, seq INTEGER NOT NULL, name TEXT NOT NULL DEFAULT '', applied_at INTEGER NOT NULL);
 `;
 
 export interface Migration {

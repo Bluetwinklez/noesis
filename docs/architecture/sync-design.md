@@ -45,18 +45,30 @@ Checked against `src/core/db/migrations.ts` (schema v10):
 3. **Merge rule for plain fields:** last writer wins per field by HLC; ties broken by device id.
 4. **Merge rule for page bodies:**
    - Phase 1: if both PCs changed the same page body since they last synced, keep the newer one
-     in place and save the other as a sibling page "Title (conflict, <PC name>, <date>)". Nothing
-     is lost; the user merges by hand. Conflict pages are listed in one place.
+     in place and save the other as a sibling page "Title (conflict copy, <date>)". Nothing is
+     lost; the user merges by hand. Conflict pages are listed in one place (with the PC name,
+     which is left out of the title because PCs can know another PC under different names).
+     The copy is an ordinary logged insert with an id derived from the conflict, so whichever PC
+     notices the conflict first creates it and the others receive it.
    - Phase 2: store page bodies as Yjs documents (TipTap has a Yjs collaboration extension) and
      sync Yjs updates. Concurrent edits to the same page then merge automatically. This is a
      bigger change (editor storage, export, backup, search indexing) and needs its own review.
 5. **Tombstones.** Deletes and trash purges become ops. A tombstone is kept until every known
    device has acknowledged it (each device records the highest HLC it has seen per device).
-6. **Unique-key conflicts:** tags with the same name merge into one (references re-pointed);
-   two daily notes for the same day are kept, the later one renamed "… (2)", and shown as a
-   conflict; duplicate semantic links are dropped.
+6. **Unique-key conflicts:** tags with the same name merge into the older tag on every PC
+   (page tags re-pointed, later field edits such as the colour still win); for two daily notes
+   of the same day the earlier one stays the day's note and the other stays a normal page,
+   reported as a conflict; duplicate semantic links are dropped.
 7. **Tree moves:** two PCs moving pages under each other can create a cycle. On merge, detect
-   cycles and move the later-moved page to the workspace root, reported as a conflict.
+   cycles and move the later-moved page to the workspace root, reported as a conflict (the fix
+   is logged like a user change so it reaches every PC). A page or task created or moved under
+   a parent that another PC deleted meanwhile goes to the top level instead of being lost.
+7a. **Delivery order:** each batch names the previous batch of its PC (`after`) and what its
+   PC had merged from others (`seen`). A PC merges a batch only when those are merged too, so
+   cloud folders that deliver files in any order cannot apply an edit before the row it edits.
+7b. **Derived data:** page text, links between pages and the search index are rebuilt on each
+   PC from the merged content, so they always match the body that won. A page body replaced by
+   another PC's version is kept in this PC's page history.
 8. **Schema versions:** each op carries the schema version. A PC never applies ops from a newer
    schema; it shows "Update Noesis on this PC to continue syncing". Migrations must be written
    so that old ops can be upgraded.

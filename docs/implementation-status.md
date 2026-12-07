@@ -12,10 +12,10 @@ Security scanning, immutable action references and an English audit were added. 
 
 ### Sync core, phase 1 part 1 (unreleased)
 
-- Schema v11 (`sync_change_log`): change-log tables and per-field triggers generated from the frozen `SYNC_TABLES_V11` list in `src/core/db/migrations.ts`; triggers record only while `sync_meta.mode = 'on'`.
-- `src/core/sync/engine.ts`: `enableSync` (first-time snapshot of existing rows), `disableSync`, `resetSync`, `exportBatch` / `markExported`, `applyBatches` (per-field LWW by HLC, conflict copies for page bodies, tombstones, tag merge, daily-note merge, schema gate). `restoreBackup` resets sync state.
-- `tests/unit/sync.test.ts` (15 tests): schema coverage of every table, two in-memory PCs converging, offline edit conflicts, deletes, tags, daily notes, no echo, schema gate, restore, and a randomized convergence test (passed for 40 seeds locally).
-- Not yet: folder transport, attachments, search/chunk refresh for touched pages, settings sync, UI. Verified locally: typecheck, 295 Vitest, 46 Playwright.
+- Schema v11 (`sync_change_log`): change-log tables and per-field triggers generated from the frozen `SYNC_TABLES_V11` list in `src/core/db/migrations.ts`; triggers record only while `sync_meta.mode = 'on'`. `pages.content_text` and `page_links` are derived per PC and do not sync.
+- `src/core/sync/engine.ts`: `enableSync` (first-time snapshot of existing rows), `disableSync`, `resetSync`, `exportBatch` / `markExported`, `applyBatches` (causal delivery via `after`/`seen`, duplicate batches ignored, per-field LWW by HLC, logged conflict copies for page bodies, tombstones, orphan rescue, move-loop repair, tag merge into the older tag, daily-note merge, schema gate, derived text/links/search rebuilt for what changed via `refreshSearchIndexFor`). `restoreBackup` resets sync state.
+- `tests/unit/sync.test.ts` (19 tests): schema coverage of every table, convergence, offline edit conflicts, deletes, orphan rescue, move loops, tags, daily notes, derived data and search, out-of-order delivery, duplicates, schema gate, restore, and a randomized three-PC test with batches delivered in random order (60 seeds passed locally).
+- Not yet: folder transport, attachments, source chunking for `touchedSources`, settings sync, UI, compaction (a batch's `seen` must stay satisfiable when old batches are removed).
 
 ### Safety snapshot before AI bulk changes (unreleased)
 

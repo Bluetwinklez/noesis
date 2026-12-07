@@ -12,8 +12,10 @@ import {
   SyncSchemaError,
   syncStatus,
   type ApplyResult,
+  type SyncBatch,
 } from '../../src/core/sync/engine';
 import { ensureDailyNote } from '../../src/features/daily-notes/daily';
+import { search } from '../../src/search/search';
 import { memoryBlobs, memoryStore } from '../helpers';
 
 async function pc(name: string): Promise<Repos> {
@@ -143,13 +145,11 @@ describe('sync between two PCs', () => {
     expect(ids.size).toBe(1); // both PCs created the same copy
     const copyId = [...ids][0];
     // Which side wins depends on the clocks; what matters is that both bodies survive, the same way on both PCs.
-    const kept = (await a.pages.get(page.id))?.content_json ?? '';
-    const loserName = kept.includes('laptop version') ? 'Desk' : 'Laptop';
     for (const r of [a, b]) {
       const bodies = [(await r.pages.get(page.id))?.content_json, (await r.pages.get(copyId))?.content_json].join('\n');
       expect(bodies).toContain('laptop version');
       expect(bodies).toContain('desk version, edited again');
-      expect((await r.pages.get(copyId))?.title).toMatch(new RegExp(`^Draft \\(conflict, ${loserName}, \\d{4}-\\d{2}-\\d{2}\\)$`));
+      expect((await r.pages.get(copyId))?.title).toMatch(/^Draft \(conflict copy, \d{4}-\d{2}-\d{2}\)$/);
     }
     expect(await syncedData(b)).toEqual(await syncedData(a));
   });
@@ -174,39 +174,149 @@ describe('sync between two PCs', () => {
     expect(await syncedData(b)).toEqual(await syncedData(a));
   });
 
-  it('drops a child created under a page another PC deleted', async () => {
+  it('keeps a child created under a page another PC deleted, at the top level', async () => {
     const a = await pc('A');
     const b = await pc('B');
     const ws = await a.workspaces.create('W');
     const page = await a.pages.create({ workspaceId: ws.id, title: 'Gone' });
+    const moved = await a.pages.create({ workspaceId: ws.id, title: 'Moved' });
     await sync(a, b);
-    await b.pages.create({ workspaceId: ws.id, parentId: page.id, title: 'Late child' });
+    const child = await b.pages.create({ workspaceId: ws.id, parentId: page.id, title: 'Late child', content: docFromParagraphs(['keep me']) });
+    await b.pages.move(moved.id, page.id);
     await tick();
     await a.pages.trash(page.id);
     await a.pages.purge(page.id);
     const res = await sync(a, b);
-    expect(res.a?.skipped.map((s) => s.reason)).toContain('missing parent');
+    for (const r of [a, b]) {
+      expect(await r.pages.get(page.id)).toBeFalsy();
+      expect((await r.pages.get(child.id))?.parent_id).toBeNull();
+      expect((await r.pages.get(moved.id))?.parent_id).toBeNull();
+    }
+    const rescued = [...(res.a?.conflicts ?? []), ...(res.b?.conflicts ?? [])].filter((c) => c.kind === 'moved-to-top');
+    expect(rescued.length).toBeGreaterThanOrEqual(2);
     expect(await syncedData(b)).toEqual(await syncedData(a));
   });
 
-  it('merges tags with the same name and keeps page tags pointing at one tag', async () => {
+  it('undoes concurrent moves that would put two pages inside each other', async () => {
+    const a = await pc('A');
+    const b = await pc('B');
+    const ws = await a.workspaces.create('W');
+    const x = await a.pages.create({ workspaceId: ws.id, title: 'X' });
+    const y = await a.pages.create({ workspaceId: ws.id, title: 'Y' });
+    await sync(a, b);
+    await a.pages.move(x.id, y.id);
+    await tick();
+    await b.pages.move(y.id, x.id);
+    const res = await sync(a, b);
+    await sync(a, b); // the fix is an ordinary change and reaches the other PC
+    const loops = [...(res.a?.conflicts ?? []), ...(res.b?.conflicts ?? [])].filter((c) => c.kind === 'moved-to-top' && c.reason === 'loop');
+    expect(loops.length).toBeGreaterThan(0);
+    expect(await syncedData(b)).toEqual(await syncedData(a));
+    for (const r of [a, b]) {
+      const parents = await r.db.all<{ id: string; parent_id: string | null }>('SELECT id, parent_id FROM pages WHERE id IN (?, ?) ORDER BY id', [x.id, y.id]);
+      expect(parents.filter((p) => p.parent_id === null)).toHaveLength(1);
+      // Walking the subtree ends (trashing used to loop forever on a loop).
+      await r.pages.trash(parents.find((p) => p.parent_id === null)!.id);
+    }
+  });
+
+  it('merges tags with the same name into the older tag on both PCs', async () => {
     const a = await pc('A');
     const b = await pc('B');
     const ws = await a.workspaces.create('W');
     const p1 = await a.pages.create({ workspaceId: ws.id, title: 'One' });
     const p2 = await a.pages.create({ workspaceId: ws.id, title: 'Two' });
     await sync(a, b);
-    await a.pages.addTag(p1.id, 'work');
+    const older = await a.pages.addTag(p1.id, 'work');
     await tick();
-    await b.pages.addTag(p2.id, 'work');
+    await b.pages.addTag(p2.id, 'work', 'red');
     const res = await sync(a, b);
     expect([...(res.a?.conflicts ?? []), ...(res.b?.conflicts ?? [])].some((c) => c.kind === 'tag-merged')).toBe(true);
     for (const r of [a, b]) {
       const tags = await r.pages.listTags(ws.id);
-      expect(tags.filter((t) => t.name === 'work')).toHaveLength(1);
-      expect((await r.pages.pageTags(p1.id)).map((t) => t.name)).toEqual(['work']);
-      expect((await r.pages.pageTags(p2.id)).map((t) => t.name)).toEqual(['work']);
+      expect(tags.map((t) => t.id)).toEqual([older.id]);
+      // The newer tag's colour was set later, so it wins on the kept tag.
+      expect(tags[0].color).toBe('red');
+      expect((await r.pages.pageTags(p1.id)).map((t) => t.id)).toEqual([older.id]);
+      expect((await r.pages.pageTags(p2.id)).map((t) => t.id)).toEqual([older.id]);
     }
+    expect(await syncedData(b)).toEqual(await syncedData(a));
+  });
+
+  it('rebuilds text, links and search for changes from another PC', async () => {
+    const a = await pc('A');
+    const b = await pc('B');
+    const ws = await a.workspaces.create('W');
+    const target = await a.pages.create({ workspaceId: ws.id, title: 'Target' });
+    const page = await a.pages.create({ workspaceId: ws.id, title: 'Zebra' });
+    await a.pages.saveContent(page.id, {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'quokka ' }, { type: 'pageMention', attrs: { id: target.id, label: 'Target' } }] }],
+    });
+    await sync(a, b);
+    expect((await b.pages.get(page.id))?.content_text).toContain('quokka');
+    expect(await b.db.all('SELECT source_id, target_id FROM page_links')).toEqual([{ source_id: page.id, target_id: target.id }]);
+    const hits = await search(b.db, 'quokka', { workspaceId: ws.id, mode: 'fulltext' });
+    expect(hits.map((h) => h.refId)).toContain(page.id);
+
+    await a.pages.saveContent(page.id, docFromParagraphs(['wombat only']));
+    await sync(a, b);
+    expect(await search(b.db, 'quokka', { workspaceId: ws.id, mode: 'fulltext' })).toEqual([]);
+    expect(await b.db.all('SELECT * FROM page_links')).toEqual([]);
+    // The body that was replaced stays in this PC's page history.
+    expect((await b.pages.listSnapshots(page.id)).some((s) => s.content_json.includes('quokka'))).toBe(true);
+
+    await a.pages.trash(page.id);
+    await sync(a, b);
+    expect(await search(b.db, 'wombat', { workspaceId: ws.id, mode: 'fulltext' })).toEqual([]);
+  });
+
+  it('records links to a page that arrives in a later batch', async () => {
+    const a = await pc('A');
+    const b = await pc('B');
+    const ws = await a.workspaces.create('W');
+    await sync(a, b);
+    const target = await a.pages.create({ workspaceId: ws.id, title: 'Late target' });
+    const first = await exportBatch(a.db);
+    await markExported(a.db, first!.seqTo);
+    const source = await a.pages.create({
+      workspaceId: ws.id,
+      title: 'Source',
+      content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'pageMention', attrs: { id: target.id, label: 'x' } }] }] },
+    });
+    expect(source.id).toBeTruthy();
+    // B gets the page with the link first; the target only arrives later.
+    const second = await exportBatch(a.db);
+    await markExported(a.db, second!.seqTo);
+    const early = await applyBatches(b.db, [second!]);
+    expect(early.batches).toBe(0);
+    expect(early.waiting).toHaveLength(1);
+    await applyBatches(b.db, [second!, first!]);
+    expect(await b.db.all('SELECT source_id, target_id FROM page_links')).toEqual([{ source_id: source.id, target_id: target.id }]);
+  });
+
+  it('applies batches of one PC in order, waits for what their writer had merged, and skips duplicates', async () => {
+    const a = await pc('A');
+    const b = await pc('B');
+    const c = await pc('C');
+    const ws = await a.workspaces.create('W');
+    const fromA = await exportBatch(a.db);
+    await markExported(a.db, fromA!.seqTo);
+    await applyBatches(b.db, [fromA!]);
+    // B edits the workspace A created; C must not get B's change before A's.
+    await b.db.run('UPDATE workspaces SET name = ? WHERE id = ?', ['Renamed', ws.id]);
+    const fromB = await exportBatch(b.db);
+    expect(fromB!.seen[fromA!.device]).toBe(fromA!.seqTo);
+    const waiting = await applyBatches(c.db, [fromB!]);
+    expect(waiting.batches).toBe(0);
+    expect(waiting.waiting).toEqual([{ device: fromB!.device, after: fromB!.after, seqTo: fromB!.seqTo }]);
+    const done = await applyBatches(c.db, [fromB!, fromA!]);
+    expect(done.batches).toBe(2);
+    expect(done.skipped).toEqual([]);
+    expect((await c.db.get<{ name: string }>('SELECT name FROM workspaces WHERE id = ?', [ws.id]))?.name).toBe('Renamed');
+    const again = await applyBatches(c.db, [fromA!, fromB!]);
+    expect(again).toMatchObject({ batches: 0, duplicates: 2 });
+    expect((await syncStatus(c.db)).peers.map((p) => p.name).sort()).toEqual(['A', 'B']);
   });
 
   it('keeps the earlier daily note when two PCs create one for the same day', async () => {
@@ -269,40 +379,76 @@ describe('sync between two PCs', () => {
     expect(again.snapshotOps).toBeGreaterThanOrEqual(2);
   });
 
-  it('converges after random offline edits on both PCs', async () => {
+  it('converges after random offline edits on three PCs with files arriving in any order', async () => {
     let seed = Number(process.env.SYNC_SEED ?? 7);
     const rand = (n: number) => {
       seed = (seed * 1103515245 + 12345) % 2147483648;
-      return seed % n;
+      return Math.floor(seed / 65536) % n;
     };
-    const a = await pc('A');
-    const b = await pc('B');
-    const ws = await a.workspaces.create('W');
-    await sync(a, b);
+    const pcs = [await pc('A'), await pc('B'), await pc('C')];
+    const ws = await pcs[0].workspaces.create('W');
+    // A shared folder: every batch ever written; each PC reads a random subset each time.
+    const folder: SyncBatch[] = [];
+    const write = async (r: Repos) => {
+      const batch = await exportBatch(r.db, 1 + rand(40));
+      if (batch) {
+        folder.push(batch);
+        await markExported(r.db, batch.seqTo);
+      }
+    };
+    const read = async (r: Repos, all = false) => {
+      const subset = folder.filter(() => all || rand(3) > 0).sort(() => rand(3) - 1);
+      await applyBatches(r.db, subset);
+    };
+    await write(pcs[0]);
+    for (const r of pcs) await read(r, true);
     const words = ['alpha', 'beta', 'gamma', 'delta'];
-    for (let round = 0; round < 6; round++) {
-      for (const r of [a, b]) {
-        for (let i = 0; i < 6; i++) {
-          const pages = await r.db.all<{ id: string; deleted_at: number | null }>('SELECT id, deleted_at FROM pages WHERE kind = ? ORDER BY id', ['page']);
-          const live = pages.filter((p) => !p.deleted_at);
+    for (let round = 0; round < 8; round++) {
+      for (const r of pcs) {
+        for (let i = 0; i < 5; i++) {
+          const live = await r.db.all<{ id: string }>('SELECT id FROM pages WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY id', [ws.id]);
           const pick = live.length ? live[rand(live.length)] : null;
-          const action = pick ? rand(6) : 0;
-          if (action === 0) await r.pages.create({ workspaceId: ws.id, parentId: pick && rand(2) ? pick.id : null, title: words[rand(4)] });
-          else if (action === 1) await r.pages.updateMeta(pick!.id, { title: `${words[rand(4)]} ${round}` });
-          else if (action === 2) await r.pages.saveContent(pick!.id, docFromParagraphs([`${words[rand(4)]} ${round}`]));
-          else if (action === 3) await r.pages.addTag(pick!.id, words[rand(4)]);
-          else if (action === 4) await r.pages.trash(pick!.id);
-          else {
-            await r.pages.trash(pick!.id);
-            await r.pages.purge(pick!.id);
+          const other = live.length ? live[rand(live.length)] : null;
+          const action = pick ? rand(8) : 0;
+          try {
+            if (action === 0) await r.pages.create({ workspaceId: ws.id, parentId: pick && rand(2) ? pick.id : null, title: words[rand(4)] });
+            else if (action === 1) await r.pages.updateMeta(pick!.id, { title: `${words[rand(4)]} ${round}` });
+            else if (action === 2) await r.pages.saveContent(pick!.id, docFromParagraphs([`${words[rand(4)]} ${round}`]));
+            else if (action === 3) await r.pages.addTag(pick!.id, words[rand(4)], ['gray', 'red'][rand(2)]);
+            else if (action === 4) await r.pages.trash(pick!.id);
+            else if (action === 5) await r.pages.move(pick!.id, rand(3) ? other!.id : null);
+            else if (action === 6) await r.pages.restore(pick!.id);
+            else {
+              await r.pages.trash(pick!.id);
+              await r.pages.purge(pick!.id);
+            }
+          } catch {
+            // Moves into a page's own subtree are refused by the app, as for a user.
           }
           await tick();
         }
+        if (rand(2)) await write(r);
+        if (rand(2)) await read(r);
       }
-      if (rand(2)) await sync(a, b);
     }
-    await sync(a, b);
-    await sync(a, b);
-    expect(await syncedData(b)).toEqual(await syncedData(a));
+    // Everyone writes what is left, then reads everything until nothing changes.
+    // Merging can record follow-up changes (conflict copies, undone loops), so repeat until quiet.
+    for (let pass = 0; pass < 10; pass++) {
+      for (const r of pcs) await write(r);
+      for (const r of pcs) await read(r, true);
+      if ((await Promise.all(pcs.map((r) => syncStatus(r.db)))).every((st) => st.pending === 0)) break;
+    }
+    const [first, ...rest] = await Promise.all(pcs.map(syncedData));
+    for (const other of rest) for (const table of Object.keys(first)) expect(other[table], table).toEqual(first[table]);
+    for (const r of pcs) {
+      // No page sits inside its own subtree, and derived text matches the body.
+      const loops = await r.db.get<{ n: number }>(
+        `WITH RECURSIVE up(start, id, depth) AS (SELECT id, parent_id, 1 FROM pages WHERE parent_id IS NOT NULL
+           UNION ALL SELECT up.start, p.parent_id, depth + 1 FROM up JOIN pages p ON p.id = up.id WHERE p.parent_id IS NOT NULL AND depth < 200)
+         SELECT COUNT(*) AS n FROM up WHERE start = id`,
+      );
+      expect(loops?.n).toBe(0);
+      expect((await syncStatus(r.db)).pending).toBe(0);
+    }
   });
 });

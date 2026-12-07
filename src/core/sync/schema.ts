@@ -21,12 +21,12 @@ export const SYNC_TABLES: SyncTable[] = SYNC_TABLES_V11;
 
 /**
  * Tables that deliberately never sync: derived data rebuilt on each PC (search, chunks, links
- * suggested by embeddings), per-PC state (recents, settings, agent activity, history snapshots)
- * and bookkeeping.
+ * between pages read from their bodies, links suggested by embeddings), per-PC state (recents,
+ * settings, agent activity, history snapshots) and bookkeeping.
  */
 export const LOCAL_TABLES = [
-  'page_snapshots', 'settings', 'semantic_links', 'recents', 'agent_activity', 'source_chunks', 'schema_migrations',
-  'sync_meta', 'sync_clock', 'sync_ops', 'sync_versions', 'sync_aliases',
+  'page_links', 'page_snapshots', 'settings', 'semantic_links', 'recents', 'agent_activity', 'source_chunks', 'schema_migrations',
+  'sync_meta', 'sync_clock', 'sync_ops', 'sync_versions', 'sync_aliases', 'sync_peers',
 ];
 
 export const syncTable = (name: string) => SYNC_TABLES.find((t) => t.name === name);

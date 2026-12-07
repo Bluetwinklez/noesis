@@ -397,3 +397,78 @@ export async function rebuildSearchIndexInTx(ex: Executor, workspaceId?: string)
     chunks: chunkRow?.c ?? 0,
   };
 }
+
+export interface SearchRefreshTargets {
+  pages?: Iterable<string>;
+  /** Databases whose rows must all be re-indexed (a property changed). */
+  databases?: Iterable<string>;
+  rows?: Iterable<string>;
+  tasks?: Iterable<string>;
+  notebooks?: Iterable<string>;
+  notes?: Iterable<string>;
+}
+
+/**
+ * Brings the search index in step for specific records that changed outside the repositories
+ * (changes merged from another PC). Records that no longer exist, or sit in the trash or the
+ * archive, are removed from the index.
+ */
+export async function refreshSearchIndexFor(ex: Executor, t: SearchRefreshTargets): Promise<void> {
+  const databases = new Set(t.databases ?? []);
+  for (const id of new Set(t.pages ?? [])) {
+    const p = await ex.get<{ id: string; workspace_id: string; parent_id: string | null; title: string; content_text: string; kind: string; deleted_at: number | null; archived_at: number | null }>(
+      'SELECT id, workspace_id, parent_id, title, content_text, kind, deleted_at, archived_at FROM pages WHERE id = ?',
+      [id],
+    );
+    if (!p || p.deleted_at || p.archived_at) {
+      await ex.run("DELETE FROM search_index WHERE kind = 'page' AND ref_id = ?", [id]);
+      await ex.run("DELETE FROM search_index WHERE kind = 'row' AND parent_id = ?", [id]);
+      continue;
+    }
+    await indexUpsert(ex, 'page', p.id, p.workspace_id, p.parent_id, p.title, p.content_text ?? '');
+    if (p.kind === 'database') {
+      const counts = await ex.get<{ rows: number; indexed: number }>(
+        "SELECT (SELECT COUNT(*) FROM db_rows WHERE database_id = ?) AS rows, (SELECT COUNT(*) FROM search_index WHERE kind = 'row' AND parent_id = ?) AS indexed",
+        [id, id],
+      );
+      if (Number(counts?.rows) !== Number(counts?.indexed)) databases.add(id);
+    }
+  }
+  const rowIds = new Set(t.rows ?? []);
+  const live = 'p.deleted_at IS NULL AND p.archived_at IS NULL';
+  for (const dbId of databases) {
+    await ex.run("DELETE FROM search_index WHERE kind = 'row' AND parent_id = ?", [dbId]);
+    for (const r of await ex.all<{ id: string }>(`SELECT r.id FROM db_rows r JOIN pages p ON p.id = r.database_id WHERE r.database_id = ? AND ${live}`, [dbId])) rowIds.add(r.id);
+  }
+  const props = new Map<string, Map<string, DbProperty[]>>();
+  for (const id of rowIds) {
+    const r = await ex.get<Omit<DbRowRecord, '_rowid'>>(
+      `SELECT r.id, r.database_id, r.values_json, p.workspace_id FROM db_rows r JOIN pages p ON p.id = r.database_id WHERE r.id = ? AND ${live}`,
+      [id],
+    );
+    if (!r) {
+      await ex.run("DELETE FROM search_index WHERE kind = 'row' AND ref_id = ?", [id]);
+      continue;
+    }
+    if (!props.has(r.workspace_id)) props.set(r.workspace_id, await loadPropsByDatabase(ex, r.workspace_id));
+    await indexDbRow(ex, r, props.get(r.workspace_id)!);
+  }
+  for (const id of new Set(t.tasks ?? [])) {
+    const k = await ex.get<Omit<TaskRow, '_rowid'>>('SELECT id, workspace_id, parent_id, title, notes FROM tasks WHERE id = ?', [id]);
+    if (k) await indexUpsert(ex, 'task', k.id, k.workspace_id, k.parent_id, k.title, k.notes);
+    else await ex.run("DELETE FROM search_index WHERE kind = 'task' AND ref_id = ?", [id]);
+  }
+  for (const id of new Set(t.notebooks ?? [])) {
+    const n = await ex.get<Omit<NotebookRow, '_rowid'>>('SELECT id, workspace_id, title, description FROM notebooks WHERE id = ?', [id]);
+    if (n) await indexUpsert(ex, 'notebook', n.id, n.workspace_id, null, n.title, n.description);
+    else await ex.run("DELETE FROM search_index WHERE kind = 'notebook' AND ref_id = ?", [id]);
+  }
+  for (const id of new Set(t.notes ?? [])) {
+    const n = await ex.get<Omit<NotebookNoteRow, '_rowid'>>(
+      'SELECT nn.id, nn.notebook_id, nn.title, nn.content_md, nb.workspace_id FROM notebook_notes nn JOIN notebooks nb ON nb.id = nn.notebook_id WHERE nn.id = ?',
+      [id],
+    );
+    if (n) await indexUpsert(ex, 'note', n.id, n.workspace_id, n.notebook_id, n.title, n.content_md);
+    else await ex.run("DELETE FROM search_index WHERE kind = 'note' AND ref_id = ?", [id]);
+  }
+}
