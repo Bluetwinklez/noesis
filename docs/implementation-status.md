@@ -10,6 +10,14 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### Sync core, phase 1 part 1 (unreleased)
+
+- Schema v11 (`sync_change_log`): change-log tables and per-field triggers generated from the frozen `SYNC_TABLES_V11` list in `src/core/db/migrations.ts`; triggers record only while `sync_meta.mode = 'on'`. `pages.content_text` and `page_links` are derived per PC and do not sync.
+- `src/core/sync/engine.ts`: `enableSync` (first-time snapshot of existing rows), `disableSync`, `resetSync`, `exportBatch` / `markExported`, `applyBatches` (causal delivery via `after`/`seen`, duplicate batches ignored, per-field LWW by HLC, logged conflict copies for page bodies, tombstones, orphan rescue, move-loop repair, tag merge into the older tag, daily-note merge, schema gate, derived text/links/search rebuilt for what changed via `refreshSearchIndexFor`). `restoreBackup` resets sync state.
+- Review fixes: per-entry `values_json` ops, `paused` mode, in-flight export, snapshot at clock 0, SET NULL rescue, trashed-parent pass, monotonic tombstones, tag tombstone re-keying, re-add guard, deterministic conflict copies, select-option union, narrower `touchedSources`, input validation (`docs/architecture/sync-review-2026-12-07.md`).
+- `tests/unit/sync.test.ts` (25 tests): schema coverage of every table, convergence, offline edit conflicts, deletes, orphan rescue, move loops, tags, daily notes, derived data and search, out-of-order delivery, duplicates, schema gate, restore, and a randomized three-PC test with batches delivered in random order (300 seeds passed locally, including database cell and select-option edits).
+- Not yet: folder transport, attachments, source chunking for `touchedSources`, settings sync, UI, compaction (a batch's `seen` must stay satisfiable when old batches are removed).
+
 ### Safety snapshot before AI bulk changes (unreleased)
 
 - Added optional `label` support (`BEFORE_AI_BACKUP_LABEL = 'before AI changes'`) to `BackupManifest` / `createBackup` (`src/core/backup.ts`), keeping older manifests backwards compatible.
@@ -233,7 +241,7 @@ Security scanning, immutable action references and an English audit were added. 
 | i18n English + Turkish | done | |
 | Backup/restore, integrity check, independent corrupt-DB recovery | done | Includes separate "before AI changes" safety snapshots (newest 5, 30-minute per-client cooldown before destructive MCP writes) and "before update" backups taken before migrations whenever the app version or schema changes (newest 5), restorable from Settings → Storage |
 | Keyring secret storage | done | Linux/Windows backends compiled; Windows Credential Manager not verified on a real Windows host in this session |
-| Cloud sync | not-started | No sync code; design in docs/architecture/sync-design.md; owner chose a shared cloud folder (Option A) |
+| Cloud sync | in-progress | Sync core (change log, merge rules, tests) done; shared-folder transport and UI pending; owner chose a shared cloud folder (Option A, `docs/architecture/sync-design.md`) |
 | Quick capture (global shortcut, tray) | done | `Ctrl+Shift+Space` system-wide; notes go to an Inbox page |
 | Close to tray (desktop) | done in code, not verified interactively | Closing the window hides it (Settings → General, default on); tray left click, tray "Open" and a second launch show it again; "Quit" exits for real. Hide/show must be checked on a Windows desktop (CI cannot) |
 | Web clipper (browser extension) | done | `extensions/web-clipper`, MV3; developer-mode install; not in stores |

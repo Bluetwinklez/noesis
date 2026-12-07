@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import type { Database, Executor, Row, SqlValue } from './db/driver';
 import { LATEST_VERSION, LEGACY_EVIDENCE_SQL } from './db/migrations';
+import { resetSync } from './sync/engine';
 import { rebuildSearchIndexInTx, type SearchIndexCounts } from './search-rebuild';
 import { parseJson, sha256Hex } from '../lib/util';
 
@@ -186,6 +187,9 @@ export async function restoreBackup(db: Database, bytes: Uint8Array, blobs: Blob
       // Defer constraints only inside this transaction. Other queued operations
       // must never observe foreign key enforcement disabled during a restore.
       await tx.run('PRAGMA defer_foreign_keys = ON');
+      // A restore replaces everything: never record it as edits, and rejoin sync as a new device.
+      const syncing = !!(await tx.get("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'sync_meta'"));
+      if (syncing) await tx.run("UPDATE sync_meta SET value = 'off' WHERE key = 'mode'");
       for (const t of [...BACKUP_TABLES].reverse()) await tx.run(`DELETE FROM ${t}`);
       await tx.run('DELETE FROM search_index');
       for (const t of BACKUP_TABLES) {
@@ -205,6 +209,7 @@ export async function restoreBackup(db: Database, bytes: Uint8Array, blobs: Blob
       const fk = await tx.all('PRAGMA foreign_key_check');
       if (fk.length) throw new BackupError(`Backup contains ${fk.length} broken references; restore aborted.`);
       await rebuildSearchIndex(tx);
+      if (syncing) await resetSync(tx);
   });
   return manifest;
 }

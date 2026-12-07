@@ -179,12 +179,17 @@ Optional, off by default: SQLCipher or equivalent in the Rust layer, password in
 Security, encrypted backups, migration from a plain database, a clear "forgotten password =
 data lost" warning. Write `docs/security/encryption-design.md` and stop for review before code.
 
-### 10. Sync between PCs (design note only)
+### 10. Sync between PCs (in progress)
 
 Design note written: `docs/architecture/sync-design.md` (shared folder vs server, merge rules,
 tombstones, attachments, encryption; recommends a shared folder first). The owner chose
 Option A (shared cloud folder) on 2026-12-07; defaults for the other decisions are listed at
 the end of that note. Implement phase 1 as described there.
+
+Done: sync core (`src/core/sync/`, schema v11, `tests/unit/sync.test.ts`). Next PRs, in order:
+shared-folder transport (per-device append-only files, encryption, OneDrive Files On-Demand),
+attachments by sha256, search/chunk refresh for `touchedPages`, settings sync, Settings UI with
+a backup before the first sync, compaction.
 
 Later: mind map / canvas, column layout, comments, YouTube sources, local embedding model.
 
