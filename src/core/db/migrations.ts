@@ -11,6 +11,8 @@ export interface SyncTable {
   columns: string[];
   /** Columns that stay on this PC (processing state, per-PC reminders). */
   local?: string[];
+  /** JSON object columns that sync key by key (`col/key` ops), so concurrent edits of different keys merge. */
+  maps?: string[];
 }
 
 /**
@@ -34,7 +36,7 @@ export const SYNC_TABLES_V11: SyncTable[] = [
   { name: 'page_tags', key: ['page_id', 'tag_id'], columns: ['page_id', 'tag_id'] },
   { name: 'attachments', key: ['id'], columns: ['id', 'workspace_id', 'file_name', 'mime', 'size', 'storage_key', 'sha256', 'created_at'] },
   { name: 'db_properties', key: ['id'], columns: ['id', 'database_id', 'name', 'type', 'options_json', 'sort_order'] },
-  { name: 'db_rows', key: ['id'], columns: ['id', 'database_id', 'values_json', 'sort_order', 'created_at', 'updated_at'] },
+  { name: 'db_rows', key: ['id'], columns: ['id', 'database_id', 'values_json', 'sort_order', 'created_at', 'updated_at'], maps: ['values_json'] },
   { name: 'db_views', key: ['id'], columns: ['id', 'database_id', 'name', 'type', 'config_json', 'sort_order'] },
   {
     name: 'tasks',
@@ -80,15 +82,40 @@ export const SYNC_TABLES_V11: SyncTable[] = [
 
 
 const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
-const MODE_ON = `(SELECT value FROM sync_meta WHERE key = 'mode') = 'on'`;
+/** Recording runs while sync is on and while it is paused (paused PCs still keep their changes for later). */
+const MODE_ON = `(SELECT value FROM sync_meta WHERE key = 'mode') IN ('on', 'paused')`;
 const NOW_MS = `CAST((julianday('now') - 2440587.5) * 86400000.0 AS INTEGER)`;
 /** Hybrid logical clock: never goes backwards, follows wall time, and is pushed forward by remote ops. */
 const TICK = `UPDATE sync_clock SET hlc = MAX(hlc + 1, ${NOW_MS}) WHERE id = 1;`;
 const HLC = `(SELECT hlc FROM sync_clock WHERE id = 1)`;
 const DEVICE = `(SELECT value FROM sync_meta WHERE key = 'device')`;
-const EXPORTED = `(SELECT CAST(value AS INTEGER) FROM sync_meta WHERE key = 'exported')`;
+/** Ops at or below this sequence were handed to the transport and must not change any more. */
+const SENT = `(SELECT MAX(CAST(value AS INTEGER)) FROM sync_meta WHERE key IN ('exported', 'inflight'))`;
 
 const rowKey = (t: SyncTable, rec: 'NEW' | 'OLD') => `json_array(${t.key.map((k) => `${rec}.${k}`).join(', ')})`;
+
+/**
+ * Version writes as DELETE + plain INSERT: inside a trigger, `INSERT OR REPLACE` takes the conflict
+ * policy of the outer statement, so an outer `INSERT OR IGNORE` (re-adding a tag) would silently
+ * keep a stale version.
+ */
+const putVersion = (T: string, key: string, col: string) =>
+  `DELETE FROM sync_versions WHERE tbl = ${T} AND row_key = ${key} AND col = ${col};
+  INSERT INTO sync_versions(tbl, row_key, col, hlc, device) VALUES (${T}, ${key}, ${col}, ${HLC}, ${DEVICE});`;
+
+/**
+ * `prev`: the version this PC had seen before the edit. Unsent edits of one field fold into one op
+ * that keeps the oldest `prev`, but only while the field's version is still this PC's own: once a
+ * remote edit replaced it, the new edit was made on top of that remote version.
+ */
+const prevOf = (T: string, key: string, col: string, unsent: string) => `COALESCE(
+    (SELECT prev FROM sync_ops WHERE ${unsent} AND (SELECT device FROM sync_versions WHERE tbl = ${T} AND row_key = ${key} AND col = ${col}) = ${DEVICE} ORDER BY seq LIMIT 1),
+    (SELECT hlc FROM sync_versions WHERE tbl = ${T} AND row_key = ${key} AND col = ${col}),
+    (SELECT hlc FROM sync_versions WHERE tbl = ${T} AND row_key = ${key} AND col = '*'), 0)`;
+
+/** JSON text of a json_each() value. */
+const eachJson = (e: string) =>
+  `CASE ${e}.type WHEN 'true' THEN 'true' WHEN 'false' THEN 'false' WHEN 'null' THEN 'null' WHEN 'object' THEN ${e}.value WHEN 'array' THEN ${e}.value ELSE json_quote(${e}.value) END`;
 
 export function syncTriggerNames(tables: SyncTable[]): string[] {
   return tables.flatMap((t) => [
@@ -109,27 +136,45 @@ export function syncTriggersSql(tables: SyncTable[]): string {
     out.push(`CREATE TRIGGER sync_${t.name}_ins AFTER INSERT ON ${t.name} WHEN ${MODE_ON} BEGIN
   ${TICK}
   INSERT INTO sync_ops(hlc, tbl, row_key, col, value, prev) VALUES (${HLC}, ${T}, ${nk}, '*', ${row}, 0);
-  INSERT OR REPLACE INTO sync_versions(tbl, row_key, col, hlc, device) VALUES (${T}, ${nk}, '*', ${HLC}, ${DEVICE});
+  ${putVersion(T, nk, "'*'")}
 END;`);
+    // Field versions of a deleted row are dropped: a re-created row starts fresh.
     out.push(`CREATE TRIGGER sync_${t.name}_del AFTER DELETE ON ${t.name} WHEN ${MODE_ON} BEGIN
   ${TICK}
-  DELETE FROM sync_ops WHERE tbl = ${T} AND row_key = ${ok} AND seq > ${EXPORTED};
+  DELETE FROM sync_ops WHERE tbl = ${T} AND row_key = ${ok} AND seq > ${SENT};
   INSERT INTO sync_ops(hlc, tbl, row_key, col, value, prev) VALUES (${HLC}, ${T}, ${ok}, '-', NULL, 0);
-  INSERT OR REPLACE INTO sync_versions(tbl, row_key, col, hlc, device) VALUES (${T}, ${ok}, '-', ${HLC}, ${DEVICE});
+  DELETE FROM sync_versions WHERE tbl = ${T} AND row_key = ${ok} AND col NOT IN ('*', '-');
+  ${putVersion(T, ok, "'-'")}
 END;`);
     for (const c of t.columns.filter((x) => !t.key.includes(x))) {
       const C = q(c);
-      const unsent = `tbl = ${T} AND row_key = ${nk} AND col = ${C} AND seq > ${EXPORTED}`;
-      // `prev` is the version this PC saw before the edit. Unsent edits of the same field are
-      // folded into one op that keeps the oldest `prev`, so a typing burst costs one op.
+      const unsent = `tbl = ${T} AND row_key = ${nk} AND col = ${C} AND seq > ${SENT}`;
+      if (t.maps?.includes(c)) {
+        // A JSON object column (database row cells): one op per changed key, so two PCs editing
+        // different cells of one row both keep their edit. A removed key travels as a NULL value.
+        const KC = `${q(c + '/')} || k.key`;
+        const obj = (rec: string) =>
+          `(CASE WHEN json_valid(${rec}.${c}) THEN CASE WHEN json_type(${rec}.${c}) = 'object' THEN ${rec}.${c} ELSE '{}' END ELSE '{}' END)`;
+        const unsentK = `tbl = ${T} AND row_key = ${nk} AND col = ${KC} AND seq > ${SENT}`;
+        const changed = `SELECT n.key AS key, ${eachJson('n')} AS v FROM json_each(${obj('NEW')}) n
+      WHERE NOT EXISTS (SELECT 1 FROM json_each(${obj('OLD')}) o WHERE o.key = n.key AND ${eachJson('o')} = ${eachJson('n')})
+    UNION ALL SELECT o.key, NULL FROM json_each(${obj('OLD')}) o WHERE NOT EXISTS (SELECT 1 FROM json_each(${obj('NEW')}) n WHERE n.key = o.key)`;
+        out.push(`CREATE TRIGGER sync_${t.name}_upd_${c} AFTER UPDATE OF ${c} ON ${t.name} WHEN ${MODE_ON} AND OLD.${c} IS NOT NEW.${c} BEGIN
+  ${TICK}
+  INSERT INTO sync_ops(hlc, tbl, row_key, col, value, prev)
+    SELECT ${HLC}, ${T}, ${nk}, ${KC}, k.v, ${prevOf(T, nk, KC, unsentK)} FROM (${changed}) k;
+  DELETE FROM sync_ops WHERE tbl = ${T} AND row_key = ${nk} AND col LIKE ${q(c + '/%')} AND seq > ${SENT}
+    AND seq < (SELECT MAX(s.seq) FROM sync_ops s WHERE s.tbl = sync_ops.tbl AND s.row_key = sync_ops.row_key AND s.col = sync_ops.col);
+  DELETE FROM sync_versions WHERE tbl = ${T} AND row_key = ${nk} AND col IN (SELECT ${KC} FROM (${changed}) k);
+  INSERT INTO sync_versions(tbl, row_key, col, hlc, device) SELECT ${T}, ${nk}, ${KC}, ${HLC}, ${DEVICE} FROM (${changed}) k;
+END;`);
+        continue;
+      }
       out.push(`CREATE TRIGGER sync_${t.name}_upd_${c} AFTER UPDATE OF ${c} ON ${t.name} WHEN ${MODE_ON} AND OLD.${c} IS NOT NEW.${c} BEGIN
   ${TICK}
-  INSERT INTO sync_ops(hlc, tbl, row_key, col, value, prev) VALUES (${HLC}, ${T}, ${nk}, ${C}, json_quote(NEW.${c}),
-    COALESCE((SELECT prev FROM sync_ops WHERE ${unsent} ORDER BY seq LIMIT 1),
-      (SELECT hlc FROM sync_versions WHERE tbl = ${T} AND row_key = ${nk} AND col = ${C}),
-      (SELECT hlc FROM sync_versions WHERE tbl = ${T} AND row_key = ${nk} AND col = '*'), 0));
+  INSERT INTO sync_ops(hlc, tbl, row_key, col, value, prev) VALUES (${HLC}, ${T}, ${nk}, ${C}, json_quote(NEW.${c}), ${prevOf(T, nk, C, unsent)});
   DELETE FROM sync_ops WHERE ${unsent} AND seq < (SELECT MAX(seq) FROM sync_ops);
-  INSERT OR REPLACE INTO sync_versions(tbl, row_key, col, hlc, device) VALUES (${T}, ${nk}, ${C}, ${HLC}, ${DEVICE});
+  ${putVersion(T, nk, C)}
 END;`);
     }
   }
@@ -139,7 +184,7 @@ END;`);
 /** Tables for the change log; sync stays off until the user turns it on. */
 export const SYNC_TABLES_SQL = `
 CREATE TABLE sync_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-INSERT INTO sync_meta(key, value) VALUES ('mode', 'off'), ('device', ''), ('device_name', ''), ('exported', '0');
+INSERT INTO sync_meta(key, value) VALUES ('mode', 'off'), ('device', ''), ('device_name', ''), ('exported', '0'), ('inflight', '0');
 CREATE TABLE sync_clock (id INTEGER PRIMARY KEY CHECK (id = 1), hlc INTEGER NOT NULL);
 INSERT INTO sync_clock(id, hlc) VALUES (1, 0);
 CREATE TABLE sync_ops (

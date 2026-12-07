@@ -84,7 +84,8 @@ export interface ApplyResult {
 
 export class SyncSchemaError extends Error {}
 
-export type SyncMode = 'off' | 'on' | 'applying';
+/** `paused`: turned off by the user after it was on; changes are still recorded so they go out once it is on again. */
+export type SyncMode = 'off' | 'on' | 'paused' | 'applying';
 
 interface Version {
   hlc: number;
@@ -94,6 +95,14 @@ const newer = (a: Version, b: Version) => a.hlc > b.hlc || (a.hlc === b.hlc && a
 
 /** Tables whose rows can sit under another row of the same table. */
 const PARENT_COL: Record<string, string> = { pages: 'parent_id', tasks: 'parent_id' };
+/** References that become empty when their target is deleted (ON DELETE SET NULL). */
+const SET_NULL: Record<string, Record<string, string>> = {
+  tasks: { project_page_id: 'pages', source_page_id: 'pages', next_task_id: 'tasks' },
+  sources: { attachment_id: 'attachments' },
+  audio_overviews: { attachment_id: 'attachments' },
+};
+/** Changes stamped further ahead than this are refused: a PC with a wrong clock would win every edit. */
+const MAX_AHEAD_MS = 24 * 60 * 60 * 1000;
 
 async function meta(ex: Executor, key: string): Promise<string> {
   return (await ex.get<{ value: string }>('SELECT value FROM sync_meta WHERE key = ?', [key]))?.value ?? '';
@@ -135,14 +144,21 @@ export async function enableSync(db: Database, opts: { deviceName: string; now?:
   });
 }
 
+/**
+ * Pauses sync. Changes keep being recorded so other PCs get them once sync is on again; only
+ * merging stops. (A PC that never had sync on stays `off` and records nothing.)
+ */
 export async function disableSync(db: Database) {
-  await db.run(`UPDATE sync_meta SET value = 'off' WHERE key = 'mode'`);
+  await db.run(`UPDATE sync_meta SET value = 'paused' WHERE key = 'mode' AND value IN ('on', 'applying')`);
 }
 
 /** Forgets all sync state of this PC (after restoring a backup, or to rejoin as a new device). */
 export async function resetSync(ex: Executor) {
   for (const t of ['sync_ops', 'sync_versions', 'sync_aliases', 'sync_peers']) await ex.run(`DELETE FROM ${t}`);
-  await ex.run(`UPDATE sync_meta SET value = CASE key WHEN 'mode' THEN 'off' WHEN 'exported' THEN '0' ELSE '' END WHERE key IN ('mode', 'device', 'exported', 'snapshot')`);
+  await ex.run(
+    `UPDATE sync_meta SET value = CASE key WHEN 'mode' THEN 'off' WHEN 'exported' THEN '0' WHEN 'inflight' THEN '0' ELSE '' END
+     WHERE key IN ('mode', 'device', 'exported', 'inflight', 'inflight_seen', 'snapshot')`,
+  );
 }
 
 /** Rows that reference other rows of the same table come after them. */
@@ -168,34 +184,52 @@ function selfOrder(t: SyncTable, rows: Record<string, unknown>[]): Record<string
   return out;
 }
 
+/**
+ * Records every existing row as a new-row op. They are stamped with clock 0, older than any real
+ * edit: data that was here before sync started (or came back with a restored backup) never
+ * overwrites an edit or a delete another PC made meanwhile.
+ */
 async function snapshot(tx: Executor, device: string, now: number): Promise<number> {
-  let hlc = Number((await tx.get<{ hlc: number }>('SELECT hlc FROM sync_clock WHERE id = 1'))?.hlc ?? 0);
+  await tx.run('UPDATE sync_clock SET hlc = MAX(hlc, ?) WHERE id = 1', [now]);
   let n = 0;
   for (const t of SYNC_TABLES) {
     const rows = selfOrder(t, await tx.all(`SELECT ${t.columns.join(', ')} FROM ${t.name}`));
     for (const r of rows) {
-      hlc = Math.max(hlc + 1, now);
       const key = JSON.stringify(t.key.map((k) => r[k]));
-      await tx.run(`INSERT INTO sync_ops(hlc, tbl, row_key, col, value, prev) VALUES (?, ?, ?, '*', ?, 0)`, [hlc, t.name, key, JSON.stringify(r)]);
-      await tx.run(`INSERT OR REPLACE INTO sync_versions(tbl, row_key, col, hlc, device) VALUES (?, ?, '*', ?, ?)`, [t.name, key, hlc, device]);
+      await tx.run(`INSERT INTO sync_ops(hlc, tbl, row_key, col, value, prev) VALUES (0, ?, ?, '*', ?, 0)`, [t.name, key, JSON.stringify(r)]);
+      await tx.run(`DELETE FROM sync_versions WHERE tbl = ? AND row_key = ?`, [t.name, key]);
+      await tx.run(`INSERT INTO sync_versions(tbl, row_key, col, hlc, device) VALUES (?, ?, '*', 0, ?)`, [t.name, key, device]);
       n++;
     }
   }
-  await tx.run('UPDATE sync_clock SET hlc = MAX(hlc, ?) WHERE id = 1', [hlc]);
   return n;
 }
 
-/** The changes not yet handed to the transport, or null when there are none. */
+/**
+ * The changes not yet handed to the transport, or null when there are none. Until `markExported`
+ * confirms it, the same batch is returned again (after a crash between writing the file and
+ * confirming it, the file and the next export agree), and those ops are no longer folded.
+ */
 export async function exportBatch(db: Executor, limit = 5000): Promise<SyncBatch | null> {
   const exported = Number(await meta(db, 'exported')) || 0;
-  const rows = await db.all<{ seq: number; hlc: number; tbl: string; row_key: string; col: string; value: string | null; prev: number }>(
-    'SELECT seq, hlc, tbl, row_key, col, value, prev FROM sync_ops WHERE seq > ? ORDER BY seq LIMIT ?',
-    [exported, limit],
-  );
+  const inflight = Number(await meta(db, 'inflight')) || 0;
+  type Row = { seq: number; hlc: number; tbl: string; row_key: string; col: string; value: string | null; prev: number };
+  let rows: Row[];
+  let seen: Record<string, number>;
+  if (inflight > exported) {
+    rows = await db.all<Row>('SELECT seq, hlc, tbl, row_key, col, value, prev FROM sync_ops WHERE seq > ? AND seq <= ? ORDER BY seq', [exported, inflight]);
+    seen = parseJson<Record<string, number>>(await meta(db, 'inflight_seen'), {});
+  } else {
+    rows = await db.all<Row>('SELECT seq, hlc, tbl, row_key, col, value, prev FROM sync_ops WHERE seq > ? ORDER BY seq LIMIT ?', [exported, limit]);
+    seen = Object.fromEntries(
+      (await db.all<{ device: string; seq: number }>('SELECT device, seq FROM sync_peers ORDER BY device')).map((p) => [p.device, Number(p.seq)]),
+    );
+  }
   if (!rows.length) return null;
-  const seen = Object.fromEntries(
-    (await db.all<{ device: string; seq: number }>('SELECT device, seq FROM sync_peers ORDER BY device')).map((p) => [p.device, Number(p.seq)]),
-  );
+  if (inflight <= exported) {
+    await setMeta(db, 'inflight', String(rows[rows.length - 1].seq));
+    await setMeta(db, 'inflight_seen', JSON.stringify(seen));
+  }
   return {
     format: SYNC_FORMAT,
     version: 1,
@@ -212,8 +246,13 @@ export async function exportBatch(db: Executor, limit = 5000): Promise<SyncBatch
 /** Call once the batch is safely stored by the transport; its ops are then dropped locally. */
 export async function markExported(db: Database, seqTo: number) {
   await db.transaction(async (tx) => {
-    await setMeta(tx, 'exported', String(seqTo));
-    await tx.run('DELETE FROM sync_ops WHERE seq <= ?', [seqTo]);
+    const exported = Math.max(Number(await meta(tx, 'exported')) || 0, seqTo);
+    await setMeta(tx, 'exported', String(exported));
+    if ((Number(await meta(tx, 'inflight')) || 0) <= exported) {
+      await setMeta(tx, 'inflight', '0');
+      await setMeta(tx, 'inflight_seen', '');
+    }
+    await tx.run('DELETE FROM sync_ops WHERE seq <= ?', [exported]);
   });
 }
 
@@ -227,6 +266,7 @@ function validBatch(b: unknown): b is SyncBatch {
     x.version === 1 &&
     typeof x.device === 'string' &&
     !!x.device &&
+    typeof x.deviceName === 'string' &&
     Number.isInteger(x.schema) &&
     isSeq(x.after) &&
     isSeq(x.seqTo) &&
@@ -272,7 +312,11 @@ interface Touched {
   /** Pages/tasks moved to the top level because their parent was deleted. */
   rescued: { table: 'pages' | 'tasks'; id: string }[];
   /** Conflict copies to create once merging is done. */
-  copies: Map<string, { pageId: string; content: string | null; hlc: number }>;
+  copies: Map<string, { pageId: string; content: string | null; hlc: number; device: string }>;
+  /** Sources that are new here or whose text changed: they need chunking and embedding here. */
+  sources: Set<string>;
+  /** Select options that lost a concurrent edit of their property, to be added back. */
+  options: Map<string, SelectOpt[]>;
 }
 const touch = (t: Touched, tbl: string, id: unknown) => {
   if (typeof id !== 'string') return;
@@ -291,9 +335,20 @@ export async function applyBatches(db: Database, batches: unknown[], opts: { now
     if (b.schema > LATEST_VERSION) throw new SyncSchemaError(`Another PC runs a newer Noesis (schema ${b.schema}). Update Noesis on this PC to continue syncing.`);
   }
   const list = batches as SyncBatch[];
+  const now = opts.now ?? Date.now();
+  for (const b of list) {
+    if (b.ops.some((o) => o.hlc > now + MAX_AHEAD_MS)) {
+      throw new Error(`The clock of PC "${b.deviceName}" is more than a day ahead. Fix its date and time, then sync again.`);
+    }
+  }
   return db.transaction(async (tx) => {
     const me = await meta(tx, 'device');
     const mode = await meta(tx, 'mode');
+    if (mode !== 'on') throw new Error('Sync is not on for this PC.');
+    const sent = Math.max(Number(await meta(tx, 'exported')) || 0, Number(await meta(tx, 'inflight')) || 0);
+    if (list.some((b) => b.device === me && b.seqTo > sent)) {
+      throw new Error('Another PC uses the same sync identity as this one (a copied Noesis folder?). Reset sync on one of them.');
+    }
     const res: ApplyResult = { batches: 0, applied: 0, skipped: [], conflicts: [], waiting: [], duplicates: 0, touchedPages: [], touchedSources: [], clockAheadMs: 0 };
 
     // Pick the batches that can be merged now, in an order that respects their dependencies.
@@ -328,8 +383,7 @@ export async function applyBatches(db: Database, batches: unknown[], opts: { now
     const ops = ready
       .flatMap((b) => b.ops.map((op, i) => ({ op, device: b.device, name: b.deviceName || b.device.slice(0, 8), i })))
       .sort((a, b) => a.op.hlc - b.op.hlc || (a.device < b.device ? -1 : a.device > b.device ? 1 : a.i - b.i));
-    const touched: Touched = { rows: new Map(), bodies: new Set(), newPages: new Set(), rescued: [], copies: new Map() };
-    const now = opts.now ?? Date.now();
+    const touched: Touched = { rows: new Map(), bodies: new Set(), newPages: new Set(), rescued: [], copies: new Map(), sources: new Set(), options: new Map() };
     await setMeta(tx, 'mode', 'applying');
     try {
       for (const item of ops) {
@@ -346,10 +400,10 @@ export async function applyBatches(db: Database, batches: unknown[], opts: { now
         );
       }
     } finally {
-      await setMeta(tx, 'mode', mode === 'applying' ? 'on' : mode);
+      await setMeta(tx, 'mode', 'on');
     }
     res.batches = ready.length;
-    await cleanUp(tx, touched, res);
+    await cleanUp(tx, touched, res, me);
     return res;
   });
 }
@@ -358,18 +412,43 @@ export async function applyBatches(db: Database, batches: unknown[], opts: { now
  * After merging: report pages that moved to the top level, undo move loops (recorded as a normal
  * local change so other PCs get it), and rebuild derived data for what changed.
  */
-async function cleanUp(tx: Executor, touched: Touched, res: ApplyResult) {
-  // Conflict copies are ordinary new pages, recorded in the change log: whichever PC notices the
-  // conflict first creates the copy and every other PC receives it, so all PCs end up with the
-  // same copies. They share one id per conflict, so two PCs creating it at once merge into one.
+async function cleanUp(tx: Executor, touched: Touched, res: ApplyResult, me: string) {
+  // Conflict copies are ordinary new pages that are sent on: whichever PC notices the conflict
+  // first creates the copy and every other PC receives it, so all PCs end up with the same copies.
+  // They share one id and one version per conflict, so two PCs creating it at once merge into one,
+  // and a copy deleted on any PC is not brought back by a PC that notices the conflict later.
   for (const [id, c] of touched.copies) {
-    if (await createConflictCopy(tx, id, c)) {
+    if (await createConflictCopy(tx, id, c, me)) {
       touch(touched, 'pages', id);
       touched.bodies.add(id);
       touched.newPages.add(id);
     }
   }
+  // A page another PC added under a parent that was moved to the trash here meanwhile would be
+  // hidden (the trash only shows its top page): it moves to the top level. Recorded as a local
+  // change; every PC makes the same one.
+  const pages = touched.rows.get('pages') ?? new Set<string>();
+  if (pages.size) {
+    const orphans = await tx.all<{ id: string }>(
+      `SELECT c.id FROM pages c JOIN pages p ON p.id = c.parent_id
+       WHERE c.deleted_at IS NULL AND p.deleted_at IS NOT NULL AND (c.id IN (SELECT value FROM json_each(?)) OR p.id IN (SELECT value FROM json_each(?)))`,
+      [JSON.stringify([...pages]), JSON.stringify([...pages])],
+    );
+    for (const o of orphans) {
+      await tx.run('UPDATE pages SET parent_id = NULL WHERE id = ?', [o.id]);
+      touched.rescued.push({ table: 'pages', id: o.id });
+      touch(touched, 'pages', o.id);
+    }
+  }
+  for (const [id, add] of touched.options) {
+    const cur = await tx.get<{ v: string }>('SELECT options_json AS v FROM db_properties WHERE id = ?', [id]);
+    const merged = withOptions(cur?.v, add);
+    if (merged !== null) await tx.run('UPDATE db_properties SET options_json = ? WHERE id = ?', [merged, id]);
+  }
+  const reported = new Set<string>();
   for (const r of touched.rescued) {
+    if (reported.has(`${r.table}/${r.id}`)) continue;
+    reported.add(`${r.table}/${r.id}`);
     if (await tx.get(`SELECT 1 AS x FROM ${r.table} WHERE id = ?`, [r.id])) {
       res.conflicts.push({ kind: 'moved-to-top', table: r.table, id: r.id, reason: 'parent-deleted' });
     }
@@ -420,7 +499,8 @@ async function cleanUp(tx: Executor, touched: Touched, res: ApplyResult) {
     notes: rows('notebook_notes'),
   });
   res.touchedPages = [...rows('pages')];
-  res.touchedSources = [...rows('sources')].filter(Boolean);
+  res.touchedSources = [];
+  for (const id of touched.sources) if (await tx.get('SELECT 1 AS x FROM sources WHERE id = ?', [id])) res.touchedSources.push(id);
 }
 
 async function setLinks(tx: Executor, sourceId: string, targets: string[]) {
@@ -473,6 +553,20 @@ async function version(tx: Executor, tbl: string, key: string, col: string): Pro
 }
 const setVersion = (tx: Executor, tbl: string, key: string, col: string, v: Version) =>
   tx.run('INSERT OR REPLACE INTO sync_versions(tbl, row_key, col, hlc, device) VALUES (?, ?, ?, ?, ?)', [tbl, key, col, v.hlc, v.device]);
+/** Field versions of a row that is deleted or added again: they belonged to its earlier life. */
+const clearFieldVersions = (tx: Executor, tbl: string, key: string) =>
+  tx.run(`DELETE FROM sync_versions WHERE tbl = ? AND row_key = ? AND col NOT IN ('*', '-')`, [tbl, key]);
+
+/** `values_json/<key>`: one entry of a JSON object column that merges entry by entry. */
+function mapColumn(t: SyncTable, col: string): { col: string; entry: string } | null {
+  const slash = col.indexOf('/');
+  if (slash < 0) return null;
+  const base = col.slice(0, slash);
+  const entry = col.slice(slash + 1);
+  if (!t.maps?.includes(base) || !entry || /["\\]/.test(entry)) return null;
+  return { col: base, entry };
+}
+const jsonObject = (c: string) => `CASE WHEN json_valid(${c}) AND json_type(${c}) = 'object' THEN ${c} ELSE '{}' END`;
 
 const where = (t: SyncTable) => t.key.map((k) => `${k} = ?`).join(' AND ');
 
@@ -512,6 +606,14 @@ async function applyOp(
   if (raw.key.length !== t.key.length) return 'bad key';
   const op = await translate(tx, raw);
   const key = JSON.stringify(op.key);
+  if (op.col === '-' && t.name === 'tags' && op.key[0] !== raw.key[0]) {
+    // The other PC deleted a tag that was merged into another tag here: the kept tag stays (a
+    // delete of the kept tag itself arrives under its own id).
+    const rawKey = JSON.stringify(raw.key);
+    const old = await version(tx, 'tags', rawKey, '-');
+    if (!old || newer({ hlc: raw.hlc, device: who.device }, old)) await setVersion(tx, 'tags', rawKey, '-', { hlc: raw.hlc, device: who.device });
+    return null;
+  }
   const incoming: Version = { hlc: op.hlc, device: who.device };
   const ins = await version(tx, t.name, key, '*');
   const del = await version(tx, t.name, key, '-');
@@ -533,7 +635,10 @@ async function applyOp(
       }
       await tx.run(`DELETE FROM ${t.name} WHERE ${where(t)}`, op.key as SqlValue[]);
     }
-    await setVersion(tx, t.name, key, '-', incoming);
+    if (!del || newer(incoming, del)) {
+      await setVersion(tx, t.name, key, '-', incoming);
+      await clearFieldVersions(tx, t.name, key);
+    }
     return null;
   }
 
@@ -541,10 +646,24 @@ async function applyOp(
     if (del && newer(del, incoming)) return 'deleted later';
     const row = parseJson<Record<string, unknown> | null>(op.value ?? 'null', null);
     if (!row || typeof row !== 'object' || Array.isArray(row)) return 'bad value';
+    const rawRow = parseJson<Record<string, unknown> | null>(raw.value ?? 'null', null);
+    if (!rawRow || t.key.some((k, i) => rawRow[k] !== raw.key[i])) return 'bad value';
+    if (t.name === 'pages' && row.content_json != null && typeof row.content_json !== 'string') return 'bad value';
     if (exists) {
       // The same row already exists here (the same data on both PCs, or a re-added link): merge field by field.
       if (t.name === 'daily_notes') return mergeDailyNote(tx, t, op, row, incoming, ins, res);
       for (const c of t.columns.filter((x) => !t.key.includes(x) && x in row)) {
+        if (t.maps?.includes(c)) {
+          // Entry by entry, so entries set on this PC that the other PC never had stay.
+          const obj = parseJson<Record<string, unknown> | null>(typeof row[c] === 'string' ? (row[c] as string) : 'null', null);
+          if (!obj || typeof obj !== 'object' || Array.isArray(obj)) continue;
+          for (const [k, v] of Object.entries(obj)) {
+            const col = `${c}/${k}`;
+            if (!mapColumn(t, col)) continue;
+            await applyField(tx, t, { ...op, col, value: JSON.stringify(v), prev: 0 }, key, v, incoming, who, res, touched);
+          }
+          continue;
+        }
         await applyField(tx, t, { ...op, col: c, value: JSON.stringify(row[c]), prev: 0 }, key, row[c], incoming, who, res, touched);
       }
       if (!ins || newer(incoming, ins)) await setVersion(tx, t.name, key, '*', incoming);
@@ -560,18 +679,27 @@ async function applyOp(
       const msg = errText(e);
       if (/UNIQUE/i.test(msg) && t.name === 'tags') return mergeTag(tx, t, op, row, incoming, who, res, touched);
       if (!/FOREIGN KEY/i.test(msg)) return `rejected: ${msg}`;
-      const parent = parentCol ? row[parentCol] : null;
-      if (!parentCol || typeof parent !== 'string' || (await tx.get(`SELECT 1 AS x FROM ${t.name} WHERE id = ?`, [parent]))) return 'missing parent';
-      // Its parent was deleted on another PC meanwhile: keep the row at the top level.
+      // A row it points to was deleted on another PC meanwhile. A parent becomes the top level and
+      // optional references become empty, as the delete did on the PC that made it.
+      const refs: Record<string, string> = { ...(SET_NULL[t.name] ?? {}), ...(parentCol ? { [parentCol]: t.name } : {}) };
+      const fixed = { ...row };
+      let rescued = false;
+      for (const [c, target] of Object.entries(refs)) {
+        if (typeof fixed[c] !== 'string' || (await tx.get(`SELECT 1 AS x FROM ${target} WHERE id = ?`, [fixed[c] as string]))) continue;
+        fixed[c] = null;
+        if (c === parentCol) rescued = true;
+      }
       try {
-        await insert({ ...row, [parentCol]: null });
+        await insert(fixed);
       } catch (e2) {
         return /FOREIGN KEY/i.test(errText(e2)) ? 'missing parent' : `rejected: ${errText(e2)}`;
       }
-      touched.rescued.push({ table: t.name as 'pages' | 'tasks', id: String(op.key[0]) });
+      if (rescued) touched.rescued.push({ table: t.name as 'pages' | 'tasks', id: String(op.key[0]) });
     }
+    // The delete version stays: edits made to the row before it was deleted must not apply to it now.
     await setVersion(tx, t.name, key, '*', incoming);
-    if (del) await tx.run(`DELETE FROM sync_versions WHERE tbl = ? AND row_key = ? AND col = '-'`, [t.name, key]);
+    await clearFieldVersions(tx, t.name, key);
+    if (t.name === 'sources') touched.sources.add(String(op.key[0]));
     if (t.name === 'pages') {
       touched.bodies.add(String(op.key[0]));
       touched.newPages.add(String(op.key[0]));
@@ -579,11 +707,15 @@ async function applyOp(
     return null;
   }
 
-  if (!t.columns.includes(op.col) || t.key.includes(op.col)) return 'unknown column';
+  const map = mapColumn(t, op.col);
+  if (!map && (!t.columns.includes(op.col) || t.key.includes(op.col) || t.maps?.includes(op.col))) return 'unknown column';
   if (deleted(ins, del)) return 'deleted';
   if (!exists) return 'missing row';
-  const value = parseJson<unknown>(op.value ?? 'null', undefined);
+  // An edit made to an earlier life of a row that was deleted and added again since.
+  if (del && op.prev < del.hlc && who.device !== del.device) return 'deleted';
+  const value = op.value === null && map ? null : parseJson<unknown>(op.value ?? 'null', undefined);
   if (value === undefined) return 'bad value';
+  if (t.name === 'pages' && op.col === 'content_json' && value !== null && typeof value !== 'string') return 'bad value';
   return applyField(tx, t, op, key, value, incoming, who, res, touched);
 }
 
@@ -610,7 +742,7 @@ async function applyField(
       if (concurrent) {
         const loser = remoteWins ? { content: cur, device: current!.device, hlc: current!.hlc } : { content: value as string | null, device: who.device, hlc: op.hlc };
         const copyId = stableId(`${String(op.key[0])}|${loser.hlc}|${loser.device}`);
-        touched.copies.set(copyId, { pageId: String(op.key[0]), content: loser.content, hlc: loser.hlc });
+        touched.copies.set(copyId, { pageId: String(op.key[0]), content: loser.content, hlc: loser.hlc, device: loser.device });
         res.conflicts.push({ kind: 'page-content', pageId: String(op.key[0]), copyId, otherDevice: loser.device });
       } else if (remoteWins && cur) {
         // Keep the body being replaced in this PC's page history.
@@ -622,37 +754,111 @@ async function applyField(
       }
     }
   }
+  if (t.name === 'db_properties' && op.col === 'options_json' && concurrent) {
+    // Select options added on two PCs at once are all kept: the losing side's options are added
+    // back after merging, as a change of this PC, so PCs that merged in other orders catch up.
+    const local = await tx.get<{ v: string }>('SELECT options_json AS v FROM db_properties WHERE id = ?', [op.key[0] as string]);
+    const loser = remoteWins ? local?.v : value;
+    const id = String(op.key[0]);
+    touched.options.set(id, [...(touched.options.get(id) ?? []), ...optionsOf(loser)]);
+  }
   if (!remoteWins) return 'older than this PC';
+  const map = mapColumn(t, op.col);
   const parentCol = PARENT_COL[t.name];
+  const ref = op.col === parentCol ? t.name : SET_NULL[t.name]?.[op.col];
   try {
-    await tx.run(`UPDATE ${t.name} SET ${op.col} = ? WHERE ${where(t)}`, [value as SqlValue, ...(op.key as SqlValue[])]);
+    if (map) {
+      const path = `$."${map.entry}"`;
+      await tx.run(
+        value === null
+          ? `UPDATE ${t.name} SET ${map.col} = json_remove(${jsonObject(map.col)}, ?) WHERE ${where(t)}`
+          : `UPDATE ${t.name} SET ${map.col} = json_set(${jsonObject(map.col)}, ?, json(?)) WHERE ${where(t)}`,
+        value === null ? [path, ...(op.key as SqlValue[])] : [path, JSON.stringify(value), ...(op.key as SqlValue[])],
+      );
+    } else {
+      await tx.run(`UPDATE ${t.name} SET ${op.col} = ? WHERE ${where(t)}`, [value as SqlValue, ...(op.key as SqlValue[])]);
+    }
   } catch (e) {
-    if (!(op.col === parentCol && /FOREIGN KEY/i.test(errText(e)))) return `rejected: ${errText(e)}`;
-    // Moved under a parent that another PC deleted meanwhile: keep it at the top level.
+    if (!(ref && /FOREIGN KEY/i.test(errText(e)))) return `rejected: ${errText(e)}`;
+    // Pointed at a row another PC deleted meanwhile: the parent becomes the top level, an optional
+    // reference becomes empty, as the delete did there.
     await tx.run(`UPDATE ${t.name} SET ${op.col} = NULL WHERE ${where(t)}`, op.key as SqlValue[]);
-    touched.rescued.push({ table: t.name as 'pages' | 'tasks', id: String(op.key[0]) });
+    if (op.col === parentCol) touched.rescued.push({ table: t.name as 'pages' | 'tasks', id: String(op.key[0]) });
   }
   await setVersion(tx, t.name, key, op.col, incoming);
   if (isBody) touched.bodies.add(String(op.key[0]));
+  if (t.name === 'sources' && op.col === 'text_content') touched.sources.add(String(op.key[0]));
+  // A changed reminder time is due again on this PC.
+  if (t.name === 'tasks' && (op.col === 'remind_at' || op.col === 'due_at')) await tx.run('UPDATE tasks SET notified_at = NULL WHERE id = ?', [op.key[0] as string]);
   return null;
+}
+
+type SelectOpt = { id?: unknown; name?: unknown };
+function optionsOf(json: unknown): SelectOpt[] {
+  const x = parseJson<Record<string, unknown> | null>(typeof json === 'string' ? json : 'null', null);
+  return x && typeof x === 'object' && Array.isArray(x.options) ? (x.options as SelectOpt[]).filter((o) => o && typeof o.id === 'string') : [];
+}
+
+/**
+ * The property's current settings plus the given select options it lacks, or null when it lacks
+ * none. The merged list is sorted by name, so it depends only on which options exist.
+ */
+function withOptions(current: string | null | undefined, add: SelectOpt[]): string | null {
+  const cur = parseJson<Record<string, unknown> | null>(current ?? 'null', null);
+  if (!cur || typeof cur !== 'object' || Array.isArray(cur)) return null;
+  const have = optionsOf(current);
+  const ids = new Set(have.map((o) => o.id));
+  const extra: SelectOpt[] = [];
+  for (const o of add) {
+    if (ids.has(o.id)) continue;
+    ids.add(o.id);
+    extra.push(o);
+  }
+  if (!extra.length) return null;
+  const name = (o: SelectOpt) => String(o.name ?? '').toLowerCase();
+  const all = [...have, ...extra].sort((a, b) => (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : String(a.id) < String(b.id) ? -1 : 1));
+  return JSON.stringify({ ...cur, options: all });
 }
 
 /**
  * Keeps the losing page body as a sibling page. The title has no PC name: PCs can know another PC
  * under different names (renamed meanwhile). Not created again if the copy was deleted on any PC.
  */
-async function createConflictCopy(tx: Executor, id: string, loser: { pageId: string; content: string | null; hlc: number }): Promise<boolean> {
+async function createConflictCopy(
+  tx: Executor,
+  id: string,
+  loser: { pageId: string; content: string | null; hlc: number; device: string },
+  me: string,
+): Promise<boolean> {
   const page = await tx.get<Record<string, unknown>>('SELECT workspace_id, parent_id, kind, title, icon, sort_order FROM pages WHERE id = ?', [loser.pageId]);
   if (!page || page.kind !== 'page') return false;
-  if (await tx.get(`SELECT 1 AS x FROM sync_versions WHERE tbl = 'pages' AND row_key = ? AND col = '-'`, [JSON.stringify([id])])) return false;
+  const key = JSON.stringify([id]);
+  if (await tx.get(`SELECT 1 AS x FROM sync_versions WHERE tbl = 'pages' AND row_key = ?`, [key])) return false;
   const day = new Date(loser.hlc).toISOString().slice(0, 10);
   const title = `${String(page.title || 'Untitled')} (conflict copy, ${day})`.slice(0, 500);
-  const r = await tx.run(
-    `INSERT OR IGNORE INTO pages (id, workspace_id, parent_id, kind, title, icon, content_json, content_text, sort_order, created_at, updated_at)
-     VALUES (?, ?, ?, 'page', ?, ?, ?, '', ?, ?, ?)`,
-    [id, page.workspace_id as string, (page.parent_id as string | null) ?? null, title, (page.icon as string | null) ?? null, loser.content, Number(page.sort_order) + 0.0001, loser.hlc, loser.hlc],
-  );
-  return r.changes > 0;
+  // Written without the change log (its own op below carries the losing edit's clock).
+  const mode = await meta(tx, 'mode');
+  await setMeta(tx, 'mode', 'applying');
+  let changes = 0;
+  try {
+    changes = (
+      await tx.run(
+        `INSERT OR IGNORE INTO pages (id, workspace_id, parent_id, kind, title, icon, content_json, content_text, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, 'page', ?, ?, ?, '', ?, ?, ?)`,
+        [id, page.workspace_id as string, (page.parent_id as string | null) ?? null, title, (page.icon as string | null) ?? null, loser.content, Number(page.sort_order) + 0.0001, loser.hlc, loser.hlc],
+      )
+    ).changes;
+  } finally {
+    await setMeta(tx, 'mode', mode);
+  }
+  if (!changes) return false;
+  const t = syncTable('pages')!;
+  const row = await tx.get<Record<string, unknown>>(`SELECT ${t.columns.join(', ')} FROM pages WHERE id = ?`, [id]);
+  await tx.run(`INSERT INTO sync_ops(hlc, tbl, row_key, col, value, prev) VALUES (?, 'pages', ?, '*', ?, 0)`, [loser.hlc, key, JSON.stringify(row)]);
+  // Two PCs that create the same copy at once may take a different title or position from the page;
+  // stamped with their own device, the same one wins on both when the copies meet.
+  await setVersion(tx, 'pages', key, '*', { hlc: loser.hlc, device: me });
+  return true;
 }
 
 /**
@@ -702,8 +908,19 @@ async function mergeTag(
   await tx.run(`INSERT INTO tags (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, cols.map((c) => keep[c] as SqlValue));
   for (const pt of await tx.all<{ page_id: string }>('SELECT page_id FROM page_tags WHERE tag_id = ?', [existing.id])) {
     await tx.run('INSERT OR IGNORE INTO page_tags(page_id, tag_id) VALUES (?, ?)', [pt.page_id, remoteId]);
-    const v = await version(tx, 'page_tags', JSON.stringify([pt.page_id, existing.id]), '*');
-    if (v) await setVersion(tx, 'page_tags', JSON.stringify([pt.page_id, remoteId]), '*', v);
+  }
+  // Versions of page tags (removed ones too) move with them, so an older add or remove of the
+  // same page tag still loses to them.
+  const vs = await tx.all<{ row_key: string; col: string; hlc: number; device: string }>(
+    `SELECT row_key, col, hlc, device FROM sync_versions WHERE tbl = 'page_tags' AND json_extract(row_key, '$[1]') = ?`,
+    [existing.id],
+  );
+  for (const v of vs) {
+    const k = JSON.stringify([JSON.parse(v.row_key)[0], remoteId]);
+    const cur = await version(tx, 'page_tags', k, v.col);
+    const mine = { hlc: Number(v.hlc), device: v.device };
+    if (!cur || newer(mine, cur)) await setVersion(tx, 'page_tags', k, v.col, mine);
+    await tx.run('DELETE FROM sync_versions WHERE tbl = ? AND row_key = ? AND col = ?', ['page_tags', v.row_key, v.col]);
   }
   await tx.run('DELETE FROM tags WHERE id = ?', [existing.id]);
   await setVersion(tx, 'tags', remoteKey, '*', incoming);

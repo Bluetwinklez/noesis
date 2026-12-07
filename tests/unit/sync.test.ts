@@ -40,7 +40,14 @@ async function sync(a: Repos, b: Repos): Promise<{ a: ApplyResult | null; b: App
 async function syncedData(r: Repos) {
   const out: Record<string, unknown[]> = {};
   for (const t of SYNC_TABLES) {
-    const rows = await r.db.all(`SELECT ${t.columns.join(', ')} FROM ${t.name} ORDER BY ${t.key.join(', ')}`);
+    const rows = await r.db.all<Record<string, unknown>>(`SELECT ${t.columns.join(', ')} FROM ${t.name} ORDER BY ${t.key.join(', ')}`);
+    // Map columns merge entry by entry; the order of their entries carries no meaning.
+    for (const row of rows) {
+      for (const c of t.maps ?? []) {
+        const obj = JSON.parse(String(row[c] ?? '{}')) as Record<string, unknown>;
+        row[c] = Object.fromEntries(Object.entries(obj).sort(([x], [y]) => (x < y ? -1 : 1)));
+      }
+    }
     out[t.name] = rows;
   }
   return out;
@@ -358,11 +365,132 @@ describe('sync between two PCs', () => {
     expect(await b.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM workspaces')).toEqual({ n: 0 });
   });
 
-  it('stops logging when turned off', async () => {
+  it('keeps recording while paused, refuses to merge, and sends the changes once on again', async () => {
     const a = await pc('A');
+    const b = await pc('B');
     await disableSync(a.db);
-    await a.workspaces.create('W');
+    expect((await syncStatus(a.db)).mode).toBe('paused');
+    const ws = await a.workspaces.create('W');
+    await b.workspaces.create('Other');
+    const fromB = await exportBatch(b.db);
+    await expect(applyBatches(a.db, [fromB!])).rejects.toThrow(/not on/);
+    await enableSync(a.db, { deviceName: 'A' });
+    await sync(a, b);
+    expect(await b.db.get('SELECT 1 AS x FROM workspaces WHERE id = ?', [ws.id])).toBeTruthy();
+  });
+
+  it('returns the same batch until it is confirmed, and later edits do not change it', async () => {
+    const a = await pc('A');
+    const b = await pc('B');
+    const ws = await a.workspaces.create('W');
+    const page = await a.pages.create({ workspaceId: ws.id, title: 'One' });
+    const first = await exportBatch(a.db);
+    await a.pages.updateMeta(page.id, { title: 'Two' });
+    const again = await exportBatch(a.db);
+    expect(again).toEqual(first);
+    await markExported(a.db, first!.seqTo);
+    const next = await exportBatch(a.db);
+    expect(next!.after).toBe(first!.seqTo);
+    await markExported(a.db, next!.seqTo);
+    await markExported(a.db, first!.seqTo); // a late, repeated confirmation does not go back
     expect(await exportBatch(a.db)).toBeNull();
+    const res = await applyBatches(b.db, [next!, first!]);
+    expect(res.waiting).toEqual([]);
+    expect((await b.pages.get(page.id))?.title).toBe('Two');
+  });
+
+  it('a restored backup does not overwrite edits other PCs made meanwhile', async () => {
+    const a = await pc('A');
+    const b = await pc('B');
+    const ws = await a.workspaces.create('W');
+    const page = await a.pages.create({ workspaceId: ws.id, title: 'Before' });
+    await sync(a, b);
+    const blobs = memoryBlobs();
+    const bytes = await createBackup(a.db, blobs);
+    await tick();
+    await b.pages.updateMeta(page.id, { title: 'After' });
+    await sync(a, b);
+    await restoreBackup(a.db, bytes, blobs);
+    await enableSync(a.db, { deviceName: 'A' });
+    // The restored PC is a new device: it reads everything in the folder again.
+    const fromB = await exportBatch(b.db);
+    expect(fromB).toBeNull();
+    await sync(a, b);
+    expect((await b.pages.get(page.id))?.title).toBe('After');
+  });
+
+  it('empties references to rows another PC deleted meanwhile instead of dropping the row', async () => {
+    const a = await pc('A');
+    const b = await pc('B');
+    const ws = await a.workspaces.create('W');
+    const project = await a.pages.create({ workspaceId: ws.id, title: 'Project' });
+    await sync(a, b);
+    const task = await b.tasks.create({ workspaceId: ws.id, title: 'Do it', projectPageId: project.id });
+    await tick();
+    await a.pages.trash(project.id);
+    await a.pages.purge(project.id);
+    await sync(a, b);
+    for (const r of [a, b]) {
+      const t = await r.db.get<{ project_page_id: string | null }>('SELECT project_page_id FROM tasks WHERE id = ?', [task.id]);
+      expect(t).toEqual({ project_page_id: null });
+    }
+    expect(await syncedData(b)).toEqual(await syncedData(a));
+  });
+
+  it('merges database cells and select options edited on two PCs at once', async () => {
+    const a = await pc('A');
+    const b = await pc('B');
+    const ws = await a.workspaces.create('W');
+    const dbPage = await a.databases.createDatabase(ws.id, 'Table');
+    const p1 = await a.databases.addProperty(dbPage.id, 'One', 'text');
+    const p2 = await a.databases.addProperty(dbPage.id, 'Two', 'text');
+    const sel = await a.databases.addProperty(dbPage.id, 'Kind', 'select');
+    const row = await a.databases.addRow(dbPage.id, {});
+    await sync(a, b);
+    await a.databases.updateCell(row.id, p1.id, 'from A');
+    await a.databases.ensureOption(sel.id, 'red');
+    await tick();
+    await b.databases.updateCell(row.id, p2.id, 'from B');
+    await b.databases.ensureOption(sel.id, 'blue');
+    await sync(a, b);
+    for (const r of [a, b]) {
+      const v = JSON.parse((await r.db.get<{ v: string }>('SELECT values_json AS v FROM db_rows WHERE id = ?', [row.id]))!.v);
+      expect(v[p1.id]).toBe('from A');
+      expect(v[p2.id]).toBe('from B');
+      const names = (await r.databases.properties(dbPage.id)).find((p) => p.id === sel.id)!.options.options!.map((o) => o.name);
+      expect(names.sort()).toEqual(['blue', 'red']);
+    }
+    expect(await syncedData(b)).toEqual(await syncedData(a));
+  });
+
+  it('moves a page added under a parent another PC trashed meanwhile to the top level', async () => {
+    const a = await pc('A');
+    const b = await pc('B');
+    const ws = await a.workspaces.create('W');
+    const parent = await a.pages.create({ workspaceId: ws.id, title: 'Parent' });
+    await sync(a, b);
+    const child = await b.pages.create({ workspaceId: ws.id, parentId: parent.id, title: 'New child' });
+    await tick();
+    await a.pages.trash(parent.id);
+    await sync(a, b);
+    await sync(a, b);
+    for (const r of [a, b]) {
+      const c = await r.pages.get(child.id);
+      expect(c?.deleted_at).toBeNull();
+      expect(c?.parent_id).toBeNull();
+    }
+    expect(await syncedData(b)).toEqual(await syncedData(a));
+  });
+
+  it('refuses batches stamped far in the future and a second PC with the same identity', async () => {
+    const a = await pc('A');
+    const b = await pc('B');
+    await a.workspaces.create('W');
+    const batch = await exportBatch(a.db);
+    const future = { ...batch!, ops: batch!.ops.map((o) => ({ ...o, hlc: Date.now() + 3 * 86_400_000 })) };
+    await expect(applyBatches(b.db, [future])).rejects.toThrow(/ahead/);
+    const me = (await syncStatus(b.db)).device;
+    await expect(applyBatches(b.db, [{ ...batch!, device: me, after: 0, seqTo: 999 }])).rejects.toThrow(/same sync identity/);
   });
 
   it('restoring a backup turns sync off and forgets the device', async () => {
@@ -400,6 +528,13 @@ describe('sync between two PCs', () => {
       const subset = folder.filter(() => all || rand(3) > 0).sort(() => rand(3) - 1);
       await applyBatches(r.db, subset);
     };
+    const table = await pcs[0].databases.createDatabase(ws.id, 'Table');
+    const props = [
+      await pcs[0].databases.addProperty(table.id, 'One', 'text'),
+      await pcs[0].databases.addProperty(table.id, 'Two', 'text'),
+      await pcs[0].databases.addProperty(table.id, 'Kind', 'select'),
+    ];
+    const tableRows = [await pcs[0].databases.addRow(table.id, {}), await pcs[0].databases.addRow(table.id, {})];
     await write(pcs[0]);
     for (const r of pcs) await read(r, true);
     const words = ['alpha', 'beta', 'gamma', 'delta'];
@@ -409,7 +544,7 @@ describe('sync between two PCs', () => {
           const live = await r.db.all<{ id: string }>('SELECT id FROM pages WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY id', [ws.id]);
           const pick = live.length ? live[rand(live.length)] : null;
           const other = live.length ? live[rand(live.length)] : null;
-          const action = pick ? rand(8) : 0;
+          const action = pick ? rand(10) : 0;
           try {
             if (action === 0) await r.pages.create({ workspaceId: ws.id, parentId: pick && rand(2) ? pick.id : null, title: words[rand(4)] });
             else if (action === 1) await r.pages.updateMeta(pick!.id, { title: `${words[rand(4)]} ${round}` });
@@ -418,6 +553,8 @@ describe('sync between two PCs', () => {
             else if (action === 4) await r.pages.trash(pick!.id);
             else if (action === 5) await r.pages.move(pick!.id, rand(3) ? other!.id : null);
             else if (action === 6) await r.pages.restore(pick!.id);
+            else if (action === 8) await r.databases.updateCell(tableRows[rand(2)].id, props[rand(2)].id, `${words[rand(4)]} ${round}`);
+            else if (action === 9) await r.databases.ensureOption(props[2].id, words[rand(4)]);
             else {
               await r.pages.trash(pick!.id);
               await r.pages.purge(pick!.id);
@@ -439,6 +576,7 @@ describe('sync between two PCs', () => {
       if ((await Promise.all(pcs.map((r) => syncStatus(r.db)))).every((st) => st.pending === 0)) break;
     }
     const [first, ...rest] = await Promise.all(pcs.map(syncedData));
+    if (process.env.SYNC_DEBUG) for (const other of rest) for (const table of Object.keys(first)) if (JSON.stringify(other[table]) !== JSON.stringify(first[table])) console.log('DIFF', table, JSON.stringify(first[table]), '\n', JSON.stringify(other[table]));
     for (const other of rest) for (const table of Object.keys(first)) expect(other[table], table).toEqual(first[table]);
     for (const r of pcs) {
       // No page sits inside its own subtree, and derived text matches the body.

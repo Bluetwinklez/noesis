@@ -69,6 +69,17 @@ Checked against `src/core/db/migrations.ts` (schema v10):
 7b. **Derived data:** page text, links between pages and the search index are rebuilt on each
    PC from the merged content, so they always match the body that won. A page body replaced by
    another PC's version is kept in this PC's page history.
+7c. **Pausing and re-sending:** turning sync off pauses it: local changes are still recorded and
+   go out once it is on again, but nothing is merged meanwhile. An exported batch is returned
+   unchanged until the transport confirms it, so a crash between writing and confirming a file
+   cannot produce two overlapping batches. The first snapshot (and a rejoin after restoring a
+   backup) is stamped older than any real edit, so it only fills rows other PCs lack.
+7d. **Entry-wise fields:** database cells (`db_rows.values_json`) sync one entry per property,
+   so two PCs editing different cells of a row both keep their edit. Select options added on two
+   PCs at once are all kept (the merged list is sorted by name). References that become empty
+   when their target is deleted (a task's project page, a source's attachment) become empty on
+   merge too when the target was deleted elsewhere, instead of the row being dropped. A page
+   added under a parent that another PC moved to the trash moves to the top level.
 8. **Schema versions:** each op carries the schema version. A PC never applies ops from a newer
    schema; it shows "Update Noesis on this PC to continue syncing". Migrations must be written
    so that old ops can be upgraded.

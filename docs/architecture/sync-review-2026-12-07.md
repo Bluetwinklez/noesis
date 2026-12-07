@@ -5,6 +5,38 @@ Adversarial review of PR #77 before merge: six lenses, 32 distinct findings, eac
 - Confirmed (probe test fails on current code): 17
 - Not verified yet (review stopped at a usage limit): 15
 
+**Status (same day): all 17 confirmed findings are fixed in PR #77** (`src/core/sync/engine.ts`,
+the generated triggers in `src/core/db/migrations.ts`), with regression tests in
+`tests/unit/sync.test.ts` and database cell and select-option edits added to the randomized
+three-PC test (300 seeds converge). Of the unverified list, these were handled too: damaged
+values are refused (non-text page body, a new-row op whose key does not match its row, a batch
+without a PC name), a batch stamped more than a day ahead is refused, a second PC using the same
+sync identity is detected, and a changed reminder time is due again on the receiving PC. Known
+limits that stay: `tasks.notes`, `notebook_notes.content_md` and `notebook_notes.data_json`
+still merge as whole fields (last writer wins), and two-way relation back-links follow the cell
+they live in.
+
+How each confirmed finding was fixed:
+
+| Finding | Fix |
+| --- | --- |
+| SET NULL reference dropped / delete trigger drops referenced insert | Missing targets of `ON DELETE SET NULL` references (`SET_NULL` next to `PARENT_COL`) are emptied on insert and on field edits instead of skipping the row |
+| `INSERT OR IGNORE` turns the trigger's version write into a no-op | Triggers write versions with DELETE then a plain INSERT |
+| Delete of a merged tag deletes the kept tag | A delete that arrives under a merged tag id only records the tombstone under that id |
+| Changes made while sync is off are never sent | Turning sync off sets mode `paused`: changes are still recorded, merging stops (`applyBatches` refuses unless mode is `on`) |
+| Re-export after a crash overlaps the stored batch | `exportBatch` returns the same in-flight batch until `markExported`; folding skips in-flight ops; `markExported` never moves back |
+| Restore and rejoin reverts newer edits | Snapshot ops and versions use clock 0, older than any real edit or delete |
+| Page added under a parent trashed elsewhere stays hidden | Clean-up moves such pages to the top level as a logged change, reported as `moved-to-top` |
+| Concurrent edits of different cells of a row | `db_rows.values_json` syncs per entry (`values_json/<property id>` ops), applied with `json_set` / `json_remove` |
+| Older delete overwrites a newer tombstone | Tombstones only move forward |
+| Page tag tombstones not re-keyed in a tag merge | All `page_tags` versions of the replaced tag move to the kept tag (newer wins) |
+| Field edit made before a delete and re-add | The delete version stays after a re-add; edits from another PC whose `prev` is older than the delete are skipped; field versions are cleared on delete and re-add |
+| Stale column versions after delete | Cleared in the delete trigger and when a delete or re-add is merged |
+| Deleted conflict copy comes back | The copy is stamped with the losing edit's clock, so any later delete of it wins |
+| Select options added on two PCs | The losing side's options are added back after merging as a logged change (sorted by name, so the result depends only on which options exist) |
+| Source processing echoes between PCs | `touchedSources` lists only new sources and sources whose `text_content` changed |
+| Folding keeps an old `prev` | Folding keeps the oldest `prev` only while the field's version is this PC's own |
+
 ## Confirmed
 
 ### Rows whose ON DELETE SET NULL reference points at a row deleted elsewhere are dropped ('missing parent') or rejected on apply, while the origin keeps them with NULL
