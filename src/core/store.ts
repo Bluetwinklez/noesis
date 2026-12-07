@@ -1,6 +1,6 @@
 import { Database, type SqlDriver } from './db/driver';
 import { AgentActivityRepo } from './repos/agent-activity';
-import { migrate } from './db/migrations';
+import { LATEST_VERSION, migrate } from './db/migrations';
 import { DatabaseRepo } from './repos/databases';
 import { PageRepo, WorkspaceRepo } from './repos/pages';
 import { AttachmentRepo, NotebookRepo, SemanticLinkRepo, SettingsRepo, SourceRepo } from './repos/research';
@@ -20,10 +20,28 @@ export interface Repos {
   activity: AgentActivityRepo;
 }
 
-export async function openStore(driver: SqlDriver): Promise<Repos> {
+export interface OpenStoreOptions {
+  /**
+   * Runs before pending migrations with the schema versions involved (from = 0 for a new database).
+   * Used to take a safety backup of the database exactly as the previous version left it.
+   */
+  beforeMigrate?: (db: Database, versions: { from: number; to: number }) => Promise<void>;
+}
+
+export async function openStore(driver: SqlDriver, options: OpenStoreOptions = {}): Promise<Repos> {
   const db = new Database(driver);
+  if (options.beforeMigrate) await options.beforeMigrate(db, { from: await schemaVersion(db), to: LATEST_VERSION });
   await migrate(db);
   return createRepos(db);
+}
+
+/** Highest applied migration, 0 when the database is new. */
+export async function schemaVersion(db: Database): Promise<number> {
+  try {
+    return Number((await db.get<{ v: number | null }>('SELECT MAX(version) AS v FROM schema_migrations'))?.v ?? 0);
+  } catch {
+    return 0;
+  }
 }
 
 export function createRepos(db: Database): Repos {

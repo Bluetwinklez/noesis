@@ -642,6 +642,8 @@ export const en = {
     'Saves a separate snapshot labelled “before AI changes” before an AI assistant replaces, moves, merges or trashes pages (at most once every 30 minutes per client; keeps the newest 5). Last snapshot: {when}.',
   'settings.beforeAiBackupLabel': 'Before AI changes',
   'settings.autoBackupLabel': 'Automatic backup',
+  'settings.beforeUpdateBackupLabel': 'Before update',
+  'boot.beforeUpdateBackupFailed': 'Noesis was updated, but the safety backup before the update could not be written: {error}',
   'settings.savedBackups': 'Saved backups',
   'settings.beforeAiBackupsEmpty':
     'No safety snapshots yet. Snapshots appear here when an AI assistant makes destructive changes and can be restored like any backup.',

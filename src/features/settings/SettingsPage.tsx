@@ -776,8 +776,12 @@ function Storage() {
                   className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-elevated px-3 py-2 text-xs"
                 >
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <Badge color={entry.kind === 'before-ai' ? 'blue' : 'gray'}>
-                      {entry.kind === 'before-ai' ? t('settings.beforeAiBackupLabel') : t('settings.autoBackupLabel')}
+                    <Badge color={entry.kind === 'before-ai' ? 'blue' : entry.kind === 'before-update' ? 'amber' : 'gray'}>
+                      {entry.kind === 'before-ai'
+                        ? t('settings.beforeAiBackupLabel')
+                        : entry.kind === 'before-update'
+                          ? t('settings.beforeUpdateBackupLabel')
+                          : t('settings.autoBackupLabel')}
                     </Badge>
                     <span className="font-medium text-fg">{new Date(entry.createdAt).toLocaleString()}</span>
                     <span className="text-faint">·</span>

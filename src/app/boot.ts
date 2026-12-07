@@ -4,9 +4,10 @@ import { openStore } from '../core/store';
 import type { SqlDriver } from '../core/db/driver';
 import { useApp } from './state';
 import { applyTheme, loadSettings, startReminderLoop } from './services';
-import { startUpdateLoop } from './updater';
+import { currentVersion, startUpdateLoop } from './updater';
 import { startMcpIfEnabled } from '../mcp/host';
-import { openStartPage, startMaintenance } from './maintenance';
+import { backupBeforeUpdate, LAST_RUN_VERSION_KEY, openStartPage, startMaintenance } from './maintenance';
+import { t } from '../i18n';
 import { flushAllWrites, hookQuit } from './pendingWrites';
 import { recoverInterruptedSources } from './recover-sources';
 
@@ -34,10 +35,25 @@ async function initializeApp(): Promise<void> {
     const { WasmDriver } = await import('../core/db/wasm-driver');
     driver = await WasmDriver.open(new URLSearchParams(location.search).get('db') ?? 'main');
   }
-  const repos = await openStore(driver);
+  // After an update, keep a full backup of the data exactly as the previous version left it,
+  // taken before any migration runs. A failed backup is reported but does not lock the user out.
+  const appVersion = await currentVersion();
+  let backupError: string | null = null;
+  const repos = await openStore(driver, {
+    beforeMigrate: async (db, versions) => {
+      try {
+        await backupBeforeUpdate(db, versions, { appVersion });
+      } catch (e) {
+        backupError = e instanceof Error ? e.message : String(e);
+        console.warn('before-update backup', e);
+      }
+    },
+  });
+  await repos.settings.set(LAST_RUN_VERSION_KEY, appVersion);
   await recoverInterruptedSources(repos);
   useApp.setState({ repos, storageKind: driver.kind });
   await loadSettings();
+  if (backupError) useApp.getState().toast(t('boot.beforeUpdateBackupFailed', { error: backupError }), 'error');
 
   // Validate the remembered workspace still exists.
   const list = await repos.workspaces.list();
