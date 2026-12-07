@@ -1,7 +1,7 @@
 # Sync between PCs — design for review
 
-Status: **proposal only; the owner picks an approach before any code is written.** Nothing here is
-implemented. Today the only way to move data between PCs is Settings → Export everything / Import,
+Status: **approach chosen by the owner (2026-12-07): Option A, shared cloud folder.** Nothing here is
+implemented yet. Today the only way to move data between PCs is Settings → Export everything / Import,
 or a backup restore, both of which replace or duplicate data instead of merging it.
 
 ## Goal and non-goals
@@ -154,10 +154,18 @@ skew, schema upgrades, OneDrive placeholder behaviour on Windows).
 - Export, import and backup keep working with sync enabled, and restoring a backup on one PC
   does not silently overwrite the others (restore resets that device's sync state and asks).
 
-## Decisions required from the owner
+## Decisions
 
-1. Option A (shared folder) or Option B (server), or A now and B later.
-2. Phase 1 conflict handling for page bodies: conflict copies (simpler) or go straight to Yjs.
-3. Which settings sync and which stay per PC.
-4. Sync passphrase policy: separate from the encryption-at-rest password, or the same.
-5. Whether attachments sync by default (they can be large) or only on demand.
+1. **Decided (owner, 2026-12-07): Option A, shared cloud folder.** A server transport (Option B)
+   stays possible later because the core is transport-independent.
+
+Defaults for the remaining questions, used unless the owner changes them before phase 1 starts:
+
+2. Page bodies in phase 1: **conflict copies** (simpler, nothing lost); Yjs is phase 2.
+3. Settings: sync **content-level** settings (custom AI prompts, editor font and spacing, week
+   start, trash retention); keep **per PC** window/interface size, start page, backup folder and
+   schedule, update settings, MCP settings and every API key.
+4. Sync passphrase: **separate** from the encryption-at-rest password (encryption at rest is not
+   implemented yet, and the two protect different things).
+5. Attachments: **sync by default**, with a per-file size limit (proposed 100 MB) above which a
+   file is fetched on demand; the limit is a setting.

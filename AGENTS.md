@@ -182,9 +182,9 @@ data lost" warning. Write `docs/security/encryption-design.md` and stop for revi
 ### 10. Sync between PCs (design note only)
 
 Design note written: `docs/architecture/sync-design.md` (shared folder vs server, merge rules,
-tombstones, attachments, encryption; recommends a shared folder first). The owner has not
-chosen an approach yet. Do not implement until the owner answers the decisions at the end of
-that note.
+tombstones, attachments, encryption; recommends a shared folder first). The owner chose
+Option A (shared cloud folder) on 2026-12-07; defaults for the other decisions are listed at
+the end of that note. Implement phase 1 as described there.
 
 Later: mind map / canvas, column layout, comments, YouTube sources, local embedding model.
 
@@ -195,4 +195,3 @@ Later: mind map / canvas, column layout, comments, YouTube sources, local embedd
 - Confirming that auto-update and save-before-quit work on the owner's Windows PC: type,
   close within a second, reopen, the text must be there; same with the tray Quit and an update.
 - A code-signing certificate (Windows "unknown publisher" warning).
-- The sync approach decision.
