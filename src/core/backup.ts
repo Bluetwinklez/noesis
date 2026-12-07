@@ -66,12 +66,19 @@ export async function createBackup(
   options?: CreateBackupOptions,
 ): Promise<Uint8Array> {
   const data: Record<string, Row[]> = {};
+  // The schema the data really has: a backup taken before migrations (after an update) is older
+  // than this build, and restore relies on the manifest to know which tables and columns exist.
+  let schemaVersion = LATEST_VERSION;
   // Read every table under the same lock and SQLite snapshot. An autosave or
   // source import cannot leave the archive with mismatched parent/child rows.
   await db.transaction(async (tx) => {
     const existing = new Set((await tx.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")).map((r) => r.name));
     // A database that has not been migrated yet has no rows in newer tables.
     for (const t of BACKUP_TABLES) data[t] = existing.has(t) ? await tx.all(`SELECT * FROM ${t}`) : [];
+    if (existing.has('schema_migrations')) {
+      const v = (await tx.get<{ v: number | null }>('SELECT MAX(version) AS v FROM schema_migrations'))?.v;
+      if (v) schemaVersion = Number(v);
+    }
   });
   const dataJson = JSON.stringify(data);
   const zip = new JSZip();
@@ -92,7 +99,7 @@ export async function createBackup(
   const manifest: BackupManifest = {
     format: 'noesis-backup',
     formatVersion: 1,
-    schemaVersion: LATEST_VERSION,
+    schemaVersion,
     createdAt: new Date().toISOString(),
     appVersion,
     ...(options?.label ? { label: options.label } : {}),

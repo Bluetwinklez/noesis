@@ -170,10 +170,12 @@ struct BackupFileInfo {
 
 const AUTO_BACKUP_PREFIX: &str = "noesis-auto-";
 const BEFORE_AI_BACKUP_PREFIX: &str = "noesis-before-ai-";
+const BEFORE_UPDATE_BACKUP_PREFIX: &str = "noesis-before-update-";
 
 fn backup_prefix(kind: Option<&str>) -> &'static str {
     match kind {
         Some("before-ai") => BEFORE_AI_BACKUP_PREFIX,
+        Some("before-update") => BEFORE_UPDATE_BACKUP_PREFIX,
         _ => AUTO_BACKUP_PREFIX,
     }
 }
@@ -222,6 +224,8 @@ fn backup_list(state: State<'_, AppState>) -> Result<Vec<BackupFileInfo>, String
         }
         let kind = if name.starts_with(BEFORE_AI_BACKUP_PREFIX) {
             "before-ai"
+        } else if name.starts_with(BEFORE_UPDATE_BACKUP_PREFIX) {
+            "before-update"
         } else if name.starts_with(AUTO_BACKUP_PREFIX) {
             "auto"
         } else {
@@ -619,6 +623,7 @@ mod binary_ipc_tests {
         assert_eq!(backup_prefix(None), AUTO_BACKUP_PREFIX);
         assert_eq!(backup_prefix(Some("auto")), AUTO_BACKUP_PREFIX);
         assert_eq!(backup_prefix(Some("before-ai")), BEFORE_AI_BACKUP_PREFIX);
+        assert_eq!(backup_prefix(Some("before-update")), BEFORE_UPDATE_BACKUP_PREFIX);
 
         let dir = tempfile::tempdir().unwrap();
         let first = unique_backup_name(dir.path(), BEFORE_AI_BACKUP_PREFIX, "20261122-120000");

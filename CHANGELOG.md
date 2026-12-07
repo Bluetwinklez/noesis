@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a backup before every update (`backupBeforeUpdate` in `src/app/maintenance.ts`, `beforeMigrate` hook in `openStore`, desktop only). When a start brings a new app version or pending schema migrations, a full backup of the data as the previous version left it is written before any migration runs, as `noesis-before-update-*.noesisbak` with its own retention (newest 5), separate from daily and "before AI changes" backups. It is listed as "Before update" under Settings → Storage → Saved backups and restores through the normal flow. A failed backup is reported at start and does not block the app. Fix: backups now record the schema version the data really has instead of the build's latest version.
+
 - Add the weekly AI digest (`src/core/weekly-digest.ts`, "Weekly digest" on Home): summarises the pages created or edited and the tasks finished or opened in the last 7 days. It goes through the AI review dialog and is saved as a new page only on request; `<private>` text is never sent.
 
 - Add spaced repetition for notebook flashcards (`src/core/spaced-repetition.ts`, "Study" tab in the flashcard dialog): an SM-2 style schedule with Again / Hard / Good / Easy, due cards first, and the next review date when nothing is due. The schedule is stored in the flashcard note's own data, so there is no schema change and it travels with backups.

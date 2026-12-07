@@ -644,6 +644,8 @@ export const tr: Record<keyof typeof en, string> = {
     'Bir AI asistanı sayfaları değiştirmeden, taşımadan, birleştirmeden veya çöpe atmadan önce “AI değişikliklerinden önce” etiketli ayrı bir yedek alır (istemci başına 30 dakikada en fazla bir kez; en yeni 5 yedek saklanır). Son yedek: {when}.',
   'settings.beforeAiBackupLabel': 'AI değişikliklerinden önce',
   'settings.autoBackupLabel': 'Otomatik yedek',
+  'settings.beforeUpdateBackupLabel': 'Güncellemeden önce',
+  'boot.beforeUpdateBackupFailed': 'Noesis güncellendi ama güncelleme öncesi güvenlik yedeği yazılamadı: {error}',
   'settings.savedBackups': 'Kayıtlı yedekler',
   'settings.beforeAiBackupsEmpty':
     'Henüz güvenlik yedeği yok. Bir AI asistanı yıkıcı değişiklikler yaptığında yedekler burada görünür ve diğer yedekler gibi geri yüklenebilir.',

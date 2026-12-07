@@ -24,9 +24,12 @@ const APP_VERSION: string = import.meta.env.VITE_APP_VERSION ?? '0.1.0';
 export const AUTO_BACKUP_PREFIX = 'noesis-auto-';
 export const BEFORE_AI_BACKUP_PREFIX = 'noesis-before-ai-';
 export const BEFORE_AI_BACKUP_KEEP = 5;
+export const BEFORE_UPDATE_BACKUP_PREFIX = 'noesis-before-update-';
+export const BEFORE_UPDATE_BACKUP_KEEP = 5;
+export const BEFORE_UPDATE_BACKUP_LABEL = 'before update';
 export { BEFORE_AI_BACKUP_LABEL };
 
-export type AutoBackupKind = 'auto' | 'before-ai';
+export type AutoBackupKind = 'auto' | 'before-ai' | 'before-update';
 
 export interface SavedBackupEntry {
   name: string;
@@ -63,8 +66,14 @@ export function formatBackupStamp(now = Date.now()): string {
   return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}-${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}`;
 }
 
+export function backupLabel(kind: AutoBackupKind): string {
+  if (kind === 'before-ai') return BEFORE_AI_BACKUP_LABEL;
+  return kind === 'before-update' ? BEFORE_UPDATE_BACKUP_LABEL : 'automatic backup';
+}
+
 export function backupPrefixForKind(kind: AutoBackupKind): string {
-  return kind === 'before-ai' ? BEFORE_AI_BACKUP_PREFIX : AUTO_BACKUP_PREFIX;
+  if (kind === 'before-ai') return BEFORE_AI_BACKUP_PREFIX;
+  return kind === 'before-update' ? BEFORE_UPDATE_BACKUP_PREFIX : AUTO_BACKUP_PREFIX;
 }
 
 /**
@@ -143,7 +152,7 @@ const tauriBackupStore: SafetyBackupStore = {
     const items = await invoke<{ name: string; kind: AutoBackupKind; size: number; createdAt: number }[]>('backup_list');
     return items.map((item) => ({
       ...item,
-      label: item.kind === 'before-ai' ? BEFORE_AI_BACKUP_LABEL : 'automatic backup',
+      label: backupLabel(item.kind),
     }));
   },
   async read(name) {
@@ -208,6 +217,50 @@ export async function runBeforeAiBackup(
     await savePrefs({ lastBeforeAiBackupAt: now });
   }
   return res;
+}
+
+export const LAST_RUN_VERSION_KEY = 'lastRunVersion';
+
+/**
+ * A "before update" backup is taken when this start brings changes the previous run did not have:
+ * pending schema migrations, or a different app version than the one that ran last. A new, empty
+ * database (schema 0) has nothing to protect.
+ */
+export function beforeUpdateBackupNeeded(s: { schemaFrom: number; schemaTo: number; lastRunVersion: string | null; appVersion: string }): boolean {
+  if (s.schemaFrom === 0) return false;
+  return s.schemaFrom < s.schemaTo || (s.lastRunVersion !== null && s.lastRunVersion !== s.appVersion);
+}
+
+/** Reads the app version that ran last, straight from SQL (repositories do not exist yet at this point). */
+export async function readLastRunVersion(db: Database): Promise<string | null> {
+  try {
+    const row = await db.get<{ value_json: string }>('SELECT value_json FROM settings WHERE key = ?', [LAST_RUN_VERSION_KEY]);
+    const v = row ? (JSON.parse(row.value_json) as unknown) : null;
+    return typeof v === 'string' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Runs before migrations on every start: when an update arrived, writes a full backup of the
+ * database as the previous version left it (kept apart from daily backups, newest 5 kept), so a
+ * broken update can be undone from Settings → Storage → Saved backups or the recovery screen.
+ */
+export async function backupBeforeUpdate(
+  db: Database,
+  versions: { from: number; to: number },
+  opts: { appVersion: string; store?: SafetyBackupStore | null; blobs?: BlobAccess | null; now?: number },
+): Promise<string | null> {
+  const lastRunVersion = await readLastRunVersion(db);
+  if (!beforeUpdateBackupNeeded({ schemaFrom: versions.from, schemaTo: versions.to, lastRunVersion, appVersion: opts.appVersion })) return null;
+  const store = opts.store !== undefined ? opts.store : isTauri() ? tauriBackupStore : null;
+  if (!store) return null;
+  const bytes = await createBackup(db, opts.blobs !== undefined ? opts.blobs : blobStore, lastRunVersion ?? opts.appVersion, {
+    label: BEFORE_UPDATE_BACKUP_LABEL,
+  });
+  const res = await store.save(bytes, { kind: 'before-update', keep: BEFORE_UPDATE_BACKUP_KEEP, label: BEFORE_UPDATE_BACKUP_LABEL, now: opts.now ?? Date.now() });
+  return res.name;
 }
 
 /** Lists saved automatic and "before AI changes" backups (desktop, or an injected store). */
