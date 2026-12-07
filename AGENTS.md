@@ -181,9 +181,10 @@ data lost" warning. Write `docs/security/encryption-design.md` and stop for revi
 
 ### 10. Sync between PCs (design note only)
 
-The owner has not chosen an approach. Compare (a) a shared folder such as OneDrive with an
-append-only change log and per-device files, and (b) a server; cover conflicts, attachments
-and encryption. Do not implement until the owner picks one.
+Design note written: `docs/architecture/sync-design.md` (shared folder vs server, merge rules,
+tombstones, attachments, encryption; recommends a shared folder first). The owner has not
+chosen an approach yet. Do not implement until the owner answers the decisions at the end of
+that note.
 
 Later: mind map / canvas, column layout, comments, YouTube sources, local embedding model.
 
