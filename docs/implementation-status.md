@@ -1,8 +1,8 @@
 # Implementation status
 
-Last updated: 2026-11-02 · Version 0.1.x (continuous builds) · Machine-readable block at the end.
+Last updated: 2026-12-08 · Version 0.1.x (continuous builds) · Machine-readable block at the end.
 
-Status values: `done` (implemented and covered by an automated test or recorded evidence) · `partial` · `not-started` · `blocked`.
+Status values: `done` (implemented and covered by an automated test or recorded evidence) · `in-progress` · `partial` · `not-started` · `blocked`.
 
 ## Repository hardening (2026-11-03)
 
@@ -19,11 +19,51 @@ Security scanning, immutable action references and an English audit were added. 
 
 ### Sync core, phase 1 part 1 (unreleased)
 
-- Schema v11 (`sync_change_log`): change-log tables and per-field triggers generated from the frozen `SYNC_TABLES_V11` list in `src/core/db/migrations.ts`; triggers record only while `sync_meta.mode = 'on'`. `pages.content_text` and `page_links` are derived per PC and do not sync.
+- Schema v11 (`sync_change_log`): change-log tables and per-field triggers generated from the frozen `SYNC_TABLES_V11` list in `src/core/db/migrations.ts`; triggers record while `sync_meta.mode` is `'on'` or `'paused'` (not while `'off'`). `pages.content_text` and `page_links` are derived per PC and do not sync.
 - `src/core/sync/engine.ts`: `enableSync` (first-time snapshot of existing rows), `disableSync`, `resetSync`, `exportBatch` / `markExported`, `applyBatches` (causal delivery via `after`/`seen`, duplicate batches ignored, per-field LWW by HLC, logged conflict copies for page bodies, tombstones, orphan rescue, move-loop repair, tag merge into the older tag, daily-note merge, schema gate, derived text/links/search rebuilt for what changed via `refreshSearchIndexFor`). `restoreBackup` resets sync state.
 - Review fixes: per-entry `values_json` ops, `paused` mode, in-flight export, snapshot at clock 0, SET NULL rescue, trashed-parent pass, monotonic tombstones, tag tombstone re-keying, re-add guard, deterministic conflict copies, select-option union, narrower `touchedSources`, input validation (`docs/architecture/sync-review-2026-12-07.md`).
 - `tests/unit/sync.test.ts` (25 tests): schema coverage of every table, convergence, offline edit conflicts, deletes, orphan rescue, move loops, tags, daily notes, derived data and search, out-of-order delivery, duplicates, schema gate, restore, and a randomized three-PC test with batches delivered in random order (300 seeds passed locally, including database cell and select-option edits).
 - Not yet: folder transport, attachments, source chunking for `touchedSources`, settings sync, UI, compaction (a batch's `seen` must stay satisfiable when old batches are removed).
+
+### Pre-update backup (unreleased)
+
+- Added `backupBeforeUpdate` and `beforeUpdateBackupNeeded` in `src/app/maintenance.ts`, wired through `openStore`'s `beforeMigrate` hook (`src/core/store.ts`, `src/app/boot.ts`, desktop only).
+- Whenever startup sees a new app version (`lastRunVersion` in `settings`) or pending schema migrations (skipped on an empty schema 0 database), a full backup of the pre-migration data is written as `noesis-before-update-*.noesisbak` with label `"before update"` and separate retention of the newest 5 (`BEFORE_UPDATE_BACKUP_KEEP`). It appears in Settings → Storage → Saved backups (`src/features/settings/SettingsPage.tsx`) and restores through the normal flow; backup failure is reported via toast without blocking startup.
+- Fixed `createBackup` (`src/core/backup.ts`) to record the database's actual `schema_migrations` version rather than always writing `LATEST_VERSION`.
+
+### Weekly AI digest (unreleased)
+
+- Added `buildDigestInput` and `isDigestEmpty` in `src/core/weekly-digest.ts` (7-day window, 24,000-character budget, 1,500 chars/page, up to 40 tasks, `<private>...</private>` blocks stripped before sending).
+- Wired `openWeeklyDigest` (`src/features/home/weekly-digest.ts`) to a "Weekly digest" button on Home (`src/features/home/HomePage.tsx`); results open in the AI review dialog and are saved as a new page only on request. Unit tests in `tests/unit/weekly-digest.test.ts`.
+
+### Flashcard spaced repetition (unreleased)
+
+- Added an SM-2 style scheduler (`reviewCard`, `dueCards`, `nextDueAt`, `normalizeReviews`, `daysUntil`) in `src/core/spaced-repetition.ts` with `again` / `hard` / `good` / `easy` grades, overdue cards ordered first, and next review date reporting.
+- Integrated into the notebook flashcard dialog (`src/features/notebooks/NotebookView.tsx`), storing schedules inside the flashcard note's `data_json` with no schema change so schedules travel with backups. Unit tests in `tests/unit/spaced-repetition.test.ts`.
+
+### Custom AI prompts (unreleased)
+
+- Added `cleanCustomPrompt` and `normalizeCustomPrompts` in `src/ai/custom-prompts.ts` (up to 20 user-defined actions, 40-character name, 600-character instruction) persisted in `Prefs.aiCustomPrompts` (`src/app/state.ts`).
+- Configured under Settings → AI providers (`src/features/settings/SettingsPage.tsx`) and listed in the editor's AI menu (`src/editor/Editor.tsx`), going through the standard review dialog with selected text fenced as data. Unit tests in `tests/unit/custom-prompts.test.ts`.
+
+### Local tag suggestions (unreleased)
+
+- Added offline tag ranking in `src/core/tag-suggestions.ts` (`suggestTags`) and `PageRepo.suggestTags` (`src/core/repos/pages.ts`), scoring existing workspace tags by similarity to already-tagged pages (local hashing embeddings) plus a bonus when the tag name is mentioned in the page.
+- Surfaced next to "Add tag" in `src/features/pages/PageView.tsx`; tags are added only when selected. Unit tests in `tests/unit/tag-suggestions.test.ts`.
+
+### Node MCP sidecar and schema v10 (unreleased)
+
+- Added a standalone stdio MCP sidecar (`src/mcp/node/main.ts`, `src/mcp/node/sidecar.ts`, `src/mcp/node/mask.ts`, bundled with `npm run build:mcp` via `vite.mcp.config.ts` to `dist-mcp/noesis-mcp.mjs`, documented in `docs/mcp-node-sidecar.md`) running `src/mcp/server.ts` on Node's built-in `node:sqlite` (Node.js ≥ 22.13) for machines where unsigned `noesis.exe` cannot start.
+- Requires an exact schema version match (falls back to read-only, never migrates), creates a verified `VACUUM INTO` backup before the first write (`noesis-mcp-before-*.db`, newest 5), masks secrets on write (`src/mcp/node/mask.ts`), and enforces `prefs.mcpAutoApprove` (declined edits saved to `--proposals-dir`) and `prefs.mcpPermissions`. Built and smoke-tested (`scripts/mcp-node-smoke.mjs --fresh`) in `.github/workflows/ci.yml`; unit tests in `tests/unit/mcp-node.test.ts`.
+- Schema v10 (`agent_activity_open_actions` in `src/core/db/migrations.ts`) replaces the fixed `agent_activity.action` SQLite `CHECK` list with `length(action) BETWEEN 1 AND 64` and enforces `AGENT_ACTIONS` in `AgentActivityRepo.record` (`src/core/repos/agent-activity.ts`), so adding an MCP tool no longer requires a table-rebuilding migration.
+
+### Runtime and Tauri 2.13
+
+- Updated JS Tauri packages (`@tauri-apps/api` and `@tauri-apps/cli`) to `^2.13.0` (`package.json`), paired with `tauri = "2"` (`src-tauri/Cargo.toml`).
+
+### Percent-sign import fix
+
+- Literal percent signs in file names and links are preserved instead of aborting import with `URI malformed`. Valid encoded links continue resolving correctly. Regression coverage is in `tests/unit/import.test.ts`.
 
 ### Safety snapshot before AI bulk changes (unreleased)
 
@@ -228,7 +268,7 @@ Security scanning, immutable action references and an English audit were added. 
 | PDF → note | done | Notes imports selectable text from up to 100 chosen pages, using the existing local PDF worker; scanned pages use Sources OCR instead. |
 | PDF export | done | Direct `.pdf` writer (pdfmake, embedded Roboto, selectable text). Emoji/CJK need the Print path |
 | Page templates, icons, covers | done | |
-| Workspaces, nested pages, tags, favorites, archive/trash/restore | done | |
+| Workspaces, nested pages, tags, favorites, archive/trash/restore | done | Includes offline local tag suggestions (`src/core/tag-suggestions.ts`, `PageRepo.suggestTags`, `src/features/pages/PageView.tsx`) |
 | Databases: 12 property types, 6 views (incl. timeline), sort/filter/group, saved views, formulas | done | Formula engine is a safe parser, not `eval` |
 | Two-way relations and rollups | done | Paired properties kept in sync in one transaction; rollups computed, not stored (unit + E2E) |
 | Tasks: subtasks, due, priority, status, project, recurring, reminders, block → task | done | Reminders use OS notifications while the app is running |
@@ -239,24 +279,25 @@ Security scanning, immutable action references and an English audit were added. 
 | Ingestion: YouTube | not-started | Rejected with an explicit "not supported" error. No authorised transcript API is integrated |
 | RAG: FTS5 + vectors + RRF + rerank, budgeting, history, provenance, citation verification, streaming, cancel | done | |
 | AI providers: OpenAI-compat, Gemini, Anthropic, Ollama | partial | Tested against a mock server only, never against the live APIs |
-| AI assistant actions incl. study guide, flashcards, quiz, compare, translate | done (mock) | Preview-before-apply enforced |
+| AI assistant actions incl. study guide, flashcards, quiz, compare, translate | done (mock) | Preview-before-apply enforced; includes up to 20 custom AI prompts (`src/ai/custom-prompts.ts`, `src/editor/Editor.tsx`, `src/features/settings/SettingsPage.tsx`), SM-2 flashcard spaced repetition (`src/core/spaced-repetition.ts`, `src/features/notebooks/NotebookView.tsx`), and weekly AI digest on Home (`src/core/weekly-digest.ts`, `src/features/home/weekly-digest.ts`) |
 | Audio overviews | done (mock) | Multi-speaker only where the provider supports it; no interactive mode |
 | Knowledge graph | done | Force layout; agent nodes (MCP clients) with per-agent activity list and combined filterable/paged Activity panel, live top-bar active-agent indicator, GitHub repository nodes, optional 3D view; performance with very large graphs not benchmarked |
 | Unified search (keyword/full-text/semantic/hybrid) | done | Includes batched workspace index rebuild (Settings → Storage) and once-per-launch startup self-healing |
 | Settings (all §21 sections) | done | |
 | Onboarding (7 steps, AI skippable) | done | Two cosmetic issues fixed in this revision |
 | i18n English + Turkish | done | |
-| Backup/restore, integrity check, independent corrupt-DB recovery | done | Includes separate "before AI changes" safety snapshots (newest 5, 30-minute per-client cooldown before destructive MCP writes) and "before update" backups taken before migrations whenever the app version or schema changes (newest 5), restorable from Settings → Storage |
+| Backup/restore, integrity check, independent corrupt-DB recovery | done | Includes separate "before AI changes" safety snapshots (newest 5, 30-minute per-client cooldown before destructive MCP writes) and "before update" backups taken before migrations whenever the app version or schema changes (newest 5, `src/app/maintenance.ts`, `src/core/store.ts`, `src/core/backup.ts`), restorable from Settings → Storage |
 | Keyring secret storage | done | Linux/Windows backends compiled; Windows Credential Manager not verified on a real Windows host in this session |
-| Cloud sync | in-progress | Sync core (change log, merge rules, tests) done; shared-folder transport and UI pending; owner chose a shared cloud folder (Option A, `docs/architecture/sync-design.md`) |
+| Cloud sync | in-progress | Sync core phase 1 part 1 (schema v11 change log in `src/core/db/migrations.ts`, merge engine in `src/core/sync/engine.ts`, 25 unit tests in `tests/unit/sync.test.ts`) done; shared-folder transport, attachments, settings sync and UI pending; owner chose a shared cloud folder (Option A, `docs/architecture/sync-design.md`) |
 | Quick capture (global shortcut, tray) | done | `Ctrl+Shift+Space` system-wide; notes go to an Inbox page |
 | Close to tray (desktop) | done in code, not verified interactively | Closing the window hides it (Settings → General, default on); tray left click, tray "Open" and a second launch show it again; "Quit" exits for real. Hide/show must be checked on a Windows desktop (CI cannot) |
 | Web clipper (browser extension) | done | `extensions/web-clipper`, MV3; developer-mode install; not in stores |
-| MCP server for AI assistants | done | 22 tools (paginated/filtered `list_pages`, `list_recent_pages`, `get_page_outline_tree`, layered `read_page` with `outline_only`/`heading`/`max_chars`/`offset`, `search_notes` with `detail`/`snippet_chars`/`parent_id`/`kind`/`updated_since`/`sort`, `<private>...</private>` filtering across MCP outputs, `check_links`, `list_trash`, `get_backlinks`, `update_page`, `move_page`, `rename_page`, `merge_pages`, `trash_page`, `restore_page`, `find_duplicate_pages`, plus create/append/clip/tasks/sources), per-group capability permissions (`create`/`modify`/`trash`) in Settings → AI connections, approval for mutating existing pages, no permanent deletion, schema v9 `agent_activity`, one-click config for Claude Desktop/Cursor/Windsurf/LM Studio |
+| MCP server for AI assistants | done | 22 tools (`src/mcp/server.ts`: paginated/filtered `list_pages`, `list_recent_pages`, `get_page_outline_tree`, layered `read_page` with `outline_only`/`heading`/`max_chars`/`offset`, `search_notes` with `detail`/`snippet_chars`/`parent_id`/`kind`/`updated_since`/`sort`, `<private>...</private>` filtering across MCP outputs, `check_links`, `list_trash`, `get_backlinks`, `update_page`, `move_page`, `rename_page`, `merge_pages`, `trash_page`, `restore_page`, `find_duplicate_pages`, plus create/append/clip/tasks/sources), per-group capability permissions (`create`/`modify`/`trash`) in Settings → AI connections, approval for mutating existing pages, no permanent deletion, schema v10 open `agent_activity.action` (`src/core/repos/agent-activity.ts`), one-click config for Claude Desktop/Cursor/Windsurf/LM Studio, plus standalone Node MCP sidecar on `node:sqlite` (`src/mcp/node/main.ts`, `npm run build:mcp`, `docs/mcp-node-sidecar.md`) |
+| Desktop shell (Tauri 2.13) | done | `@tauri-apps/api` and `@tauri-apps/cli` `^2.13.0` (`package.json`), Rust `tauri = "2"` (`src-tauri/Cargo.toml`) |
 | Auto-update | done (config) | Tauri updater, minisign-signed, every push to `main` publishes a build. Needs the `TAURI_SIGNING_PRIVATE_KEY` secret; end-to-end update not yet observed |
 | Code signing | blocked | No certificate |
 | Performance benchmarks | done | Reproducible 5,000-page / 100,000-row / 1,000-source seed, data and browser startup, search, paginated table and full export/import measurements. Packaged WebView2 cold start remains manual |
-| CI (GitHub Actions): Linux tests + E2E, Windows tests + installer + checksums; tag release | done (config) | Workflows were added in this revision. Their first run happens on push, so results are not yet known |
+| CI (GitHub Actions): Linux tests + E2E, Windows tests + installer + checksums; tag release | done | `.github/workflows/ci.yml` runs typecheck, Vitest, Node MCP sidecar build + smoke test, mock `eval:ai`, `npm audit`, `cargo audit`, Playwright on Linux, plus Rust tests, NSIS/MSI build, checksums and install/launch/uninstall smoke test on Windows |
 | REA research | partial | REA installed and verified, and used for self-analysis of the bundle. Competitor targets were blocked by the network policy. See `docs/research/` |
 
 ## Fixed in the audit round (2026-10-27, second pass)
@@ -283,7 +324,9 @@ Security scanning, immutable action references and an English audit were added. 
 ```json
 {
   "version": "0.1.0",
-  "updated": "2026-11-02",
+  "updated": "2026-12-08",
+  "schema": 11,
+  "tauri_js": "^2.13.0",
   "daily_notes": { "status": "done", "unit_cases": 6, "playwright_scenarios": 1, "local_date_logic": true, "template_copy": true, "schema": 7, "vitest": 138, "playwright": 30, "cargo": 22, "benchmark_tests": 2 },
   "large_data": { "pages": 5000, "databases": 50, "rows": 100000, "sources": 1000, "vitest": 132, "vitest_files": 24, "playwright": 29, "mock_eval": 4, "cargo": 22, "clippy": "PASS -D warnings", "benchmark_tests": 2, "startup_browser_ms": 1692.4, "search_p95_ms": 28.372, "table_repository_ms": 19.537, "table_browser_ms": 481.6, "export_ms": 6648.59, "import_ms": 11321.642, "packaged_webview_cold_start_verified": false },
   "error_recovery": { "vitest": 121, "vitest_files": 21, "playwright": 24, "mock_eval": 4, "cargo": 22, "clippy": "PASS -D warnings", "benchmark_tests": 1, "native_recovery_ui_verified": false },
@@ -298,13 +341,10 @@ Security scanning, immutable action references and an English audit were added. 
     "8": "PASS", "9": "PASS", "10": "PASS", "11": "PASS", "12": "PASS", "13": "PASS", "14": "PASS_MOCK", "15": "PASS_AUTOMATED"
   },
   "round2": { "vitest": 78, "cargo": 17, "playwright": 16, "environment": "Linux CI container" },
-  "not_started": ["youtube_ingestion", "cloud_sync", "local_embedding_model", "db_encryption"],
+  "in_progress": ["cloud_sync"],
+  "not_started": ["youtube_ingestion", "local_embedding_model", "db_encryption"],
   "partial": ["live_ai_provider_verification", "benchmarks_desktop", "rea_competitor_research", "auto_update_end_to_end"],
   "blocked": ["code_signing"],
   "manual_pending": ["interactive_install_on_windows_10_11"]
 }
 ```
-
-### Percent-sign import fix
-
-Literal percent signs in file names and links are preserved instead of aborting import with `URI malformed`. Valid encoded links continue resolving correctly. Regression coverage is in `tests/unit/import.test.ts`.
