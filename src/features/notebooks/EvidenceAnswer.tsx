@@ -1,16 +1,16 @@
 import { useMemo } from 'react';
 import { marked } from 'marked';
-import { sanitizeHtml } from '../../editor/markdown';
+import { sanitizeAiHtml } from '../ai/AiPreview';
 import { uncitedSentenceRanges } from '../../ai/evidence';
 import type { Citation } from '../../core/types';
 import { useApp } from '../../app/state';
 import { useT } from '../../i18n';
 
 /** Work on sanitized HTML in a detached document, before React owns the result. */
-function answerHtml(text: string, citations: Citation[], lang: string, warning: string, sourceLabel: (c: Citation) => string) {
+export function answerHtml(text: string, citations: Citation[], lang: string, warning: string, sourceLabel: (c: Citation) => string) {
   const byN = new Map(citations.map((c) => [c.n, c]));
   const encoded = text.replace(/\[(\d+)\]/g, (m, n: string) => byN.has(Number(n)) ? `@@NOESIS_CITE${n}@@` : m);
-  const doc = new DOMParser().parseFromString(sanitizeHtml(marked.parse(encoded, { async: false, gfm: true }) as string), 'text/html');
+  const doc = new DOMParser().parseFromString(sanitizeAiHtml(marked.parse(encoded, { async: false, gfm: true }) as string), 'text/html');
   if (citations.length) {
     for (const block of doc.body.querySelectorAll('p,li,td,th')) {
       if (block.querySelector('p,li,td,th')) continue;

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Harden AI privacy boundaries: parse provider base URLs with `URL` in `src/ai/providers.ts` so only `localhost`, `127.0.0.1`, `::1`/`[::1]`, and `*.localhost` skip cloud consent; strip remote auto-loading elements (`<img>`, `<source>`, `<video>`, `<audio>`, `<iframe>`, `<link>`) from AI-rendered Markdown in `src/features/ai/AiPreview.tsx` and `src/features/notebooks/EvidenceAnswer.tsx` while keeping clickable links and local `data:` images; and strip nested/unclosed `<private>...</private>` spans and cap semantic search embedding queries at 500 characters in `src/features/search/SearchPage.tsx` (falling back to local search when empty).
+
 - Add local "unlinked mentions" link suggestions (`src/core/link-suggestions.ts`, `PageRepo.suggestLinks`, "Link suggestions" in the page backlinks area): finds other live, non-template workspace pages whose title appears as a whole word (case-insensitive, Turkish-aware) in the open page's text without being linked yet, preferring longer titles. Runs on the device with no AI provider; clicking "Link" replaces the first unlinked occurrence in the editor with a `pageMention` link.
 
 - Add AI title suggestion for pages (`suggestTitle` and `cleanSuggestedTitle` in `src/ai/assistant.ts`, "Suggest title" near the page title in `src/features/pages/PageView.tsx`). Shown only when an AI provider is configured, it strips `<private>...</private>` spans, sends up to 4,000 characters fenced as data, cleans the reply to a single line (max 80 characters, no quotes, markdown or trailing punctuation), and updates the page title only when the user clicks "Use" (with "Dismiss" to discard).
