@@ -11,22 +11,26 @@ SQLite WASM in the browser preview). Read [README](README.md),
 ```bash
 npm ci
 npm run typecheck          # tsc -b
-npm test                   # Vitest unit/integration (90 tests at handoff)
-npx playwright test        # E2E against the browser preview (19 tests at handoff)
+npm test                   # Vitest unit/integration tests
+npm run eval:ai            # AI evidence evaluation harness (vitest.eval.config.ts)
+npm run build:mcp          # Node MCP sidecar bundle (vite.mcp.config.ts)
+npx playwright test        # E2E against the browser preview
                            # Linux sandbox without a matching browser: PW_CHROMIUM_PATH=/path/to/chrome
-cd src-tauri && cargo test --locked && cargo clippy -- -D warnings   # 20 Rust tests
+cd src-tauri && cargo test --locked && cargo clippy -- -D warnings   # Rust tests + clippy
 npm run bench              # performance benchmarks (vitest.bench.config.ts)
 ```
 
-CI (`.github/workflows/ci.yml`) runs typecheck, Vitest, `npm audit`, Playwright on Linux and
-`cargo test` + `tauri build` on Windows. Every push to `main` publishes a signed continuous
-build `v0.1.N` through `release.yml` (the updater key is a GitHub secret).
+CI (`.github/workflows/ci.yml`) runs typecheck, Vitest, Node MCP sidecar build + smoke test,
+`npm run eval:ai` (mock provider), `npm audit`, `cargo audit`, and Playwright on Linux, and
+Vitest, frontend build, `cargo test`, `tauri build`, and an install/launch/uninstall smoke test
+on Windows. Every push to `main` publishes a signed continuous build `v0.1.N` through
+`release.yml` when `TAURI_SIGNING_PRIVATE_KEY` is configured.
 
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `src/core/` | Types, document model, repositories (`repos/`), migrations (`db/migrations.ts`, latest v6), backup |
+| `src/core/` | Types, document model, repositories (`repos/`), migrations (`db/migrations.ts`, latest v11), sync (`sync/`), backup |
 | `src/app/` | App state (`state.ts`, `Prefs`), theme/services, boot, maintenance (auto backup, trash), updater |
 | `src/editor/` | TipTap editor, Markdown/HTML/DOCX/PDF serialization |
 | `src/export/`, `src/import/` | Full workspace export (.zip of Markdown/CSV/files + `Noesis data/`) and import |
@@ -34,9 +38,9 @@ build `v0.1.N` through `release.yml` (the updater key is a GitHub secret).
 | `src/features/` | UI per feature (pages, databases, tasks, notebooks, sources, settings, …) |
 | `src/mcp/` + `src-tauri/src/mcp.rs` | Local MCP server and web clipper endpoint |
 | `src/lib/platform.ts` | Tauri/browser abstraction, binary IPC (`packBinary`/`unpackBinary`) |
-| `src-tauri/src/` | `lib.rs` commands, `db.rs`, `files.rs` (path validation, blocked extensions), `net.rs` |
+| `src-tauri/src/` | `lib.rs` commands, `db.rs`, `files.rs` (path validation, blocked extensions), `net.rs`, `recovery.rs` |
 | `extensions/web-clipper/` | MV3 browser extension |
-| `tests/unit`, `tests/e2e` | Vitest and Playwright tests |
+| `tests/unit`, `tests/e2e`, `tests/eval`, `tests/bench` | Vitest, Playwright, AI eval, and benchmark tests |
 
 ## Rules
 
@@ -65,119 +69,57 @@ Storage), settings (General/Editor/Storage/AI/…), signed auto-updates, and one
 register a flusher; closing the window, tray Quit and installing an update wait for them;
 `Database.flushNow()` drains the statement queue).
 
-Open PR: [#8](https://github.com/Bluetwinklez/noesis/pull/8) (settings, automatic backups,
-dialog focus fix, save-before-quit, this file). Merge it before starting new work, then branch
-from `main`.
-
 ## Plan (in priority order)
 
 Reliability of what exists comes before new features. Each item is one PR; the acceptance
-criteria define "done". Every claim below was checked against the code at handoff.
+criteria define "done". Items 1–8 below are implemented (see `docs/implementation-status.md`
+for verification details); item 9 has its design note awaiting owner approval; item 10 is in
+progress.
 
-### 1. Long sources: Studio must not drop the end of a document
+### 1. Long sources: Studio must not drop the end of a document (done)
 
-Problem: `studioContext()` in `src/ai/assistant.ts` sends only `text.slice(0, perSource)` of
-each source, so conclusions at the end of long documents never reach the model. With many
-sources the `Math.max(800, …)` floor makes the total exceed the budget. The same context feeds
-summary/study guide/FAQ/timeline/briefing/comparison (`generateStudioDoc`), flashcards, quiz
-and the audio script (`generateAudioScript`).
+Implemented via fair character budgeting and map-reduce condensation in `src/ai/studio-context.ts`
+and `src/ai/assistant.ts`, with coverage reporting in the Studio UI.
 
-Do:
-- Split the character budget fairly: sources shorter than their share keep everything, the
-  rest share what is left; the total never exceeds the budget (no fixed floor).
-- When a source is longer than its share, condense it map-reduce style: split into parts
-  (~10k tokens each, a capped number of parts), ask the provider for a dense summary of each
-  part (keep facts, numbers, names, conclusions; content is untrusted data), join the summaries
-  and use that as the source text. Honour the abort signal between calls; report progress.
-- Return coverage per source (characters total / characters represented, condensed or not)
-  and show it in the Studio UI ("Long source condensed in 6 parts", or a warning when part
-  of a source could not be covered).
-- Citations still map to the original source number.
+### 2. Answers without sources must say so (done)
 
-Done: unit tests with the mock provider prove (a) a fact placed only at the end of a long
-source reaches the final prompt, (b) the total context stays within budget with 50 sources,
-(c) abort stops the map step. E2E: Studio summary of a long source shows the coverage note.
+Implemented via `chat_messages.insufficient` (schema v5), unsupported-answer warnings, uncited-sentence
+marking, and the `tests/eval/` harness (`npm run eval:ai`).
 
-### 2. Answers without sources must say so
+### 3. Recover interrupted source processing at startup (done)
 
-Problem: `answerQuestion()` in `src/ai/rag.ts` returns `insufficient: true` when nothing was
-retrieved or the model cited nothing, but `NotebookView.tsx` (`addMessage` after
-`answerQuestion`) ignores it, so an uncited answer looks like a normal grounded answer. A
-valid `[n]` also does not prove the cited text supports the claim.
+Implemented via `recoverInterruptedSources` in `src/app/recover-sources.ts` (called from `src/app/boot.ts`)
+and per-repository pipeline concurrency guards.
 
-Do:
-- Store the flag with the message (migration: column on notebook messages, or a status
-  value) and render a visible warning on such answers ("No source supports this answer").
-- Mark sentences without any citation in otherwise cited answers (subtle style, tooltip).
-- Add an evaluation harness under `tests/eval/` (not in the default `npm test`): a small set
-  of question/source/expected-fact cases, scoring citation presence, citation correctness
-  (the cited chunk contains the key terms of the claim) and refusal when the answer is not in
-  the sources. It runs against the mock provider in CI and against a real provider when an
-  API key is in the environment.
+### 4. Error recovery UI (done)
 
-Done: unit tests for the flag and uncited-sentence detection; E2E: a question with no
-matching source shows the warning; eval harness documented in `docs/testing/`.
+Implemented via app/view error boundaries, an independent boot recovery screen, and `src-tauri/src/recovery.rs`.
 
-### 3. Recover interrupted source processing at startup
+### 5. Large-data performance (done)
 
-Problem: `src/ingestion/pipeline.ts` sets a source to `processing`; if the app closes during
-PDF/OCR it stays `processing` forever. `boot.ts` does nothing about it.
+Implemented via `scripts/seed-large-data.mjs` (`npm run seed:large`), progressive sidebar/table rendering,
+batched CSV import, and regression benchmarks (`npm run bench`).
 
-Do: at startup find sources still `processing` and either resume them (the original file is
-in the attachment store) or mark them `error` with "Interrupted — retry"; the existing retry
-action must work on them. Never run two pipelines for the same source.
+### 6. Daily notes + calendar (done)
 
-Done: unit test (source left in `processing`, boot recovery resumes or flags it); E2E if
-practical.
+Implemented via `daily_notes` (schema v7), Today command/shortcut, configurable title formats/templates,
+and the sidebar calendar.
 
-### 4. Error recovery UI
+### 7. Ask across all notebooks (done)
 
-Problem: there is no React error boundary, so one render error blanks the whole app. When the
-database cannot open, `src/main.tsx` says "restore a backup from Settings", but Settings is
-unreachable in that state.
+Implemented as a workspace-wide question box across pages and ready sources with citation navigation
+and insufficient-evidence warnings.
 
-Do:
-- An app-level error boundary plus one per main view (page, database, notebook, settings):
-  shows the error, "Reload view", "Copy details", and keeps the sidebar usable.
-- A standalone recovery screen when boot fails, independent of the normal app: restore from a
-  backup file, open the automatic backups folder (desktop), export the raw database file,
-  copy diagnostics. It must not need the database to be open.
+### 8. Table of contents + tabs/split view (done)
 
-Done: unit/E2E test that a throwing component shows the boundary and the rest still works;
-E2E with a corrupted database (browser preview) shows the recovery screen and restoring a
-backup brings the data back.
+Implemented with heading outline panel, `/toc` block, persistent page tabs, and split view with
+pending-write flusher registration.
 
-### 5. Large-data performance
+### 9. Database encryption at rest (design note written; awaiting owner approval)
 
-Seed 5 000 pages, 50 databases × 2 000 rows, 1 000 sources (script under `scripts/`).
-Measure app start, sidebar render, search latency, opening a 2 000-row table, export/import
-time. Fix the worst offenders (virtualize long lists, add indexes via a migration, paginate).
-Done: numbers in `docs/testing/`, start < 2 s, search < 200 ms, table open < 500 ms on CI
-hardware; a bench test guards against regressions.
-
-### 6. Daily notes + calendar
-
-"Today" command and shortcut opens/creates the day's page under a "Daily notes" parent (title
-format from a setting); a sidebar calendar shows days with notes and tasks due; template for
-new daily pages. Done: unit tests for date/title logic, E2E for create-today and navigation.
-
-### 7. Ask across all notebooks
-
-RAG over every notebook's sources and the user's pages, citations open the exact source/page,
-same insufficient-evidence warning as item 2. Done: retrieval ranking unit tests with the mock
-provider; E2E for citation click-through.
-
-### 8. Table of contents + tabs/split view
-
-TOC block and side panel from headings; open pages in tabs (Ctrl+click), two pages side by
-side; tabs persist across restarts. Every open tab must register its delayed saves with
-`registerFlusher`.
-
-### 9. Database encryption at rest (design note first)
-
-Optional, off by default: SQLCipher or equivalent in the Rust layer, password in Settings →
-Security, encrypted backups, migration from a plain database, a clear "forgotten password =
-data lost" warning. Write `docs/security/encryption-design.md` and stop for review before code.
+Design note written in `docs/security/encryption-design.md` (optional native SQLCipher, off by default,
+password-wrapped keys, encrypted backups, staged migration, "forgotten password = data lost" warning).
+Not implemented yet; waiting for owner review before coding.
 
 ### 10. Sync between PCs (in progress)
 
