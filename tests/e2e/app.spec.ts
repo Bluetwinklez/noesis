@@ -1764,3 +1764,46 @@ test('tag suggestions come from similar tagged pages, offline, and are added onl
   await expect(page.getByRole('button', { name: 'Remove tag cooking' })).toBeVisible();
   await expect(suggestions.getByRole('button', { name: 'Add tag cooking' })).toHaveCount(0);
 });
+
+test('AI tag suggestions propose new tags when a provider is configured and add them only when picked', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  const flush = () =>
+    page.evaluate(async () => {
+      const modulePath = '/src/app/pendingWrites.ts';
+      const pending = await import(/* @vite-ignore */ modulePath);
+      await pending.flushAllWrites();
+    });
+
+  await newPage(page, 'Backyard astronomy');
+  await editor(page).fill('Aligned the telescope mirrors and observed the Orion nebula.');
+  await flush();
+
+  // Without an AI provider, the suggestion group stays strictly local with no "Ask AI" button.
+  await page.getByRole('button', { name: 'Suggest tags' }).click();
+  const suggestions = page.getByRole('group', { name: 'Suggest tags' });
+  await expect(suggestions).toBeVisible();
+  await expect(suggestions.getByRole('button', { name: 'Ask AI' })).toHaveCount(0);
+
+  await configureMockAi(page);
+  await page.getByRole('treeitem', { name: /Backyard astronomy/ }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Backyard astronomy');
+
+  await page.getByRole('button', { name: 'Suggest tags' }).click();
+  await expect(suggestions.getByRole('button', { name: 'Ask AI' })).toBeVisible();
+  await suggestions.getByRole('button', { name: 'Ask AI' }).click();
+
+  await expect(suggestions.getByRole('button', { name: 'Add tag astronomy' })).toBeVisible();
+  await expect(suggestions.getByRole('button', { name: 'Add tag stargazing' })).toBeVisible();
+  await expect(suggestions.getByRole('button', { name: 'Add tag optics' })).toBeVisible();
+  // Nothing is created or added until a suggestion chip is clicked.
+  await expect(page.getByRole('button', { name: 'Remove tag astronomy' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Remove tag optics' })).toHaveCount(0);
+
+  await suggestions.getByRole('button', { name: 'Add tag astronomy' }).click();
+  await expect(page.getByRole('button', { name: 'Remove tag astronomy' })).toBeVisible();
+  await expect(suggestions.getByRole('button', { name: 'Add tag astronomy' })).toHaveCount(0);
+  // Unclicked suggestions remain unadded.
+  await expect(page.getByRole('button', { name: 'Remove tag stargazing' })).toHaveCount(0);
+  await expect(suggestions.getByRole('button', { name: 'Add tag stargazing' })).toBeVisible();
+});
