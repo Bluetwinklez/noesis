@@ -2279,4 +2279,30 @@ test('private text never reaches the AI provider', async ({ page }) => {
   await studioDialog.getByRole('button', { name: 'Discard' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await assertCleanRequests('Public alpine lichen observations.');
+test('Make flashcards from a page saves a draft to a notebook and feeds the Home study queue', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+
+  // Without an AI provider configured, "Make flashcards" is hidden from the page menu.
+  await newPage(page, 'Offline note');
+  await page.getByRole('button', { name: 'Page menu' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Make flashcards' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await configureMockAi(page);
+
+  await newPage(page, 'Cell biology');
+  await editor(page).fill('Mitochondria generate ATP through oxidative phosphorylation.');
+
+  await page.getByRole('button', { name: 'Page menu' }).click();
+  await page.getByRole('menuitem', { name: 'Make flashcards' }).click();
+
+  const draftDialog = page.getByRole('dialog');
+  await expect(draftDialog.getByRole('tab', { name: 'Study (2 due)' })).toBeVisible({ timeout: 30_000 });
+  await expect(draftDialog.getByLabel('Notebook')).toHaveValue('__create_default__');
+  await draftDialog.getByRole('button', { name: 'Save to notebook' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Flashcards due: 2' })).toBeVisible();
 });

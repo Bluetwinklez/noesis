@@ -7,6 +7,7 @@ import {
   FileText,
   History,
   Image as ImageIcon,
+  Layers,
   Link2,
   MoreHorizontal,
   Pin,
@@ -28,7 +29,7 @@ import { useT } from '../../i18n';
 import { Badge, Button, confirmDialog, cx, EmptyState, IconButton, MenuButton, Modal, Popover, promptDialog, Spinner, useAsync, type MenuItem } from '../../components/ui';
 import { NoteEditor, runAiOnSelection } from '../../editor/Editor';
 import type { DocNode } from '../../core/doc';
-import { publicText } from '../../core/privacy';
+import { publicText, redactPlainText } from '../../core/privacy';
 import { debounce, relativeTime } from '../../lib/util';
 import { useSaveStatus } from '../../components/shell/TopBar';
 import { createPage, toggleFavorite, togglePinned, trashPage } from '../actions';
@@ -36,8 +37,10 @@ import { htmlToMarkdown, markdownToHtml, printHtml, standaloneHtml } from '../..
 import { pickFiles, saveFile } from '../../lib/platform';
 import { exportDocx, exportPdf } from './exportDocx';
 import { providerWithConsent, reportError } from '../../app/services';
-import { suggestTitle } from '../../ai/assistant';
-import { suggestNewTags } from '../../ai/assistant';
+import { generateFlashcards, suggestNewTags, suggestTitle } from '../../ai/assistant';
+import type { SourceCoverage } from '../../ai/studio-context';
+import { StudioDraftDialog, type StudioDraft } from '../notebooks/NotebookView';
+import { buildPageFlashcardsSource } from './page-flashcards';
 import { registerFlusher } from '../../app/pendingWrites';
 import type { Page, PageMeta } from '../../core/types';
 import type { TagSuggestion } from '../../core/tag-suggestions';
@@ -223,7 +226,7 @@ export function PageView({ id }: { id: string }) {
       )}
       <Cover page={page} />
       <div className={cx('mx-auto', width)}>
-        <PageHeaderBar page={page} editorRef={editorRef} wordCount={wordCount} />
+        <PageHeaderBar page={page} title={title} editorRef={editorRef} wordCount={wordCount} />
         <IconPicker page={page} />
         <textarea
           data-page-title
@@ -370,15 +373,78 @@ function IconPicker({ page }: { page: Page }) {
   );
 }
 
-function PageHeaderBar({ page, editorRef, wordCount }: { page: Page; editorRef: React.RefObject<TEditor | null>; wordCount: number }) {
+function PageHeaderBar({
+  page,
+  title,
+  editorRef,
+  wordCount,
+}: {
+  page: Page;
+  title: string;
+  editorRef: React.RefObject<TEditor | null>;
+  wordCount: number;
+}) {
   const showWordCount = useApp((s) => s.prefs.showWordCount);
+  const hasAi = useApp((s) => s.ai.provider !== 'none');
+  const lang = useApp((s) => s.lang);
   const t = useT();
   const bump = useApp((s) => s.bump);
   const navigate = useApp((s) => s.navigate);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
+  const [makingCards, setMakingCards] = useState(false);
+  const [cardDraft, setCardDraft] = useState<StudioDraft | null>(null);
+  const cardsCtrlRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    cardsCtrlRef.current?.abort();
+    cardsCtrlRef.current = null;
+    setMakingCards(false);
+    setCardDraft(null);
+    return () => {
+      cardsCtrlRef.current?.abort();
+    };
+  }, [page.id]);
+
+  const makeFlashcards = async () => {
+    if (makingCards || page.kind !== 'page') return;
+    const doc = (editorRef.current?.getJSON() as DocNode | undefined) ?? (page.content_json ? (JSON.parse(page.content_json) as DocNode) : null);
+    const sourceDoc = buildPageFlashcardsSource({ id: page.id, title }, doc, t('page.untitled'));
+    if (!sourceDoc) {
+      useApp.getState().toast(t('page.flashcards.empty'), 'error');
+      return;
+    }
+    cardsCtrlRef.current?.abort();
+    const ctrl = new AbortController();
+    cardsCtrlRef.current = ctrl;
+    setMakingCards(true);
+    try {
+      const provider = await providerWithConsent(ctrl.signal);
+      if (ctrl.signal.aborted) return;
+      let completedCoverage: SourceCoverage[] = [];
+      const cards = await generateFlashcards(provider, [sourceDoc], lang, 12, ctrl.signal, {
+        onCoverage: (items) => {
+          completedCoverage = items;
+        },
+      });
+      if (ctrl.signal.aborted) return;
+      const draftTitle = redactPlainText(title).trim() || t('nb.studio.flashcards');
+      setCardDraft({
+        kind: 'flashcards',
+        title: draftTitle,
+        content_md: cards.map((x) => `**${x.front}**\n\n${x.back}`).join('\n\n---\n\n'),
+        data: { cards, coverage: completedCoverage },
+        citations: [],
+      });
+    } catch (e) {
+      if (!ctrl.signal.aborted) reportError(e);
+    } finally {
+      if (cardsCtrlRef.current === ctrl) setMakingCards(false);
+    }
+  };
+
   const html = () => editorRef.current?.getHTML() ?? '';
-  const name = page.title || t('page.untitled');
+  const name = title || page.title || t('page.untitled');
   const items = (): MenuItem[] => [
     { label: page.is_favorite ? t('page.unfavorite') : t('page.favorite'), icon: <Star className="size-3.5" />, onSelect: () => void toggleFavorite(page.id, !!page.is_favorite) },
     { label: page.is_pinned ? t('page.unpin') : t('page.pin'), icon: <Pin className="size-3.5" />, onSelect: () => void togglePinned(page.id, !!page.is_pinned) },
@@ -408,6 +474,16 @@ function PageHeaderBar({ page, editorRef, wordCount }: { page: Page; editorRef: 
         runAiOnSelection(e, 'action_items');
       },
     },
+    ...(hasAi
+      ? [
+          {
+            label: t('page.makeFlashcards'),
+            icon: <Layers className="size-3.5" />,
+            disabled: page.kind !== 'page' || makingCards,
+            onSelect: () => void makeFlashcards(),
+          },
+        ]
+      : []),
     { separator: true, label: '' },
     { label: t('page.exportMd'), icon: <Download className="size-3.5" />, disabled: page.kind !== 'page', onSelect: () => void saveFile(`${name}.md`, `# ${name}\n\n${htmlToMarkdown(html())}`, [{ name: 'Markdown', extensions: ['md'] }]).catch(reportError) },
     { label: t('page.exportHtml'), icon: <Download className="size-3.5" />, disabled: page.kind !== 'page', onSelect: () => void saveFile(`${name}.html`, standaloneHtml(name, html()), [{ name: 'HTML', extensions: ['html'] }]).catch(reportError) },
@@ -467,6 +543,15 @@ function PageHeaderBar({ page, editorRef, wordCount }: { page: Page; editorRef: 
   ];
   return (
     <div className="flex h-9 items-center justify-end gap-1 text-xs text-faint">
+      {makingCards && (
+        <span className="mr-2 flex items-center gap-1.5 text-xs text-muted">
+          <Spinner className="size-3.5" />
+          {t('ai.generating')}
+          <Button size="sm" variant="ghost" onClick={() => cardsCtrlRef.current?.abort()}>
+            {t('common.stop')}
+          </Button>
+        </span>
+      )}
       <span className="mr-2">
         {page.kind === 'page' && showWordCount && `${t('page.words', { n: wordCount })} · `}
         {relativeTime(page.updated_at, useApp.getState().lang)}
@@ -479,6 +564,19 @@ function PageHeaderBar({ page, editorRef, wordCount }: { page: Page; editorRef: 
       </MenuButton>
       <HistoryDialog open={historyOpen} onClose={() => setHistoryOpen(false)} page={page} editorRef={editorRef} />
       <MoveDialog open={moveOpen} onClose={() => setMoveOpen(false)} page={page} />
+      {cardDraft && (
+        <StudioDraftDialog
+          draft={cardDraft}
+          onDiscard={() => setCardDraft(null)}
+          onSaved={(note) => {
+            setCardDraft(null);
+            useApp.getState().toast(t('page.flashcards.saved'), 'success', {
+              label: t('common.open'),
+              run: () => navigate({ name: 'notebook', id: note.notebook_id }),
+            });
+          }}
+        />
+      )}
     </div>
   );
 }

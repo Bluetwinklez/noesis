@@ -202,6 +202,9 @@ export const en = {
   'page.merged': 'Merged “{source}” into “{target}”.',
   'page.mergedWithLinks': 'Merged “{source}” into “{target}” and redirected links in {links} {links|page|pages}.',
   'page.relatedNotes': 'Suggest related notes',
+  'page.makeFlashcards': 'Make flashcards',
+  'page.flashcards.empty': 'Write some non-private content first before making flashcards.',
+  'page.flashcards.saved': 'Flashcards saved to notebook.',
   'page.words': '{n} words',
 
   'editor.placeholder': "Type '/' for commands, or just start writing…",
@@ -309,6 +312,8 @@ export const en = {
   'nb.studio.quiz': 'Quiz',
   'nb.studio.audio': 'Audio overview',
   'nb.studio.saveToNotebook': 'Save to notebook',
+  'nb.studio.targetNotebook': 'Notebook',
+  'nb.studio.createNotebookOption': '{name} (new)',
   'nb.studio.draftHint': 'Review this draft. Nothing is saved to the notebook until you choose Save to notebook.',
   'nb.chat.notSaved': 'Not saved to chat history',
   'nb.newNote': 'New note',
