@@ -2,6 +2,7 @@ import {
   forwardRef,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -225,6 +226,7 @@ export function Modal({
   width?: number;
 }) {
   const t = useT();
+  const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
   // Callers often pass a new onClose on every render; the effect below must run only
   // when the dialog opens, or each keystroke would re-run it and move focus away.
@@ -239,7 +241,9 @@ export function Modal({
         onCloseRef.current();
       }
       if (e.key === 'Tab' && ref.current) {
-        const f = ref.current.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+        const f = ref.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        );
         if (!f.length) return;
         const first = f[0];
         const last = f[f.length - 1];
@@ -258,7 +262,10 @@ export function Modal({
     const timer = setTimeout(() => {
       const el = ref.current;
       if (!el || el.contains(document.activeElement)) return;
-      (el.querySelector<HTMLElement>('[data-autofocus]') ?? el.querySelector<HTMLElement>('input, textarea, select, button'))?.focus();
+      (
+        el.querySelector<HTMLElement>('[data-autofocus]:not([disabled])') ??
+        el.querySelector<HTMLElement>('input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled])')
+      )?.focus();
     }, 10);
     return () => {
       clearTimeout(timer);
@@ -273,15 +280,16 @@ export function Modal({
         ref={ref}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
         className="flex max-h-[80vh] w-full flex-col overflow-hidden rounded-xl border border-line bg-elevated shadow-pop animate-in"
         style={{ maxWidth: width }}
         onMouseDown={(e) => e.stopPropagation()}
       >
         {title && (
           <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-            <div className="text-[15px] font-semibold">{title}</div>
+            <div id={titleId} className="text-[15px] font-semibold">{title}</div>
             <IconButton label={t('common.close')} size="sm" onClick={onClose}>
-              <X className="size-4" />
+              <X className="size-4" aria-hidden="true" />
             </IconButton>
           </div>
         )}
@@ -513,6 +521,7 @@ export function Tabs<T extends string>({ value, onChange, tabs, className }: { v
     <div role="tablist" className={cx('inline-flex items-center gap-0.5 rounded-lg bg-hover p-0.5', className)}>
       {tabs.map((tb) => (
         <button
+          type="button"
           key={tb.value}
           role="tab"
           aria-selected={value === tb.value}

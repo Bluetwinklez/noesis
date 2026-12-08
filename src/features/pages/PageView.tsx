@@ -7,6 +7,7 @@ import {
   FileText,
   History,
   Image as ImageIcon,
+  Layers,
   Link2,
   MoreHorizontal,
   Pin,
@@ -28,7 +29,7 @@ import { useT } from '../../i18n';
 import { Badge, Button, confirmDialog, cx, EmptyState, IconButton, MenuButton, Modal, Popover, promptDialog, Spinner, useAsync, type MenuItem } from '../../components/ui';
 import { NoteEditor, runAiOnSelection } from '../../editor/Editor';
 import type { DocNode } from '../../core/doc';
-import { publicText } from '../../core/privacy';
+import { publicText, redactPlainText } from '../../core/privacy';
 import { debounce, relativeTime } from '../../lib/util';
 import { useSaveStatus } from '../../components/shell/TopBar';
 import { createPage, toggleFavorite, togglePinned, trashPage } from '../actions';
@@ -36,8 +37,10 @@ import { htmlToMarkdown, markdownToHtml, printHtml, standaloneHtml } from '../..
 import { pickFiles, saveFile } from '../../lib/platform';
 import { exportDocx, exportPdf } from './exportDocx';
 import { providerWithConsent, reportError } from '../../app/services';
-import { suggestTitle } from '../../ai/assistant';
-import { suggestNewTags } from '../../ai/assistant';
+import { generateFlashcards, suggestNewTags, suggestTitle } from '../../ai/assistant';
+import type { SourceCoverage } from '../../ai/studio-context';
+import { StudioDraftDialog, type StudioDraft } from '../notebooks/NotebookView';
+import { buildPageFlashcardsSource } from './page-flashcards';
 import { registerFlusher } from '../../app/pendingWrites';
 import type { Page, PageMeta } from '../../core/types';
 import type { TagSuggestion } from '../../core/tag-suggestions';
@@ -223,7 +226,7 @@ export function PageView({ id }: { id: string }) {
       )}
       <Cover page={page} />
       <div className={cx('mx-auto', width)}>
-        <PageHeaderBar page={page} editorRef={editorRef} wordCount={wordCount} />
+        <PageHeaderBar page={page} title={title} editorRef={editorRef} wordCount={wordCount} />
         <IconPicker page={page} />
         <textarea
           data-page-title
@@ -370,15 +373,78 @@ function IconPicker({ page }: { page: Page }) {
   );
 }
 
-function PageHeaderBar({ page, editorRef, wordCount }: { page: Page; editorRef: React.RefObject<TEditor | null>; wordCount: number }) {
+function PageHeaderBar({
+  page,
+  title,
+  editorRef,
+  wordCount,
+}: {
+  page: Page;
+  title: string;
+  editorRef: React.RefObject<TEditor | null>;
+  wordCount: number;
+}) {
   const showWordCount = useApp((s) => s.prefs.showWordCount);
+  const hasAi = useApp((s) => s.ai.provider !== 'none');
+  const lang = useApp((s) => s.lang);
   const t = useT();
   const bump = useApp((s) => s.bump);
   const navigate = useApp((s) => s.navigate);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
+  const [makingCards, setMakingCards] = useState(false);
+  const [cardDraft, setCardDraft] = useState<StudioDraft | null>(null);
+  const cardsCtrlRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    cardsCtrlRef.current?.abort();
+    cardsCtrlRef.current = null;
+    setMakingCards(false);
+    setCardDraft(null);
+    return () => {
+      cardsCtrlRef.current?.abort();
+    };
+  }, [page.id]);
+
+  const makeFlashcards = async () => {
+    if (makingCards || page.kind !== 'page') return;
+    const doc = (editorRef.current?.getJSON() as DocNode | undefined) ?? (page.content_json ? (JSON.parse(page.content_json) as DocNode) : null);
+    const sourceDoc = buildPageFlashcardsSource({ id: page.id, title }, doc, t('page.untitled'));
+    if (!sourceDoc) {
+      useApp.getState().toast(t('page.flashcards.empty'), 'error');
+      return;
+    }
+    cardsCtrlRef.current?.abort();
+    const ctrl = new AbortController();
+    cardsCtrlRef.current = ctrl;
+    setMakingCards(true);
+    try {
+      const provider = await providerWithConsent(ctrl.signal);
+      if (ctrl.signal.aborted) return;
+      let completedCoverage: SourceCoverage[] = [];
+      const cards = await generateFlashcards(provider, [sourceDoc], lang, 12, ctrl.signal, {
+        onCoverage: (items) => {
+          completedCoverage = items;
+        },
+      });
+      if (ctrl.signal.aborted) return;
+      const draftTitle = redactPlainText(title).trim() || t('nb.studio.flashcards');
+      setCardDraft({
+        kind: 'flashcards',
+        title: draftTitle,
+        content_md: cards.map((x) => `**${x.front}**\n\n${x.back}`).join('\n\n---\n\n'),
+        data: { cards, coverage: completedCoverage },
+        citations: [],
+      });
+    } catch (e) {
+      if (!ctrl.signal.aborted) reportError(e);
+    } finally {
+      if (cardsCtrlRef.current === ctrl) setMakingCards(false);
+    }
+  };
+
   const html = () => editorRef.current?.getHTML() ?? '';
-  const name = page.title || t('page.untitled');
+  const name = title || page.title || t('page.untitled');
   const items = (): MenuItem[] => [
     { label: page.is_favorite ? t('page.unfavorite') : t('page.favorite'), icon: <Star className="size-3.5" />, onSelect: () => void toggleFavorite(page.id, !!page.is_favorite) },
     { label: page.is_pinned ? t('page.unpin') : t('page.pin'), icon: <Pin className="size-3.5" />, onSelect: () => void togglePinned(page.id, !!page.is_pinned) },
@@ -408,6 +474,16 @@ function PageHeaderBar({ page, editorRef, wordCount }: { page: Page; editorRef: 
         runAiOnSelection(e, 'action_items');
       },
     },
+    ...(hasAi
+      ? [
+          {
+            label: t('page.makeFlashcards'),
+            icon: <Layers className="size-3.5" />,
+            disabled: page.kind !== 'page' || makingCards,
+            onSelect: () => void makeFlashcards(),
+          },
+        ]
+      : []),
     { separator: true, label: '' },
     { label: t('page.exportMd'), icon: <Download className="size-3.5" />, disabled: page.kind !== 'page', onSelect: () => void saveFile(`${name}.md`, `# ${name}\n\n${htmlToMarkdown(html())}`, [{ name: 'Markdown', extensions: ['md'] }]).catch(reportError) },
     { label: t('page.exportHtml'), icon: <Download className="size-3.5" />, disabled: page.kind !== 'page', onSelect: () => void saveFile(`${name}.html`, standaloneHtml(name, html()), [{ name: 'HTML', extensions: ['html'] }]).catch(reportError) },
@@ -467,6 +543,15 @@ function PageHeaderBar({ page, editorRef, wordCount }: { page: Page; editorRef: 
   ];
   return (
     <div className="flex h-9 items-center justify-end gap-1 text-xs text-faint">
+      {makingCards && (
+        <span className="mr-2 flex items-center gap-1.5 text-xs text-muted">
+          <Spinner className="size-3.5" />
+          {t('ai.generating')}
+          <Button size="sm" variant="ghost" onClick={() => cardsCtrlRef.current?.abort()}>
+            {t('common.stop')}
+          </Button>
+        </span>
+      )}
       <span className="mr-2">
         {page.kind === 'page' && showWordCount && `${t('page.words', { n: wordCount })} · `}
         {relativeTime(page.updated_at, useApp.getState().lang)}
@@ -479,6 +564,19 @@ function PageHeaderBar({ page, editorRef, wordCount }: { page: Page; editorRef: 
       </MenuButton>
       <HistoryDialog open={historyOpen} onClose={() => setHistoryOpen(false)} page={page} editorRef={editorRef} />
       <MoveDialog open={moveOpen} onClose={() => setMoveOpen(false)} page={page} />
+      {cardDraft && (
+        <StudioDraftDialog
+          draft={cardDraft}
+          onDiscard={() => setCardDraft(null)}
+          onSaved={(note) => {
+            setCardDraft(null);
+            useApp.getState().toast(t('page.flashcards.saved'), 'success', {
+              label: t('common.open'),
+              run: () => navigate({ name: 'notebook', id: note.notebook_id }),
+            });
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -614,10 +712,11 @@ export function TitleSuggestion({
       <button
         type="button"
         disabled={busy || saving}
+        aria-busy={busy || undefined}
         className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-faint hover:bg-hover hover:text-muted disabled:opacity-50"
         onClick={() => void run()}
       >
-        <Sparkles className="size-3" /> {busy ? t('ai.generating') : t('page.suggestTitle')}
+        <Sparkles className="size-3" aria-hidden="true" /> {busy ? t('ai.generating') : t('page.suggestTitle')}
       </button>
       {suggestion !== null && (
         <div
@@ -625,8 +724,9 @@ export function TitleSuggestion({
           aria-label={t('page.suggestTitle')}
           className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-line bg-elevated px-2.5 py-1 text-xs"
         >
-          <span className="font-medium">{suggestion}</span>
+          <span role="status" className="font-medium">{suggestion}</span>
           <Button
+            type="button"
             size="sm"
             variant="primary"
             disabled={saving}
@@ -634,7 +734,7 @@ export function TitleSuggestion({
           >
             {t('page.suggestTitle.use')}
           </Button>
-          <Button size="sm" variant="ghost" disabled={saving} onClick={() => setSuggestion(null)}>
+          <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={() => setSuggestion(null)}>
             {t('page.suggestTitle.dismiss')}
           </Button>
         </div>
@@ -719,17 +819,19 @@ function TagRow({ pageId, title, getDoc }: { pageId: string; title: string; getD
         <Badge key={tag.id} color={tag.color}>
           #{tag.name}
           <button
+            type="button"
             aria-label={t('page.removeTag', { name: tag.name })}
             onClick={async () => {
               await repos().pages.removeTag(pageId, tag.id);
               bump();
             }}
           >
-            <X className="size-3" />
+            <X className="size-3" aria-hidden="true" />
           </button>
         </Badge>
       ))}
       <button
+        type="button"
         className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-faint hover:bg-hover hover:text-muted"
         onClick={async () => {
           const name = await promptDialog(t('page.addTag'));
@@ -737,53 +839,63 @@ function TagRow({ pageId, title, getDoc }: { pageId: string; title: string; getD
           await addTagByName(name);
         }}
       >
-        <TagIcon className="size-3" /> {t('page.addTag')}
+        <TagIcon className="size-3" aria-hidden="true" /> {t('page.addTag')}
       </button>
       <button
+        type="button"
         className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-faint hover:bg-hover hover:text-muted"
         onClick={async () => {
           setAiSuggested(null);
           setSuggested(await repos().pages.suggestTags(pageId).catch((e) => (reportError(e), [])));
         }}
       >
-        <Sparkles className="size-3" /> {t('page.suggestTags')}
+        <Sparkles className="size-3" aria-hidden="true" /> {t('page.suggestTags')}
       </button>
       {suggested !== null && (
-        <div className="flex w-full flex-wrap items-center gap-1.5" role="group" aria-label={t('page.suggestTags')}>
+        <div
+          className="flex w-full flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label={t('page.suggestTags')}
+          aria-live="polite"
+          aria-busy={aiLoading || undefined}
+        >
           {!hasAnyChip && !aiLoading && (
-            <span className="text-xs text-muted">{aiSuggested !== null ? t('page.suggestTags.aiNone') : t('page.suggestTags.none')}</span>
+            <span role="status" className="text-xs text-muted">{aiSuggested !== null ? t('page.suggestTags.aiNone') : t('page.suggestTags.none')}</span>
           )}
           {suggested.map((tag) => (
             <button
+              type="button"
               key={tag.id}
               title={t('page.suggestTags.hint')}
               aria-label={t('page.suggestTags.add', { name: tag.name })}
               className="flex items-center gap-1 rounded-full border border-dashed border-line px-2 py-0.5 text-xs text-muted hover:bg-hover"
               onClick={() => void addTagByName(tag.name, tag.color)}
             >
-              <Plus className="size-3" /> #{tag.name}
+              <Plus className="size-3" aria-hidden="true" /> #{tag.name}
             </button>
           ))}
           {aiSuggested?.map((name) => (
             <button
+              type="button"
               key={`ai:${name}`}
               title={t('page.suggestTags.aiHint')}
               aria-label={t('page.suggestTags.add', { name })}
               className="flex items-center gap-1 rounded-full border border-dashed border-accent/50 px-2 py-0.5 text-xs text-accent hover:bg-hover"
               onClick={() => void addTagByName(name)}
             >
-              <Plus className="size-3" /> #{name}
+              <Sparkles className="size-3" aria-hidden="true" /> #{name}
             </button>
           ))}
           {hasAi && (
             <button
               type="button"
               disabled={aiLoading}
+              aria-busy={aiLoading || undefined}
               title={t('page.suggestTags.askAiHint')}
               className="flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-xs text-accent hover:bg-hover disabled:opacity-50"
               onClick={() => void askAi()}
             >
-              <Sparkles className="size-3" /> {aiLoading ? t('ai.generating') : t('ai.ask')}
+              <Sparkles className="size-3" aria-hidden="true" /> {aiLoading ? t('ai.generating') : t('ai.ask')}
             </button>
           )}
         </div>
@@ -884,6 +996,7 @@ function LinkSuggestions({ pageId, editor }: { pageId: string; editor: TEditor |
     <section className="mt-10 border-t border-line pt-4" aria-label={t('page.linkSuggestions')}>
       <div className="mb-2 flex items-center justify-between">
         <Button
+          type="button"
           size="sm"
           aria-expanded={open}
           disabled={loading || !editor}
@@ -892,29 +1005,35 @@ function LinkSuggestions({ pageId, editor }: { pageId: string; editor: TEditor |
             if (!open) void refresh();
           }}
         >
-          <Link2 className="size-3.5" /> {t('page.linkSuggestions')}
+          <Link2 className="size-3.5" aria-hidden="true" /> {t('page.linkSuggestions')}
         </Button>
         {open && (
-          <Button size="sm" disabled={loading} onClick={() => void refresh()}>
+          <Button type="button" size="sm" disabled={loading} onClick={() => void refresh()}>
             {t('page.linkSuggestions.refresh')}
           </Button>
         )}
       </div>
       {open && (
-        <div className="space-y-1" aria-busy={loading}>
-          {loading && <Spinner />}
-          {!loading && !items.length && <p className="text-xs text-muted">{t('page.linkSuggestions.none')}</p>}
+        <div className="space-y-1" aria-live="polite" aria-busy={loading}>
+          {loading && (
+            <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted">
+              <Spinner />
+              <span className="sr-only">{t('common.loading')}</span>
+            </span>
+          )}
+          {!loading && !items.length && <p role="status" className="text-xs text-muted">{t('page.linkSuggestions.none')}</p>}
           {items.map((it) => (
             <div key={it.id} className="flex items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-hover">
               <button
+                type="button"
                 className="flex min-w-0 flex-1 items-center gap-2 text-left hover:underline"
                 onClick={() => navigate({ name: 'page', id: it.id })}
               >
-                <FileText className="size-4 shrink-0 text-muted" />
+                <FileText className="size-4 shrink-0 text-muted" aria-hidden="true" />
                 <span className="truncate">{it.title}</span>
               </button>
               <span className="text-xs text-faint">{t('page.linkSuggestions.count', { n: it.count })}</span>
-              <Button size="sm" onClick={() => linkOne(it)} aria-label={t('page.linkSuggestions.linkPage', { title: it.title })}>
+              <Button type="button" size="sm" onClick={() => linkOne(it)} aria-label={t('page.linkSuggestions.linkPage', { title: it.title })}>
                 {t('page.linkSuggestions.link')}
               </Button>
             </div>

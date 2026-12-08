@@ -64,12 +64,26 @@ function hashEmbed(t) {
   return v.map((x) => x / n);
 }
 
+const AI_ENDPOINTS = new Set([
+  '/v1/chat/completions',
+  '/v1/embeddings',
+  '/v1/audio/speech',
+  '/v1/audio/transcriptions',
+]);
+const recordedRequests = [];
+
 const server = http.createServer((req, res) => {
   if (req.method === 'OPTIONS') return send(res, 204, '');
   if (req.method === 'GET' && req.url === '/health') return send(res, 200, { ok: true });
+  if (req.method === 'GET' && req.url === '/__requests') return send(res, 200, recordedRequests);
+  if (req.method === 'POST' && req.url === '/__requests/clear') {
+    recordedRequests.length = 0;
+    return send(res, 200, { ok: true });
+  }
   let raw = '';
   req.on('data', (c) => (raw += c));
   req.on('end', () => {
+    if (AI_ENDPOINTS.has(req.url)) recordedRequests.push(raw);
     const auth = req.headers.authorization ?? '';
     if (auth !== `Bearer ${VALID_KEY}`) return send(res, 401, { error: { message: `Incorrect API key provided: ${auth.slice(7, 12)}***`, type: 'invalid_request_error' } });
     let body = {};

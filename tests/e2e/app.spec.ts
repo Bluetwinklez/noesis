@@ -2151,3 +2151,262 @@ test('notebook Studio and audio drafts are not saved until accepted', async ({ p
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('audio')).toHaveCount(0);
 });
+
+test('private text never reaches the AI provider', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await configureMockAi(page);
+
+  // Add a custom prompt while Settings -> AI providers is already open.
+  await page.getByLabel('Prompt name').fill('Summarize briefly');
+  await page.getByLabel('Instruction', { exact: true }).fill('Summarize the text in one sentence.');
+  await page.getByRole('button', { name: 'Add prompt' }).click();
+  await expect(page.getByRole('list', { name: 'Custom prompts' })).toContainText('Summarize the text in one sentence.');
+
+  const mockOrigin = new URL(MOCK_URL).origin;
+  const marker = `SECRET-${Date.now()}`;
+  const clearRequests = async () => {
+    const res = await page.request.post(`${mockOrigin}/__requests/clear`);
+    expect(res.ok()).toBe(true);
+  };
+  const assertCleanRequests = async (expectedPublic: string) => {
+    const res = await page.request.get(`${mockOrigin}/__requests`);
+    expect(res.ok()).toBe(true);
+    const bodies = (await res.json()) as string[];
+    expect(bodies.length).toBeGreaterThan(0);
+    const joined = bodies.join('\n');
+    expect(joined).toContain(expectedPublic);
+    expect(joined).not.toContain(marker);
+    await clearRequests();
+  };
+  const flush = () =>
+    page.evaluate(async () => {
+      const modulePath = '/src/app/pendingWrites.ts';
+      const pending = await import(/* @vite-ignore */ modulePath);
+      await pending.flushAllWrites();
+    });
+
+  await clearRequests();
+
+  // Create a page containing public text, a nested private span, and a partly bold private marker.
+  await newPage(page, 'Cedarwood field log');
+  const note = editor(page);
+  await note.click();
+  await note.evaluate((element, secret) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData(
+      'text/html',
+      `<p>Public cedarwood botanical survey notes. &lt;private&gt;outer ${secret}-outer &lt;private&gt;inner ${secret}-inner&lt;/private&gt; tail ${secret}-tail&lt;/private&gt; &lt;pri<strong>vate&gt;</strong>${secret}-bold&lt;/private&gt; Closing public meadowland observations.</p>`,
+    );
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  }, marker);
+  await expect(note).toContainText(`${marker}-outer`);
+  await expect(note).toContainText(`${marker}-bold`);
+  await expect(note).toContainText('Closing public meadowland observations.');
+  await flush();
+
+  // Select the whole body and open the selection toolbar's AI menu. ProseMirror can apply a click
+  // that came right after it wrote its own selection (e.g. when focus returns from a dialog) only
+  // after the select-all, which collapses the selection and hides the toolbar again; so the whole
+  // sequence is retried until the menu is open.
+  const openAiMenu = async () => {
+    const aiButton = page.getByRole('button', { name: 'AI', exact: true });
+    await expect(async () => {
+      await page.keyboard.press('Escape');
+      await note.click();
+      await note.press('Control+a');
+      await aiButton.click({ timeout: 2_000 });
+      await expect(page.getByRole('menuitem', { name: 'Improve writing' })).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
+  };
+
+  // 1. Inline AI action on a selection covering the private spans.
+  await openAiMenu();
+  await page.getByRole('menuitem', { name: 'Improve writing' }).click();
+  const previewDlg = page.getByRole('dialog');
+  await expect(previewDlg).toContainText('Improved:', { timeout: 20_000 });
+  await expect(previewDlg.getByRole('button', { name: 'Retry' })).toBeVisible({ timeout: 20_000 });
+  await previewDlg.getByRole('button', { name: 'Discard' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await assertCleanRequests('Public cedarwood botanical survey notes.');
+
+  // 2. Custom prompt on a selection covering the private spans.
+  await openAiMenu();
+  await page.getByRole('menuitem', { name: 'Summarize briefly' }).click();
+  await expect(previewDlg).toContainText('Improved:', { timeout: 20_000 });
+  await expect(previewDlg.getByRole('button', { name: 'Retry' })).toBeVisible({ timeout: 20_000 });
+  await previewDlg.getByRole('button', { name: 'Discard' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await assertCleanRequests('Public cedarwood botanical survey notes.');
+
+  // 3. AI title suggestion.
+  await page.getByRole('button', { name: 'Suggest title' }).click();
+  const titleSuggestion = page.getByRole('group', { name: 'Suggest title' });
+  await expect(titleSuggestion).toBeVisible({ timeout: 20_000 });
+  await titleSuggestion.getByRole('button', { name: 'Dismiss' }).click();
+  await assertCleanRequests('Public cedarwood botanical survey notes.');
+
+  // 4. AI tag suggestion (Ask AI).
+  await page.getByRole('button', { name: 'Suggest tags' }).click();
+  const tagSuggestions = page.getByRole('group', { name: 'Suggest tags' });
+  await expect(tagSuggestions.getByRole('button', { name: 'Ask AI' })).toBeVisible();
+  await tagSuggestions.getByRole('button', { name: 'Ask AI' }).click();
+  await expect(tagSuggestions.getByRole('button', { name: 'Add tag notes' })).toBeVisible({ timeout: 20_000 });
+  await assertCleanRequests('Public cedarwood botanical survey notes.');
+
+  // 5. Weekly digest.
+  await flush();
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await page.getByRole('button', { name: 'Weekly digest' }).click();
+  await expect(previewDlg).toContainText('Improved:', { timeout: 20_000 });
+  await expect(previewDlg.getByRole('button', { name: 'Retry' })).toBeVisible({ timeout: 20_000 });
+  await previewDlg.getByRole('button', { name: 'Discard' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await assertCleanRequests('Public cedarwood botanical survey notes.');
+
+  // 6. Ask across workspace retrieving the page.
+  await page.getByRole('button', { name: 'AI Notebooks' }).click();
+  const ask = page.getByRole('region', { name: 'Ask across your workspace' });
+  await ask.getByLabel('Question across notebooks and pages').fill('cedarwood botanical survey');
+  await ask.getByRole('button', { name: 'Ask AI', exact: true }).click();
+  await expect(ask.getByRole('button', { name: 'Cedarwood field log' })).toBeVisible({ timeout: 20_000 });
+  await assertCleanRequests('Public cedarwood botanical survey notes.');
+
+  // 7. Pasted text source containing a private span (embedding) followed by a Studio summary.
+  await page.getByRole('button', { name: 'New notebook' }).first().click();
+  await page.getByRole('button', { name: 'Paste text', exact: true }).click();
+  const pasteDialog = page.getByRole('dialog');
+  await pasteDialog.getByPlaceholder('Title').fill('Botanical transcript');
+  await pasteDialog
+    .getByPlaceholder('Paste text or a transcript here')
+    .fill(`Public alpine lichen observations. <private>nested ${marker}-src-outer <private>${marker}-src-inner</private></private> More public glacier findings.`);
+  await pasteDialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByLabel('Use Botanical transcript')).toBeEnabled({ timeout: 20_000 });
+  await assertCleanRequests('Public alpine lichen observations.');
+
+  await page.getByRole('button', { name: 'Summary', exact: true }).click();
+  const studioDialog = page.getByRole('dialog');
+  await expect(studioDialog.getByRole('button', { name: 'Save to notebook' })).toBeVisible({ timeout: 20_000 });
+  await studioDialog.getByRole('button', { name: 'Discard' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await assertCleanRequests('Public alpine lichen observations.');
+});
+
+test('Make flashcards from a page saves a draft to a notebook and feeds the Home study queue', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+
+  // Without an AI provider configured, "Make flashcards" is hidden from the page menu.
+  await newPage(page, 'Offline note');
+  await page.getByRole('button', { name: 'Page menu' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Make flashcards' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await configureMockAi(page);
+
+  await newPage(page, 'Cell biology');
+  await editor(page).fill('Mitochondria generate ATP through oxidative phosphorylation.');
+
+  await page.getByRole('button', { name: 'Page menu' }).click();
+  await page.getByRole('menuitem', { name: 'Make flashcards' }).click();
+
+  const draftDialog = page.getByRole('dialog');
+  await expect(draftDialog.getByRole('tab', { name: 'Study (2 due)' })).toBeVisible({ timeout: 30_000 });
+  await expect(draftDialog.getByLabel('Notebook')).toHaveValue('__create_default__');
+  await draftDialog.getByRole('button', { name: 'Save to notebook' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Flashcards due: 2' })).toBeVisible();
+});
+
+test('accessibility: labelled dialogs, flashcard flip state, status announcements and keyboard navigation', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await configureMockAi(page);
+
+  // Custom prompts in Settings -> AI providers.
+  await page.getByLabel('Prompt name').fill('Make it a haiku');
+  await page.getByLabel('Instruction').fill('Rewrite as a haiku.');
+  await page.getByRole('button', { name: 'Add prompt', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Remove prompt Make it a haiku', exact: true })).toBeVisible();
+
+  // PageView: TitleSuggestion, TagRow suggestions and LinkSuggestions.
+  const flush = () =>
+    page.evaluate(async () => {
+      const modulePath = '/src/app/pendingWrites.ts';
+      const pending = await import(/* @vite-ignore */ modulePath);
+      await pending.flushAllWrites();
+    });
+  await newPage(page, 'Solar System');
+  await editor(page).fill('Reference page.');
+  await flush();
+  await newPage(page, 'Astronomy Notes');
+  await editor(page).fill('Studying the Solar System planets and orbits.');
+  await flush();
+
+  await page.getByRole('button', { name: 'Suggest title', exact: true }).click();
+  const titleGroup = page.getByRole('group', { name: 'Suggest title' });
+  await expect(titleGroup.getByRole('status')).toBeVisible({ timeout: 20_000 });
+  await titleGroup.getByRole('button', { name: 'Dismiss', exact: true }).click();
+
+  await page.getByRole('button', { name: 'Suggest tags', exact: true }).click();
+  const tagGroup = page.getByRole('group', { name: 'Suggest tags' });
+  await expect(tagGroup).toHaveAttribute('aria-live', 'polite');
+  await expect(tagGroup.getByRole('status')).toContainText('No matching tags yet');
+  await tagGroup.getByRole('button', { name: 'Ask AI', exact: true }).click();
+  await expect(tagGroup.getByRole('button', { name: /^Add tag / }).first()).toBeVisible({ timeout: 20_000 });
+
+  const linkRegion = page.getByRole('region', { name: 'Link suggestions' });
+  await linkRegion.getByRole('button', { name: 'Link suggestions', exact: true }).click();
+  await expect(linkRegion.getByRole('button', { name: 'Link Solar System', exact: true })).toBeVisible();
+
+  // Notebook StudioDraftDialog, Flashcards browse/study flip state, and AudioStudio review modal.
+  await page.getByRole('button', { name: 'AI Notebooks' }).click();
+  await page.getByRole('button', { name: 'New notebook' }).first().click();
+  await importFixture(page, 'Import files', 'sample.pdf');
+  await expect(page.getByLabel('Use Photosynthesis Field Notes')).toBeEnabled({ timeout: 20_000 });
+
+  await page.getByRole('button', { name: 'Flashcards', exact: true }).click();
+  const draftDialog = page.getByRole('dialog', { name: 'Flashcards' });
+  await expect(draftDialog).toBeVisible({ timeout: 30_000 });
+  await expect(draftDialog.getByRole('button', { name: 'Previous card', exact: true })).toBeDisabled();
+  await expect(draftDialog.getByRole('button', { name: 'Next card', exact: true })).toBeEnabled();
+  const browseFlip = draftDialog.getByRole('button', { name: 'Click to flip', exact: true });
+  await expect(browseFlip).toHaveAttribute('aria-pressed', 'false');
+  await browseFlip.click();
+  await expect(browseFlip).toHaveAttribute('aria-pressed', 'true');
+  await expect(draftDialog.getByRole('status').filter({ hasText: 'Showing back' })).toHaveCount(1);
+
+  await draftDialog.getByRole('tab', { name: 'Study (2 due)' }).click();
+  const studyFlip = draftDialog.getByRole('button', { name: 'Click to flip', exact: true });
+  await expect(studyFlip).toHaveAttribute('aria-pressed', 'false');
+  await studyFlip.click();
+  await expect(studyFlip).toHaveAttribute('aria-pressed', 'true');
+
+  await draftDialog.getByRole('button', { name: 'Save to notebook', exact: true }).click();
+  await expect(draftDialog.getByRole('button', { name: 'Save to notebook' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await page.getByRole('tab', { name: 'Studio', exact: true }).click();
+  await expect(page.getByLabel('Focus (optional)')).toBeVisible();
+  await page.getByRole('button', { name: 'Generate audio overview', exact: true }).click();
+  const audioDialog = page.getByRole('dialog', { name: 'Review audio script' });
+  await expect(audioDialog).toBeVisible({ timeout: 20_000 });
+  await expect(audioDialog.getByRole('region', { name: 'Transcript' })).toHaveAttribute('tabindex', '0');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // Home: Weekly digest button is outside the section heading; StudyDialog is labelled and returns focus on Escape.
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Recently edited', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Weekly digest', exact: true })).toBeVisible();
+  const dueCard = page.getByRole('button', { name: 'Flashcards due: 2', exact: true });
+  await dueCard.click();
+  const homeStudyDialog = page.getByRole('dialog', { name: 'Study flashcards' });
+  await expect(homeStudyDialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(dueCard).toBeFocused();
+});

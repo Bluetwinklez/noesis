@@ -41,8 +41,8 @@ export function MediaConsentModal() {
       width={460}
       footer={
         <>
-          <Button variant="ghost" onClick={() => finish(false)} autoFocus>{t('src.keepLocal')}</Button>
-          <Button variant="primary" onClick={() => finish(true)}>{t('src.sendToProvider', { provider })}</Button>
+          <Button type="button" variant="ghost" onClick={() => finish(false)} autoFocus data-autofocus>{t('src.keepLocal')}</Button>
+          <Button type="button" variant="primary" onClick={() => finish(true)}>{t('src.sendToProvider', { provider })}</Button>
         </>
       }
     >

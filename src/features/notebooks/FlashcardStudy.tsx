@@ -38,12 +38,17 @@ export function FlashcardStudyCard({ card, review, now, flipped, onFlip, onGrade
   return (
     <>
       <button
+        type="button"
         onClick={onFlip}
         className="flex min-h-56 w-full max-w-lg items-center justify-center rounded-2xl border border-line bg-gradient-to-br from-accent-soft to-elevated p-8 text-center text-lg shadow-soft"
         aria-label={t('nb.flip')}
+        aria-pressed={flipped}
       >
         {flipped ? <Markdown text={card.back} /> : <span className="font-semibold">{card.front}</span>}
       </button>
+      <span className="sr-only" role="status">
+        {t(flipped ? 'nb.cardSide.back' : 'nb.cardSide.front')}
+      </span>
       {flipped ? (
         <div role="group" aria-label={t('nb.review.rate')} className="flex flex-wrap items-center justify-center gap-2">
           {GRADES.map((g) => {
@@ -121,7 +126,7 @@ export function StudyDialog({
         {current && (
           <div className="flex w-full max-w-lg items-center justify-between gap-2 text-xs text-muted">
             <span className="truncate">{sourceLabel}</span>
-            <span className="shrink-0">{t('home.study.remaining', { n: queue.counts.due })}</span>
+            <span role="status" className="shrink-0">{t('home.study.remaining', { n: queue.counts.due })}</span>
           </div>
         )}
         <FlashcardStudyCard

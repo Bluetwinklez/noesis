@@ -23,7 +23,7 @@ import {
 import { repos, useApp, wsId } from '../../app/state';
 import { INTERRUPTED_SOURCE_ERROR } from '../../app/recover-sources';
 import { t as tr, useT, type MessageKey } from '../../i18n';
-import { Button, confirmDialog, cx, EmptyState, IconButton, MenuButton, Modal, promptDialog, Spinner, Tabs, Textarea, useAsync, type MenuItem } from '../../components/ui';
+import { Button, confirmDialog, cx, EmptyState, IconButton, MenuButton, Modal, promptDialog, Select, Spinner, Tabs, Textarea, useAsync, type MenuItem } from '../../components/ui';
 import { errorMessage, providerWithConsent, reportError } from '../../app/services';
 import { answerQuestion, noEvidenceMessage } from '../../ai/rag';
 import { generateFlashcards, generateQuiz, generateStudioDoc, type SourceDoc, type StudioKind, type Flashcard, type QuizQuestion } from '../../ai/assistant';
@@ -42,7 +42,7 @@ import { FlashcardStudyCard } from './FlashcardStudy';
 
 type NbSource = Source & { selected: number };
 
-interface StudioDraft {
+export interface StudioDraft {
   kind: NotebookNoteKind;
   title: string;
   content_md: string;
@@ -631,26 +631,65 @@ function NotesPanel({ notebookId, onOpen }: { notebookId: string; onOpen: (n: No
   );
 }
 
-function StudioDraftDialog({
+const CREATE_DEFAULT_NOTEBOOK = '__create_default__';
+export const DEFAULT_FLASHCARDS_NOTEBOOK = 'Flashcards';
+
+export function StudioDraftDialog({
   notebookId,
   draft,
   onDiscard,
   onSaved,
+  defaultNotebookName = DEFAULT_FLASHCARDS_NOTEBOOK,
 }: {
-  notebookId: string;
+  notebookId?: string;
   draft: StudioDraft;
   onDiscard: () => void;
   onSaved: (note: NotebookNote) => void;
+  defaultNotebookName?: string;
 }) {
   const t = useT();
   const bump = useApp((s) => s.bump);
   const [saving, setSaving] = useState(false);
+  const needsPicker = !notebookId;
+  const { data: notebooks } = useAsync(async () => (needsPicker ? repos().notebooks.list(wsId()) : []), [needsPicker]);
+  const [targetId, setTargetId] = useState<string>(CREATE_DEFAULT_NOTEBOOK);
+  const pickedRef = useRef(false);
+
+  const matchingDefault = useMemo(() => {
+    const want = defaultNotebookName.trim().toLowerCase();
+    return (notebooks ?? []).find((n) => n.title.trim().toLowerCase() === want) ?? null;
+  }, [notebooks, defaultNotebookName]);
+
+  useEffect(() => {
+    if (!needsPicker || pickedRef.current || !notebooks) return;
+    setTargetId(matchingDefault ? matchingDefault.id : CREATE_DEFAULT_NOTEBOOK);
+  }, [needsPicker, notebooks, matchingDefault]);
+
+  const notebookOptions = useMemo(() => {
+    const list = (notebooks ?? []).map((n) => ({ value: n.id, label: n.title }));
+    if (!matchingDefault) {
+      return [{ value: CREATE_DEFAULT_NOTEBOOK, label: t('nb.studio.createNotebookOption', { name: defaultNotebookName }) }, ...list];
+    }
+    return list;
+  }, [notebooks, matchingDefault, defaultNotebookName, t]);
 
   const save = async () => {
     if (saving) return;
     setSaving(true);
     try {
-      const note = await repos().notebooks.addNote(notebookId, draft.kind, draft.title, draft.content_md, draft.data, draft.citations);
+      let resolvedId = notebookId;
+      if (!resolvedId) {
+        if (targetId === CREATE_DEFAULT_NOTEBOOK) {
+          const all = await repos().notebooks.list(wsId());
+          const want = defaultNotebookName.trim().toLowerCase();
+          const existing = all.find((n) => n.title.trim().toLowerCase() === want);
+          const nb = existing ?? (await repos().notebooks.create(wsId(), defaultNotebookName));
+          resolvedId = nb.id;
+        } else {
+          resolvedId = targetId;
+        }
+      }
+      const note = await repos().notebooks.addNote(resolvedId, draft.kind, draft.title, draft.content_md, draft.data, draft.citations);
       await repos().db.flushNow();
       bump();
       onSaved(note);
@@ -668,6 +707,21 @@ function StudioDraftDialog({
       title={draft.title}
       footer={
         <>
+          {needsPicker && (
+            <label className="mr-auto flex items-center gap-2 text-xs text-muted">
+              <span>{t('nb.studio.targetNotebook')}</span>
+              <Select
+                ariaLabel={t('nb.studio.targetNotebook')}
+                value={targetId}
+                onChange={(v) => {
+                  pickedRef.current = true;
+                  setTargetId(v);
+                }}
+                options={notebookOptions}
+                className="max-w-[220px]"
+              />
+            </label>
+          )}
           <Button variant="ghost" onClick={onDiscard} disabled={saving}>
             {t('common.discard')}
           </Button>
@@ -805,21 +859,28 @@ function Flashcards({ note, cards }: { note?: NotebookNote; cards: Flashcard[] }
       ) : (
         <>
           {card && (
-            <button
-              onClick={() => setFlipped((f) => !f)}
-              className="flex min-h-56 w-full max-w-lg items-center justify-center rounded-2xl border border-line bg-gradient-to-br from-accent-soft to-elevated p-8 text-center text-lg shadow-soft"
-              aria-label={t('nb.flip')}
-            >
-              {flipped ? <Markdown text={card.back} /> : <span className="font-semibold">{card.front}</span>}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setFlipped((f) => !f)}
+                className="flex min-h-56 w-full max-w-lg items-center justify-center rounded-2xl border border-line bg-gradient-to-br from-accent-soft to-elevated p-8 text-center text-lg shadow-soft"
+                aria-label={t('nb.flip')}
+                aria-pressed={flipped}
+              >
+                {flipped ? <Markdown text={card.back} /> : <span className="font-semibold">{card.front}</span>}
+              </button>
+              <span className="sr-only" role="status">
+                {t(flipped ? 'nb.cardSide.back' : 'nb.cardSide.front')}
+              </span>
+            </>
           )}
           <div className="flex items-center gap-3 text-sm text-muted">
-            <Button size="sm" disabled={i === 0} onClick={() => (setI(i - 1), setFlipped(false))}>
-              ←
+            <Button type="button" size="sm" disabled={i === 0} aria-label={t('nb.prevCard')} onClick={() => (setI(i - 1), setFlipped(false))}>
+              <span aria-hidden="true">←</span>
             </Button>
             {t('nb.cardOf', { i: i + 1, n: cards.length })} · {t('nb.flip')}
-            <Button size="sm" disabled={i === cards.length - 1} onClick={() => (setI(i + 1), setFlipped(false))}>
-              →
+            <Button type="button" size="sm" disabled={i === cards.length - 1} aria-label={t('nb.nextCard')} onClick={() => (setI(i + 1), setFlipped(false))}>
+              <span aria-hidden="true">→</span>
             </Button>
           </div>
         </>
@@ -850,7 +911,19 @@ function Quiz({ questions }: { questions: QuizQuestion[] }) {
                 )}
               >
                 <input type="radio" name={`q${i}`} checked={answers[i] === j} onChange={() => setAnswers({ ...answers, [i]: j })} disabled={checked} className="accent-[var(--accent)]" />
-                {o}
+                <span className="flex-1">{o}</span>
+                {checked && j === q.answer && (
+                  <span className="text-xs font-semibold text-success">
+                    <span aria-hidden="true">✓ </span>
+                    {t('nb.quiz.correct')}
+                  </span>
+                )}
+                {checked && answers[i] === j && j !== q.answer && (
+                  <span className="text-xs font-semibold text-danger">
+                    <span aria-hidden="true">✕ </span>
+                    {t('nb.quiz.incorrect')}
+                  </span>
+                )}
               </label>
             ))}
           </div>
@@ -861,7 +934,7 @@ function Quiz({ questions }: { questions: QuizQuestion[] }) {
         <Button variant="primary" onClick={() => setChecked(true)} disabled={checked}>
           {t('nb.checkAnswers')}
         </Button>
-        {checked && <span className="text-sm font-semibold">{t('nb.quizScore', { s: score, n: questions.length })}</span>}
+        {checked && <span role="status" className="text-sm font-semibold">{t('nb.quizScore', { s: score, n: questions.length })}</span>}
         {checked && (
           <Button variant="ghost" onClick={() => (setAnswers({}), setChecked(false))}>
             {t('common.retry')}
