@@ -665,8 +665,8 @@ test('ask across notebooks opens a cited page and warns when evidence is missing
 });
 
 test('today shortcut creates one daily note and the sidebar calendar navigates dates', async ({ page }) => {
-  // Fix the date without freezing timers: month/year rollover must not race the UI.
-  await page.clock.setFixedTime(new Date('2026-11-03T12:00:00'));
+  // Keep the date stable and let timers run during setup.
+  await page.clock.install({ time: new Date('2026-11-03T11:59:00') });
   await freshApp(page);
   await onboard(page);
   const today = await page.evaluate(() => {
@@ -677,16 +677,24 @@ test('today shortcut creates one daily note and the sidebar calendar navigates d
   await page.keyboard.press('Control+Alt+d');
   await expect(page.getByLabel('Page title')).toHaveValue(today.key);
   await expect(page.getByRole('treeitem', { name: /Daily notes/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await expect(page.getByLabel('Page title')).toHaveCount(0);
+
+  // Fast keyboard input must work before any focus or search timer can fire.
+  await page.clock.pauseAt(new Date('2026-11-03T12:00:00'));
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  const todayCommand = "Open today's note";
   await page.keyboard.press('Control+k');
-  await page.getByLabel('Search or run a command…').fill("Open today's note");
-  // Wait for the filtered action before pressing Enter: pressing it while the list is still updating leaves the palette open.
-  await expect(page.getByRole('option', { name: /Open today's note/ }).first()).toBeVisible();
+  await page.keyboard.insertText(todayCommand);
+  const query = await palette.getByRole('textbox').inputValue();
   await page.keyboard.press('Enter');
+  await page.clock.resume();
+  await expect(palette).toHaveCount(0);
+  expect(query).toBe(todayCommand);
   await expect(page.getByLabel('Page title')).toHaveValue(today.key);
   await expect(page.getByRole('treeitem', { name: new RegExp(today.key) })).toHaveCount(1);
 
   await expect(page.getByLabel('Daily notes calendar')).toBeVisible();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
   const calendar = page.getByRole('region', { name: 'Daily notes calendar' });
   await calendar.getByRole('button', { name: 'Next month', exact: true }).click();
   const target = await page.evaluate(() => {

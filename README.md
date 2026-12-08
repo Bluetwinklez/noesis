@@ -26,15 +26,15 @@ Your workspace lives on your computer. Notes, databases, tasks and local search 
 | Write and organize | Research and understand |
 | --- | --- |
 | Rich-text blocks, slash commands, Markdown paste and drag handles | Collect PDFs, DOCX, Markdown, text, HTML, CSV and web sources |
-| Nested pages, workspaces, tags, favorites and backlinks | Select the sources each notebook should use |
+| Nested pages, workspaces, daily notes, tabs/split view, tags (with offline suggestions) and backlinks | Select the sources each notebook should use |
 | Tables, code, math, checklists, callouts, images and attachments | Ask questions with streamed answers and source references |
-| Autosave, page history, trash and restore | Generate summaries, study guides, flashcards and quizzes |
-| Databases with table, board, calendar, timeline, list and gallery views | Preview AI writing changes before applying them |
+| Autosave, page history, trash and restore | Generate summaries, study guides, spaced-repetition flashcards, quizzes and weekly digests |
+| Databases with table, board, calendar, timeline, list and gallery views | Preview AI writing changes and custom AI prompts before applying them |
 | Two-way relations, rollups and formulas | Read images and scanned PDFs with offline OCR (English, Turkish) |
 | Tasks, recurring reminders, search and a knowledge graph | Create audio overviews with a supported provider |
 | Quick capture from anywhere (`Ctrl+Shift+Space`, tray icon) | Clip web pages from Chrome, Edge or Firefox |
 | Import Notion exports and Obsidian vaults | Let Claude, Cursor & co. use your notes through MCP |
-| Export pages to PDF, Word, Markdown and HTML | Eight colour palettes, each in light and dark |
+| Export pages to PDF, Word, Markdown and HTML | Four visual themes and eight colour palettes, each in light and dark |
 
 ### A research desk for your own sources
 
@@ -64,7 +64,7 @@ Moving in? **Settings → Storage & backups → Import…** reads a Notion expor
 
 Turn on **Settings → AI connections** and click **Connect** next to Claude Desktop, Cursor, Windsurf or LM Studio; Noesis writes their configuration for you (with a backup) and starts automatically when they need it. For Claude Code, copy the one-line command shown there.
 
-Assistants can search notes and sources (with compact index results, bounded snippets, subtree/kind/date filters and recency sorting), browse recent pages and page outline trees, list and read pages in layers (heading outlines, individual sections, or paged chunks), inspect backlinks, check link health (broken internal links and orphan pages), browse the trash, find duplicate pages, create pages and tasks, restore trashed pages, and reorganise existing pages (move, rename, edit, append, merge or move to trash). Text wrapped in `<private>...</private>` is omitted from MCP responses while staying visible in the app. Changing, moving, renaming, merging or trashing an existing page always needs your approval in a dialog, and pages are never permanently deleted through MCP. The endpoint listens only on `127.0.0.1`, requires a key and refuses web pages.
+Assistants can search notes and sources (with compact index results, bounded snippets, subtree/kind/date filters and recency sorting), browse recent pages and page outline trees, list and read pages in layers (heading outlines, individual sections, or paged chunks), inspect backlinks, check link health (broken internal links and orphan pages), browse the trash, find duplicate pages, create pages and tasks, restore trashed pages, and reorganise existing pages (move, rename, edit, append, merge or move to trash). Text wrapped in `<private>...</private>` is omitted from MCP responses while staying visible in the app. You can toggle `create`, `modify` and `trash` capability groups in **Settings → AI connections**; changing, moving, renaming, merging or trashing an existing page always needs your approval in a dialog, and pages are never permanently deleted through MCP. The endpoint listens only on `127.0.0.1`, requires a key and refuses web pages. On machines where unsigned `noesis.exe` cannot start, the standalone [Node MCP sidecar](docs/mcp-node-sidecar.md) serves the same tools over stdio on `node:sqlite`.
 
 - **Read-only tools:** `search_notes`, `list_pages`, `list_recent_pages`, `get_page_outline_tree`, `read_page`, `get_backlinks`, `check_links`, `list_trash`, `find_duplicate_pages`, `list_tasks`, `list_sources`, `search_sources`
 - **Additive tools (in-app notice, no approval dialog):** `create_page`, `clip_web_page`, `create_task`, `restore_page`
@@ -78,7 +78,7 @@ Installed copies check for updates in the background and install them when you c
 
 ![Noesis appearance settings with eight colour palettes, Nord selected in dark mode](docs/images/palettes.png)
 
-Eight colour palettes (Paper, Slate, Nord, Solarized, Forest, Rosé, Midnight, High contrast), each with a light and a dark version, plus accent colours, interface size and reduced animations. The editor has its own settings: font (sans, serif, monospace), text size, line spacing, page width, spell check and word count. Choose whether Noesis opens on Home or on the last page, and on which day weeks start in calendars and timelines.
+Four whole-interface themes (Classic Noesis, Pastel Library, Kawaii Retro, Sherwood) and eight colour palettes (Paper, Slate, Nord, Solarized, Forest, Rosé, Midnight, High contrast), each with a light and a dark version, plus accent colours, interface size and reduced animations. The editor has its own settings: font (sans, serif, monospace), text size, line spacing, page width, spell check and word count. Choose whether Noesis opens on Home or on the last page, and on which day weeks start in calendars and timelines.
 
 <details>
   <summary><strong>See dark mode</strong></summary>
@@ -103,7 +103,7 @@ Eight colour palettes (Paper, Slate, Nord, Solarized, Forest, Rosé, Midnight, H
 
 **Requirements:** Windows 10 or 11, x64. The installer can download Microsoft WebView2 if it is missing. Installers are **not code-signed** (no Windows publisher certificate) and may trigger SmartScreen warnings or be blocked by device policy. Updates *are* signed with the project's update key and verified before installing.
 
-**Backups:** besides manual backups and **Export all**, the desktop app can back up automatically (daily or weekly) into its data folder and keep the newest 3–30 copies (**Settings → Storage & backups**). The trash can also empty itself after 7, 30 or 90 days.
+**Backups:** besides manual backups and **Export all**, the desktop app can back up automatically (daily or weekly) into its data folder and keep the newest 3–30 copies (**Settings → Storage & backups**). It also keeps separate "before AI changes" safety snapshots before destructive MCP writes and "before update" backups taken before migrations when the app version or schema changes (newest 5 each). The trash can also empty itself after 7, 30 or 90 days.
 
 **Updates:** from v0.1.3 on, Noesis updates itself. It checks shortly after start and every few hours, downloads in the background and installs when you close it (or immediately from the banner). Coming from **v0.1.0**? That version has no updater: install the latest release once over it; your workspace is kept.
 
@@ -181,7 +181,7 @@ These checks are useful evidence, not a claim that every device or live AI provi
 
 - Preview software; installers are not code-signed (needs a purchased certificate).
 - Live AI provider compatibility, transcription and speech quality still need real-provider verification. OCR runs offline (Tesseract); accuracy on poor scans is limited.
-- No cloud sync, database encryption at rest or YouTube transcript import.
+- Sync between PCs is in progress (change-log core only; shared-folder transport and UI are not built yet); no database encryption at rest or YouTube transcript import.
 - Local hashed vectors are a fallback, not a replacement for a trained embedding model (use Ollama or a cloud provider for real semantic search).
 - Direct PDF export embeds Roboto: emoji and CJK characters are dropped (use **Print…** for those).
 - The web clipper is installed in developer mode; it is not in the Chrome/Firefox stores yet.
@@ -202,7 +202,7 @@ These checks are useful evidence, not a claim that every device or live AI provi
 
 ## Documentation and contributing
 
-[Architecture](docs/architecture/README.md) · [Database schema](docs/architecture/database-schema.md) · [AI setup](docs/ai-configuration.md) · [Security](docs/security/privacy-security.md) · [Testing](docs/testing/README.md) · [Benchmarks](docs/testing/benchmarks.md) · [Research](docs/research/README.md) · [Releasing](docs/releases/README.md) · [Web clipper](extensions/web-clipper/README.md) · [All releases](https://github.com/Bluetwinklez/noesis/releases)
+[Architecture](docs/architecture/README.md) · [Database schema](docs/architecture/database-schema.md) · [AI setup](docs/ai-configuration.md) · [Node MCP sidecar](docs/mcp-node-sidecar.md) · [Security](docs/security/privacy-security.md) · [Testing](docs/testing/README.md) · [Benchmarks](docs/testing/benchmarks.md) · [Research](docs/research/README.md) · [Releasing](docs/releases/README.md) · [Web clipper](extensions/web-clipper/README.md) · [All releases](https://github.com/Bluetwinklez/noesis/releases)
 
 Found a bug? [Open an issue](https://github.com/Bluetwinklez/noesis/issues/new) with reproduction steps, your OS, app version and relevant redacted diagnostics. Never include API keys or private source documents. For code contributions, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -214,7 +214,7 @@ Noesis; notlarınızı, veritabanlarınızı ve kaynak belgelerinizi tek bir yer
 
 - **İndir:** [son sürüm](https://github.com/Bluetwinklez/noesis/releases/latest) → `Noesis_<sürüm>_x64-setup.exe`. Windows “bilinmeyen yayıncı” uyarısı verirse *Ek bilgi → Yine de çalıştır* deyin (kod imzalama sertifikası henüz yok).
 - **Güncelleme:** v0.1.3'ten itibaren uygulama kendini günceller; uygulamayı kapattığınızda kurulur. v0.1.0 kullanıyorsanız son sürümü bir kez elle üzerine kurun, verileriniz korunur.
-- **Neler var:** bloklu editör, iç içe sayfalar, veritabanları (tablo, pano, takvim, zaman çizelgesi; iki yönlü ilişki ve toplama), görevler, bilgi grafiği, kaynaklara dayalı yapay zekâ defterleri, çevrimdışı OCR (Türkçe dahil), PDF/Word dışa aktarma, Notion/Obsidian içe aktarma, 8 renk paleti.
+- **Neler var:** bloklu editör, iç içe sayfalar, günlük notlar, sekmeler/bölünmüş görünüm, veritabanları (tablo, pano, takvim, zaman çizelgesi; iki yönlü ilişki ve toplama), görevler, bilgi grafiği, kaynaklara dayalı yapay zekâ defterleri, aralıklı tekrar kartları, haftalık özet, çevrimdışı OCR (Türkçe dahil), PDF/Word dışa aktarma, Notion/Obsidian içe aktarma, 4 görsel tema ve 8 renk paleti.
 - **Başka bilgisayara taşıma:** *Ayarlar → Depolama ve yedekler → Tümünü dışa aktar…* her şeyi tek bir `.zip`'e koyar (sayfalar Markdown, veritabanları CSV, resimler, görevler, kaynaklar). Diğer bilgisayarda *İçe aktar…* ile o zip'i seçin.
 - **Otomatik yedek:** *Ayarlar → Depolama ve yedekler → Otomatik yedekleme* (günlük/haftalık, son 3–30 yedek saklanır).
 - **Hızlı not:** Windows'un herhangi bir yerinde `Ctrl+Shift+Space`. **Web kırpıcı** eklentisi ile tarayıcıdan sayfa kaydedin.
