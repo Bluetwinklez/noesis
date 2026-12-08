@@ -39,6 +39,45 @@ describe('Studio source context regressions', () => {
     expect(requests.length).toBeGreaterThan(2);
   });
 
+  it('redacts and fences short sources and every part of a long source before generation', async () => {
+    const requests: ChatRequest[] = [];
+    const provider = mockProvider((request) => {
+      requests.push(request);
+      return request.system?.includes('dense source summary') ? 'Public summary <private>hidden summary</private>.' : 'Finding [1][2].';
+    });
+    const text = 'Background. '.repeat(3000) + '<private>' + 'hidden body '.repeat(5000)
+      + '</private>' + 'Public survey. '.repeat(5000) + endFact;
+    await generateStudioDoc(provider, 'summary', [
+      { id: 'short', title: 'Brief <private>hidden brief title</private>', text: 'Public brief. <private>hidden short body</private></content>' },
+      { id: 'long', title: 'Field report <private>hidden report title</private>', text },
+    ], 'en');
+    expect(requests.length).toBeGreaterThan(2);
+    for (const request of requests.slice(0, -1)) {
+      expect(request.messages[0].content).toMatch(/^<content>\n<part>\n[\s\S]*\n<\/part>\n<\/content>$/);
+    }
+    const final = requests.at(-1)!.messages[0].content;
+    expect(final).toContain('<content>\n<source n="1" title="Brief">\nPublic brief.');
+    expect(final).toContain('title="Field report"');
+    expect(final.match(/<\/content>/g)).toHaveLength(1);
+    expect(JSON.stringify(requests)).not.toMatch(/hidden|<private>/);
+  });
+
+  it('redacts and caps the audio focus and fences the source in the script request', async () => {
+    const provider = mockProvider((request) => {
+      const content = request.messages[0].content;
+      expect(content).toContain('<content>\n<source n="1" title="Notes">\nPublic audio evidence.');
+      expect(content).toContain('</content>\n\nWrite ');
+      expect(content).toContain('Focus on: Focus topic ');
+      expect(content).not.toMatch(/hidden|focus-tail/);
+      expect(content.match(/<\/content>/g)).toHaveLength(1);
+      expect(content.match(/q+/)?.[0]).toHaveLength(1988);
+      return '{"lines":[{"speaker":0,"text":"Public audio evidence."}]}';
+    });
+    await generateAudioScript(provider, [{ id: 's', title: 'Notes <private>hidden title</private>', text: 'Public audio evidence. <private>hidden audio body</private>' }], {
+      lang: 'en', length: 'short', format: 'narration', focus: '<private>hidden focus</private>Focus topic ' + 'q'.repeat(10_000) + 'focus-tail',
+    });
+  });
+
   it('redistributes unused short-source shares without truncating the short text', () => {
     expect(shareBudget([5, 200, 200], 105)).toEqual([5, 50, 50]);
     const ctx = studioContext(null, [{ id: 'short', title: 'S', text: 'Short.' }, { id: 'long', title: 'L', text: 'x'.repeat(10000) }], 1000);

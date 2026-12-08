@@ -117,6 +117,7 @@ describe('MCP server', () => {
 
     const source = await s.sources.create({ workspaceId, title: privateTitle, kind: 'txt', origin: '' });
     await s.notebooks.create(workspaceId, '<private>hidden title</private>');
+    await s.sources.setExtracted(source.id, 'Tidal evidence', 1, {});
     await s.sources.replaceChunks(source.id, [{ text: 'Tidal evidence', pageNumber: 1, charStart: 0, charEnd: 14, embedding: null }], null);
     await s.db.run("UPDATE sources SET status = 'ready' WHERE id = ?", [source.id]);
     const listed = (await call('list_sources')).json();

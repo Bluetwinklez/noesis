@@ -698,6 +698,36 @@ test('ask across notebooks opens a cited page and warns when evidence is missing
   await expect(page.getByText('Coral reefs shelter many species in tropical seas.')).toBeVisible();
 });
 
+test('ask across notebooks sends only public page evidence to the AI provider', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await configureMockAi(page);
+  await page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos; workspaceId: string } } }).__noesis.getState();
+    const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+    await state.repos.pages.create({
+      workspaceId: state.workspaceId,
+      title: 'Moraine notes <private>hidden title</private>',
+      content: { type: 'doc', content: [
+        paragraph('A glacier leaves a moraine as it retreats. <private>'),
+        paragraph('hidden paragraph </private> The rocks show the ice margin.'),
+      ] },
+    });
+  });
+  await page.getByRole('button', { name: 'AI Notebooks' }).click();
+  const ask = page.getByRole('region', { name: 'Ask across your workspace' });
+  await ask.getByLabel('Question across notebooks and pages').fill('glacier moraine <private>hidden question</private>');
+  const outgoing = page.waitForRequest((request) => request.url() === `${MOCK_URL}/chat/completions` && request.method() === 'POST');
+  await ask.getByRole('button', { name: 'Ask AI', exact: true }).click();
+  const { messages } = (await outgoing).postDataJSON();
+  const sent = messages.at(-1).content;
+  expect(sent).toContain('<content>\n<source n="1" title="Moraine notes">');
+  expect(sent).toContain('The rocks show the ice margin.');
+  expect(sent).toContain('</content>\n\nQuestion: glacier moraine');
+  expect(sent).not.toMatch(/hidden|<private>/);
+  await expect(ask.getByRole('button', { name: 'Moraine notes', exact: true })).toBeVisible();
+});
+
 test('today shortcut creates one daily note and the sidebar calendar navigates dates', async ({ page }) => {
   // Keep the date stable and let timers run during setup.
   await page.clock.install({ time: new Date('2026-11-03T11:59:00') });
