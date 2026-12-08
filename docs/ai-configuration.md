@@ -23,7 +23,28 @@ Every model name can be changed. The defaults are starting points, not recommend
 
 ## Consent for cloud providers
 
-The first time content would be sent to a cloud provider, the app shows a consent dialog naming the provider. You can allow once or always. Standing consent can be revoked in **Settings → Privacy**. Background jobs such as embedding during ingestion use only standing consent and never prompt. If consent is missing, they fall back to local vectors. Local servers (Ollama, `localhost` custom endpoints) do not ask for consent.
+The first time an interactive feature would send content to a cloud provider, Noesis shows a consent dialog naming the provider (`providerWithConsent` in `src/app/services.ts`, `ConsentModal` in `src/components/shell/Overlays.tsx`). You can choose **Don't send**, **Allow** (once), or check **Always allow for this provider**. Standing consent can be toggled in **Settings → AI providers** or revoked in **Settings → Privacy**.
+
+Background and passive operations—embedding chunks during source ingestion (`src/ingestion/pipeline.ts`) and embedding semantic/hybrid search queries (`src/features/search/SearchPage.tsx`)—never prompt. They use a cloud provider only when standing consent is already granted; otherwise they fall back to local `local-hash-512` vectors. **Test connection** sends only a fixed `"Reply with the single word: OK"` prompt with no user content and does not ask for consent.
+
+### What counts as a local provider
+
+Local servers do not ask for consent. For `openai`, `ollama`, and `custom` (OpenAI-compatible) configurations, `isLocalBaseUrl` (`src/ai/providers.ts`) treats a `baseUrl` as local **only** when its scheme is `http:` or `https:` and its hostname is one of these exact loopback hosts:
+
+- `localhost`
+- `127.0.0.1`
+- `::1` or `[::1]`
+- `*.localhost` (a subdomain ending in `.localhost`, e.g. `ollama.localhost`)
+
+Any other address (such as a LAN IP, `0.0.0.0`, or a domain like `localhost.example.com`) is treated as a cloud provider and requires consent. **Google Gemini** and **Anthropic Claude** are always treated as cloud providers (`isCloud = true`).
+
+## Private text and what is sent
+
+Wrap sensitive text in `<private>...</private>` (case-insensitive; supports nesting; an unclosed `<private>` hides the rest of the page or field) to exclude it from interactive AI features and MCP responses (`src/core/privacy.ts`). Local in-app search still finds private text, and it remains in plaintext on disk, in backups, and in exports.
+
+Text you type or paste into chat questions, Workspace Ask AI, Audio overview Focus, custom prompt instructions, or semantic search is redacted only if you wrap it in `<private>...</private>`. Note two current ingestion limits: raw source chunks are not yet redacted before provider embeddings during import (open finding AI-12 in [review-2026-12-08.md](security/review-2026-12-08.md)), and vision OCR fallback / audio transcription upload raw image or audio bytes (`src/ingestion/pipeline.ts`).
+
+For the full feature-by-feature breakdown (what each AI feature sends, size caps, redaction, acceptance, and consent), see [Privacy & security](security/privacy-security.md#what-each-ai-feature-sends).
 
 ## Errors
 
