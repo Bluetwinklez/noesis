@@ -8,7 +8,6 @@ import { relativeTime } from '../../lib/util';
 import { reportError } from '../../app/services';
 import { buildStudyQueue } from '../../core/study-queue';
 import { StudyDialog } from '../notebooks/FlashcardStudy';
-import { openWeeklyDigest } from './weekly-digest';
 
 function QuickAction({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
   return (
@@ -110,7 +109,7 @@ export function HomePage() {
             </h2>
             <button
               type="button"
-              onClick={() => void openWeeklyDigest().catch(reportError)}
+              onClick={() => void import('./weekly-digest').then(({ openWeeklyDigest }) => openWeeklyDigest()).catch(reportError)}
               title={t('home.digest.hint')}
               className="ml-auto flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium normal-case tracking-normal text-accent hover:bg-hover"
             >
