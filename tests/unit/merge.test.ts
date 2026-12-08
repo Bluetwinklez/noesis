@@ -104,6 +104,34 @@ describe('PageRepo.mergePages', () => {
     ws = (await s.workspaces.create('Merge WS')).id;
   });
 
+  it('rejects a merge into a descendant beyond the old depth limit', async () => {
+    const root = await s.pages.create({ workspaceId: ws, title: 'Root' });
+    let target = root;
+    for (let depth = 0; depth < 70; depth++) {
+      target = await s.pages.create({ workspaceId: ws, parentId: target.id, title: `Level ${depth}` });
+    }
+    expect((await s.pages.ancestors(target.id)).map((page) => page.id)).toHaveLength(71);
+    expect((await s.pages.ancestors(target.id))[0].id).toBe(root.id);
+    await expect(s.pages.mergePages(ws, target.id, [root.id])).rejects.toThrow(/own sub-pages/);
+    expect((await s.pages.get(root.id))?.deleted_at).toBeNull();
+    expect((await s.pages.get(target.id))?.parent_id).toBe(target.parent_id);
+  });
+
+  it('visits each page once when a legacy hierarchy already has a cycle', async () => {
+    const root = await s.pages.create({ workspaceId: ws, title: 'Root' });
+    const child = await s.pages.create({ workspaceId: ws, parentId: root.id, title: 'Child' });
+    const other = await s.pages.create({ workspaceId: ws, title: 'Other' });
+    await s.db.run('UPDATE pages SET parent_id = ? WHERE id = ?', [child.id, root.id]);
+    expect((await s.pages.ancestors(child.id)).map((page) => page.id)).toEqual([root.id, child.id]);
+    await expect(s.pages.mergePages(ws, child.id, [other.id])).rejects.toThrow(/cyclic parent chain/);
+    await s.pages.trash(root.id);
+    expect((await s.pages.get(root.id))?.deleted_at).not.toBeNull();
+    expect((await s.pages.get(child.id))?.deleted_at).not.toBeNull();
+    await s.pages.restore(root.id);
+    expect((await s.pages.get(root.id))?.deleted_at).toBeNull();
+    expect((await s.pages.get(child.id))?.deleted_at).toBeNull();
+  });
+
   it('appends sources in order under H2s, demotes headings, skips matching leading H1 and preserves a pre-merge snapshot', async () => {
     const target = await s.pages.create({ workspaceId: ws, title: 'Oceanography Hub' });
     await s.pages.saveContent(target.id, docFromParagraphs(['Target introduction paragraph.']));

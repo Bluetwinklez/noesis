@@ -1065,7 +1065,9 @@ function callMcpWithApproval(page: Page, name: string, args: Record<string, unkn
   return page.evaluate(
     async ({ toolName, toolArgs, clientName }) => {
       const serverModule = '/src/mcp/server.ts';
-      const hostModule = '/src/mcp/host.ts';
+      // Use the app's module URL so a Vite reload does not create a second approval queue.
+      const hostModule = performance.getEntriesByType('resource').map(({ name }) => new URL(name)).reverse()
+        .find((url) => url.pathname === '/src/mcp/host.ts')?.href ?? '/src/mcp/host.ts';
       const { handleMcp } = (await import(/* @vite-ignore */ serverModule)) as typeof import('../../src/mcp/server');
       const { createMcpContext, requestApproval } = (await import(/* @vite-ignore */ hostModule)) as typeof import('../../src/mcp/host');
       const ctx = { ...createMcpContext(clientName), approve: requestApproval };
@@ -1079,6 +1081,29 @@ function callMcpWithApproval(page: Page, name: string, args: Record<string, unkn
     { toolName: name, toolArgs: args, clientName: client },
   );
 }
+
+test('MCP trash requires fresh approval when a child is added', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  const rootId = await page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos; workspaceId: string } } }).__noesis.getState();
+    return (await state.repos.pages.create({ workspaceId: state.workspaceId, title: 'Reviewed parent' })).id;
+  });
+  const dialog = page.getByRole('dialog');
+  const pending = callMcpWithApproval(page, 'trash_page', { page_id: rootId });
+  await expect(dialog.getByLabel('Proposed text')).toContainText('0 sub-pages');
+  await page.evaluate(async (parentId) => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos; workspaceId: string } } }).__noesis.getState();
+    await state.repos.pages.create({ workspaceId: state.workspaceId, parentId, title: 'New child' });
+  }, rootId);
+  await dialog.getByRole('button', { name: 'Allow', exact: true }).click();
+  expect(await pending).toMatchObject({ isError: true, text: expect.stringContaining('fresh approval') });
+
+  const retry = callMcpWithApproval(page, 'trash_page', { page_id: rootId });
+  await expect(dialog.getByLabel('Proposed text')).toContainText('1 sub-page');
+  await dialog.getByRole('button', { name: 'Allow', exact: true }).click();
+  expect(await retry).toMatchObject({ isError: false });
+});
 
 test('MCP page-management approvals localize previews, respect decline and apply changes', async ({ page }) => {
   await freshApp(page);

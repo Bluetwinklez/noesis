@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Harden MCP writes with strict tool validation, SQLite read-only fallback, live permission checks, exact trash approval scope, cycle-safe page traversal, database-wide safety snapshots, and redaction of private titles and saved proposals.
+
 - Add local "unlinked mentions" link suggestions (`src/core/link-suggestions.ts`, `PageRepo.suggestLinks`, "Link suggestions" in the page backlinks area): finds other live, non-template workspace pages whose title appears as a whole word (case-insensitive, Turkish-aware) in the open page's text without being linked yet, preferring longer titles. Runs on the device with no AI provider; clicking "Link" replaces the first unlinked occurrence in the editor with a `pageMention` link.
 
 - Add AI title suggestion for pages (`suggestTitle` and `cleanSuggestedTitle` in `src/ai/assistant.ts`, "Suggest title" near the page title in `src/features/pages/PageView.tsx`). Shown only when an AI provider is configured, it strips `<private>...</private>` spans, sends up to 4,000 characters fenced as data, cleans the reply to a single line (max 80 characters, no quotes, markdown or trailing punctuation), and updates the page title only when the user clicks "Use" (with "Dismiss" to discard).
