@@ -4,16 +4,19 @@
 
 - Focus the command palette input as soon as it opens so fast keyboard input reaches the palette, including Enter to open today's note.
 - Add the sync core, phase 1 of sync between PCs (`src/core/sync/`, design in `docs/architecture/sync-design.md`). Schema v11 adds a change log (`sync_meta`, `sync_clock`, `sync_ops`, `sync_versions`, `sync_aliases`, `sync_peers`) filled by SQLite triggers only while sync is on, so nothing changes for people who never turn it on and writes from the MCP sidecar are captured too. Batches apply in causal order (each names its predecessor and what its PC had merged), so a cloud folder delivering files out of order is safe. Fields merge one by one, last writer wins by hybrid logical clock; two PCs that edited the same page body offline keep the other body as a "(conflict copy, date)" sibling page that reaches every PC; deletes win over edits made before they were seen; pages created or moved under a page deleted elsewhere go to the top level instead of being lost; concurrent moves that would nest two pages in each other are undone for one page; same-name tags merge into the older tag; the earlier daily note of a day wins. Page text, links and the search index are rebuilt from merged content, and a replaced body stays in page history. Restoring a backup turns sync off and forgets the device. No transport or UI yet: the shared-folder transport and the Settings panel come in the next PRs. Hardened after an adversarial review (`docs/architecture/sync-review-2026-12-07.md`, 17 confirmed defects fixed): turning sync off pauses it and keeps recording, an export is repeated unchanged until confirmed, a first snapshot or a rejoin after restoring a backup never overwrites newer edits, database cells and select options merge entry by entry, optional references to rows deleted elsewhere become empty instead of the row being dropped, pages added under a parent trashed elsewhere move to the top level, deleted conflict copies stay deleted, and batches with a clock more than a day ahead or from a second PC with the same identity are refused.
+
 - Add a backup before every update (`backupBeforeUpdate` in `src/app/maintenance.ts`, `beforeMigrate` hook in `openStore`, desktop only). When a start brings a new app version or pending schema migrations, a full backup of the data as the previous version left it is written before any migration runs, as `noesis-before-update-*.noesisbak` with its own retention (newest 5), separate from daily and "before AI changes" backups. It is listed as "Before update" under Settings → Storage → Saved backups and restores through the normal flow. A failed backup is reported at start and does not block the app. Fix: backups now record the schema version the data really has instead of the build's latest version.
 
 - Add the weekly AI digest (`src/core/weekly-digest.ts`, "Weekly digest" on Home): summarises the pages created or edited and the tasks finished or opened in the last 7 days. It goes through the AI review dialog and is saved as a new page only on request; `<private>` text is never sent.
 
 - Add spaced repetition for notebook flashcards (`src/core/spaced-repetition.ts`, "Study" tab in the flashcard dialog): an SM-2 style schedule with Again / Hard / Good / Easy, due cards first, and the next review date when nothing is due. The schedule is stored in the flashcard note's own data, so there is no schema change and it travels with backups.
+
 - Add custom AI prompts (`src/ai/custom-prompts.ts`, Settings → AI providers → "Custom prompts"): up to 20 user-defined actions (name + instruction) stored in preferences and listed in the editor's AI menu after the built-in actions. They run through the same review dialog, so nothing changes until the result is accepted; the selected text stays fenced as data.
 
 - Add local tag suggestions (`src/core/tag-suggestions.ts`, `PageRepo.suggestTags`, "Suggest tags" next to "Add tag"): existing workspace tags ranked by similarity to the pages that already carry them, plus tag names mentioned in the page. Runs on the device with no AI provider; a tag is added only when picked.
 
 - Add the Node MCP sidecar (`src/mcp/node/`, `npm run build:mcp`, `docs/mcp-node-sidecar.md`): the same MCP tools over stdio on `node:sqlite`, for machines where the unsigned desktop app cannot start. It never migrates, backs up before the first write, masks secrets, follows the app's approval and permission settings, and is built and smoke-tested in CI.
+
 - Schema v10: `agent_activity.action` is no longer a database CHECK list (enforced in `AgentActivityRepo.record`), so adding an MCP tool no longer needs a table-rebuilding migration.
 
 - Add local PDF-to-note import with optional page selection, original page headings, and no new PDF dependency.
@@ -57,6 +60,7 @@
 - Add daily notes with a `Ctrl+Alt+D` Today action, configurable localized date titles, optional saved-page templates and a sidebar calendar that marks note days and outstanding task due dates. Daily date identities survive renames, backups and workspace ZIP transfers. Limit sidebar windows to 15 pages and table windows to 50 rows to maintain responsiveness.
 
 - Fix "URI malformed" when importing a Notion/Obsidian/Markdown export: a note whose file name or link contains a literal `%` (for example "Zam 20% oldu.md" or `[x](100%.md)`) made `decodeURIComponent` throw and aborted the whole import. Paths and links are now decoded with `safeDecode`, which only decodes valid `%XX` runs and keeps everything else as written. Regression test in `tests/unit/import.test.ts` failed on the old code.
+
 - Keep large workspaces responsive with progressive 50-page sidebar windows and 100-row table pages. Add a reproducible 5,000-page / 100,000-row / 1,000-source seed and regression benchmark. Workspace CSV imports now batch rows and their search entries, reducing the measured full seed import from about 44 minutes to 11.3 seconds in the final verification run.
 
 - Knowledge graph: optional 3D view (three.js, loaded only when turned on) on a dark star-field. Nodes glow and have a shape per kind (spheres, boxes for repositories, diamonds for agents) with name labels; links are coloured by relationship and curve for agent and repository links. Hovering or selecting dims everything except the node and its neighbours, the camera frames the whole graph, orbits slowly and flies to a selection, and a legend counts each kind. Selecting an AI agent shows its recent activity: what it created, appended, clipped or added, with times. Appends through MCP now refresh open views like other agent writes, so the graph and activity list follow every agent live.
@@ -70,11 +74,15 @@
 - Recover sources left in processing at startup with a localized retry message, retain their original files/text, and prevent concurrent processing across pipeline instances. Initialize boot only once under React StrictMode.
 
 - Persist unsupported-answer warnings with a new v5 migration, including legacy backups, and preserve chat evidence flags in workspace exports/imports.
+
 - Mark uncited sentences in cited answers, keep citation click-through and Markdown formatting, and clarify that a citation number does not prove a claim.
+
 - Add a separate four-case evidence evaluation harness, deterministic mock CI checks and owner-run live-provider configuration.
 
 - Condense long Studio sources in bounded parts before summaries, study guides, FAQs, timelines, briefings, comparisons, flashcards, quizzes and audio scripts, so the end of a document is considered.
+
 - Share source context fairly, including source wrappers in the character budget; show condensation progress, coverage and warnings for omitted sections or shortened provider output in English and Turkish.
+
 - Preserve Studio notes and coverage in workspace ZIP exports/imports, remap source links on import, and persist generated notes before opening their dialog.
 
 ## 0.1.0 — Early preview
