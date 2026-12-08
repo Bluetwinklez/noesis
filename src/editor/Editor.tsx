@@ -61,6 +61,7 @@ import { looksLikeMarkdown, markdownToHtml } from './markdown';
 import type { AssistantAction } from '../ai/assistant';
 import { reportError } from '../app/services';
 import type { DocNode } from '../core/doc';
+import { publicSelection } from '../core/privacy';
 import { TableOfContents } from './table-of-contents';
 
 const lowlight = createLowlight(common);
@@ -153,11 +154,13 @@ function slashItems(pageId: string): (q: string) => SuggestItem[] {
       }),
       i('ai', tr('editor.slash.ai'), <Sparkles className="size-4" />, 'ai assistant continue write yapay zeka', (e, r) => {
         e.chain().focus().deleteRange(r).run();
-        const before = e.state.doc.textBetween(Math.max(0, e.state.selection.from - 3000), e.state.selection.from, '\n');
+        const cursor = e.state.selection.from;
+        const { text } = publicSelection(e.state.doc, Math.max(0, cursor - 3000), cursor, '\n');
+        if (!text) return;
         openAiPreview({
           action: 'continue',
           label: tr('ai.continue'),
-          original: before || e.getText().slice(-3000),
+          original: text,
           onInsert: (md) => e.chain().focus().insertContent(markdownToHtml(md)).run(),
         });
       }),
@@ -347,21 +350,18 @@ export function NoteEditor({ pageId, initialContent, onChange, onReady, editable
 
 const AI_ACTIONS: AssistantAction[] = ['rewrite', 'grammar', 'summarize', 'shorten', 'expand', 'explain', 'translate', 'outline', 'action_items', 'organize'];
 
-function selectionMarkdownTarget(editor: TEditor) {
-  const { from, to } = editor.state.selection;
-  return { from, to, text: editor.state.doc.textBetween(from, to, '\n\n') };
-}
-
 export function runAiOnSelection(editor: TEditor, action: AssistantAction, custom?: CustomPrompt) {
-  const { from, to, text } = selectionMarkdownTarget(editor);
+  const { from, to } = editor.state.selection;
+  const { text, hasPrivate } = publicSelection(editor.state.doc, from, to);
   if (!text.trim()) return;
   openAiPreview({
     action,
     label: custom ? custom.name : tr(`ai.${action}` as never),
     instruction: custom?.instruction,
     original: text,
-    onReplace: (md) => editor.chain().focus().insertContentAt({ from, to }, markdownToHtml(md)).run(),
-    onInsert: (md) => editor.chain().focus().insertContentAt(to, markdownToHtml(md)).run(),
+    // Replacing a mixed selection could remove a delimiter and expose text outside that selection.
+    onReplace: hasPrivate ? undefined : (md) => editor.chain().focus().insertContentAt({ from, to }, markdownToHtml(md)).run(),
+    onInsert: hasPrivate ? undefined : (md) => editor.chain().focus().insertContentAt(to, markdownToHtml(md)).run(),
   });
 }
 

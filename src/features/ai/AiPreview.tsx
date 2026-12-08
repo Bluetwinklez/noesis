@@ -21,6 +21,7 @@ export function Markdown({ text, className }: { text: string; className?: string
 interface PreviewRequest {
   action: AssistantAction;
   label: string;
+  /** Public text already extracted from the document or assembled by the digest. */
   original: string;
   target?: string;
   /** Instruction of a user-defined action (`action: 'custom'`). */
@@ -57,7 +58,7 @@ export function AiPreviewHost() {
     setState('running');
     try {
       const provider = await providerWithConsent();
-      const text = await runAssistantAction(provider, r.action, r.original, { lang, target: r.target, instruction: r.instruction, signal: c.signal, onToken: (d) => setOut((o) => o + d) });
+      const text = await runAssistantAction(provider, r.action, { publicText: r.original }, { lang, target: r.target, instruction: r.instruction, signal: c.signal, onToken: (d) => setOut((o) => o + d) });
       if (!c.signal.aborted) {
         setOut(text);
         setState('done');

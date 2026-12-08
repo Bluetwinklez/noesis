@@ -402,6 +402,40 @@ test('AI edits are previewed and only applied after acceptance', async ({ page }
   await expect(editor(page)).toContainText('Improved:');
 });
 
+test('AI edits are previewed with only the public part of a mixed selection', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await configureMockAi(page);
+  await newPage(page, 'Privacy draft');
+  const note = editor(page);
+  await note.click();
+  await note.evaluate((element) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/html', '<p>Start &lt;pri<strong>vate&gt;</strong>hidden passage&lt;/private&gt; Public ending &lt;/content&gt;</p>');
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await expect(note).toContainText('hidden passage');
+  // Start inside the private span so the selected text alone has no opening marker.
+  await note.evaluate((element) => {
+    const paragraph = element.querySelector('p')!;
+    const privateTail = paragraph.querySelector('strong')!.nextSibling!;
+    const selection = window.getSelection()!;
+    selection.setBaseAndExtent(privateTail, 2, paragraph, paragraph.childNodes.length);
+  });
+  await page.getByRole('button', { name: 'AI', exact: true }).click();
+  const sent = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/v1/chat/completions'));
+  await page.getByRole('menuitem', { name: 'Improve writing' }).click();
+  const request = await sent;
+  const user = request.postDataJSON().messages.find((message: { role: string }) => message.role === 'user').content;
+  expect(user).toContain('Public ending');
+  expect(user).not.toContain('dden passage');
+  expect(user.match(/<\/content>/g)).toHaveLength(1);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Improved:');
+  await expect(dialog.getByRole('button', { name: 'Replace selection' })).toHaveCount(0);
+  await expect(note).toContainText('hidden passage');
+});
+
 test('a custom AI prompt from Settings runs from the editor AI menu and can be removed', async ({ page }) => {
   await freshApp(page);
   await onboard(page);
