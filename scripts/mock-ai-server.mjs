@@ -38,6 +38,10 @@ function answerFor(messages, json) {
   if (/Reply with the single word: OK/.test(text)) return 'OK';
   if (/<content>/.test(text)) {
     const body = text.match(/<content>\n([\s\S]*?)\n<\/content>/)?.[1] ?? '';
+    if (/suggest a short title/i.test(text)) {
+      const words = body.trim().split(/\s+/).filter(Boolean).slice(0, 4).join(' ');
+      return `"${words || 'Untitled Note'}."`;
+    }
     return `**Improved:** ${body.trim()}`;
   }
   if (sentence) return `According to the selected sources, ${sentence.charAt(0).toLowerCase()}${sentence.slice(1)} [1] This is also mentioned elsewhere [9].`;

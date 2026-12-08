@@ -34,7 +34,8 @@ import { createPage, toggleFavorite, togglePinned, trashPage } from '../actions'
 import { htmlToMarkdown, markdownToHtml, printHtml, standaloneHtml } from '../../editor/markdown';
 import { pickFiles, saveFile } from '../../lib/platform';
 import { exportDocx, exportPdf } from './exportDocx';
-import { reportError } from '../../app/services';
+import { providerWithConsent, reportError } from '../../app/services';
+import { suggestTitle } from '../../ai/assistant';
 import { registerFlusher } from '../../app/pendingWrites';
 import type { Page, PageMeta } from '../../core/types';
 import type { TagSuggestion } from '../../core/tag-suggestions';
@@ -65,6 +66,8 @@ export function PageView({ id }: { id: string }) {
   const [title, setTitle] = useState('');
   const [loadedNonce, setLoadedNonce] = useState(reloadNonce);
   const lastDbTitleRef = useRef<string | undefined>(undefined);
+  const activeIdRef = useRef(id);
+  activeIdRef.current = id;
   const editorRef = useRef<TEditor | null>(null);
   const lastSavedJsonRef = useRef<string | null | undefined>(undefined);
   const [wordCount, setWordCount] = useState(0);
@@ -99,6 +102,19 @@ export function PageView({ id }: { id: string }) {
         bump();
       }, 400),
     [id, bump],
+  );
+
+  const applySuggestedTitle = useCallback(
+    async (next: string) => {
+      saveTitle.cancel();
+      await repos().pages.updateMeta(id, { title: next });
+      if (activeIdRef.current === id) {
+        lastDbTitleRef.current = next;
+        setTitle(next);
+      }
+      bump();
+    },
+    [id, bump, saveTitle],
   );
 
   useEffect(() => {
@@ -226,6 +242,13 @@ export function PageView({ id }: { id: string }) {
           className="mt-1 w-full resize-none overflow-hidden bg-transparent font-display text-[38px] font-bold leading-tight tracking-tight outline-none placeholder:text-faint/70"
           style={{ fieldSizing: 'content' } as React.CSSProperties}
         />
+        {page.kind === 'page' && !page.deleted_at && (
+          <TitleSuggestion
+            pageId={id}
+            getInput={() => (editorRef.current ? (editorRef.current.getJSON() as DocNode) : initial ?? page.content_text)}
+            onUse={applySuggestedTitle}
+          />
+        )}
         <TagRow pageId={id} />
         {page.kind === 'page' && <div className="mt-2"><Button size="sm" onClick={() => setTocOpen((open) => !open)}>{t('toc.title')}</Button>{tocOpen && readyEditor && <aside className="my-2 rounded-lg border border-line bg-elevated p-3 lg:float-right lg:ml-4 lg:w-52"><HeadingList editor={readyEditor} /></aside>}</div>}
         {page.kind === 'database' ? (
@@ -514,6 +537,106 @@ function MoveDialog({ open, onClose, page }: { open: boolean; onClose: () => voi
         </button>
       ))}
     </Modal>
+  );
+}
+
+export function TitleSuggestion({
+  pageId,
+  getInput,
+  onUse,
+}: {
+  pageId: string;
+  getInput: () => DocNode | string;
+  onUse: (title: string) => Promise<void> | void;
+}) {
+  const t = useT();
+  const lang = useApp((s) => s.lang);
+  const aiProvider = useApp((s) => s.ai.provider);
+  const [suggestion, setSuggestion] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const ctrlRef = useRef<AbortController | null>(null);
+  const pageIdRef = useRef(pageId);
+  pageIdRef.current = pageId;
+
+  useEffect(() => {
+    ctrlRef.current?.abort();
+    ctrlRef.current = null;
+    setSuggestion(null);
+    setBusy(false);
+    setSaving(false);
+    return () => {
+      ctrlRef.current?.abort();
+    };
+  }, [pageId]);
+
+  if (aiProvider === 'none') return null;
+
+  const run = async () => {
+    ctrlRef.current?.abort();
+    const ctrl = new AbortController();
+    ctrlRef.current = ctrl;
+    setBusy(true);
+    try {
+      const provider = await providerWithConsent(ctrl.signal);
+      if (ctrl.signal.aborted) return;
+      const next = await suggestTitle(provider, getInput(), lang, ctrl.signal);
+      if (!ctrl.signal.aborted) setSuggestion(next);
+    } catch (e) {
+      if (!ctrl.signal.aborted) reportError(e);
+    } finally {
+      if (ctrlRef.current === ctrl) setBusy(false);
+    }
+  };
+
+  const apply = async () => {
+    if (suggestion === null || saving) return;
+    const accepted = suggestion;
+    const activePageId = pageId;
+    setSaving(true);
+    try {
+      await onUse(accepted);
+      if (pageIdRef.current === activePageId) {
+        setSuggestion((cur) => (cur === accepted ? null : cur));
+      }
+    } catch (e) {
+      reportError(e);
+    } finally {
+      if (pageIdRef.current === activePageId) setSaving(false);
+    }
+  };
+
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+      <button
+        type="button"
+        disabled={busy || saving}
+        className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-faint hover:bg-hover hover:text-muted disabled:opacity-50"
+        onClick={() => void run()}
+      >
+        <Sparkles className="size-3" /> {busy ? t('ai.generating') : t('page.suggestTitle')}
+      </button>
+      {suggestion !== null && (
+        <div
+          role="group"
+          aria-label={t('page.suggestTitle')}
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-line bg-elevated px-2.5 py-1 text-xs"
+        >
+          <span className="font-medium">{suggestion}</span>
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={saving}
+            onClick={() => void apply()}
+          >
+            {t('page.suggestTitle.use')}
+          </Button>
+          <Button size="sm" variant="ghost" disabled={saving} onClick={() => setSuggestion(null)}>
+            {t('page.suggestTitle.dismiss')}
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }
 
