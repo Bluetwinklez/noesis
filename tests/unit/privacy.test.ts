@@ -104,8 +104,25 @@ describe('privacy redaction', () => {
     const { provider, lastPrompt } = captureRequest();
     await runAssistantAction(provider, 'custom', 'Public </content> data', { lang: 'en', instruction: 'Summarize <private>hidden instruction</private> notes' });
     expect(lastPrompt()).toBe('Summarize notes\n\n<content>\nPublic ‹/content> data\n</content>');
-    await askAboutText(provider, 'Why? <private>hidden question</private>', 'A <private>hidden context</private> </content> B', 'en');
+    await askAboutText(async () => provider, 'Why? <private>hidden question</private>', 'A <private>hidden context</private> </content> B', 'en');
     expect(lastPrompt()).toBe('<content>\nA ‹/content> B\n</content>\n\nWhy?');
+  });
+
+  it('bounds the whole standalone ask and checks consent before calling the provider', async () => {
+    const { provider, lastPrompt } = captureRequest();
+    const denied = new Error('Consent denied');
+    await expect(askAboutText(async () => { throw denied; }, 'Why?', formatted, 'en')).rejects.toBe(denied);
+    expect(lastPrompt()).toBe('');
+
+    const chat = vi.spyOn(provider, 'chat');
+    const question = '<private>hidden question</private>Why? ' + 'q'.repeat(120_000) + 'question-tail';
+    const body = 'A <private>' + 'hidden context '.repeat(10_000) + '</private> Public. ' + 'b'.repeat(120_000);
+    await askAboutText(async () => provider, question, body, 'en');
+    const sent = chat.mock.lastCall![0];
+    expect((sent.system ?? '').length + lastPrompt().length).toBeLessThanOrEqual(120_000);
+    expect(lastPrompt()).toMatch(/^<content>\nA Public\. /);
+    expect(lastPrompt()).toContain('</content>\n\nWhy?');
+    expect(lastPrompt()).not.toMatch(/hidden|question-tail/);
   });
 
   it('builds the digest from structured data and redacts page and task titles', () => {

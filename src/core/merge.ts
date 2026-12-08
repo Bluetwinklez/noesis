@@ -1,4 +1,5 @@
 import { extractDoc, type DocNode } from './doc';
+import { redactDoc, redactPlainText } from './privacy';
 
 export const MAX_MERGED_HEADING_LEVEL = 4;
 
@@ -64,7 +65,8 @@ export function prepareSourceBlocks(doc: DocNode | null, sourceTitle: string): D
   if (blocks.length > 0 && blocks[0].type === 'heading') {
     const firstLevel = Number(blocks[0].attrs?.level ?? 1);
     const normTitle = normalizeHeadingText(sourceTitle);
-    if (firstLevel === 1 && normTitle.length > 0 && normalizeHeadingText(extractDoc(blocks[0]).text) === normTitle) {
+    const heading = extractDoc(blocks[0]).text;
+    if (firstLevel === 1 && normTitle.length > 0 && !/<\/?private>/i.test(heading) && normalizeHeadingText(heading) === normTitle) {
       blocks = blocks.slice(1);
     }
   }
@@ -72,6 +74,21 @@ export function prepareSourceBlocks(doc: DocNode | null, sourceTitle: string): D
     return [];
   }
   return blocks.map((b) => demoteHeadings(b));
+}
+
+function closePrivateSpans(blocks: DocNode[]): DocNode[] {
+  if (!blocks.length) return blocks;
+  const doc = { type: 'doc', content: blocks };
+  // Count possible openers, including markers split across formatted text nodes.
+  const maxDepth = JSON.stringify(doc).match(/</g)?.length ?? 0;
+  if (!maxDepth) return blocks;
+  const paragraph = (text: string): DocNode => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  // The first surviving probe character identifies the original depth using
+  // the same structured rules as MCP, including nested spans and linked labels.
+  const probe = paragraph('x</private>'.repeat(maxDepth) + 'x');
+  const redacted = redactDoc({ ...doc, content: [...blocks, probe] });
+  const depth = maxDepth + 1 - (redacted.content?.at(-1)?.content?.[0]?.text?.length ?? 0);
+  return depth ? [...blocks, paragraph('</private>'.repeat(depth))] : blocks;
 }
 
 /**
@@ -88,15 +105,17 @@ export function buildMergedDoc(
     targetBlocks = [];
   }
 
-  const combined: DocNode[] = [...targetBlocks];
+  const combined: DocNode[] = [...closePrivateSpans(targetBlocks)];
   for (const src of sources) {
-    const headingText = src.title.trim() || untitledLabel;
+    // Titles have their own privacy scope. A label cannot open or close a body span.
+    const headingText = (redactPlainText(src.title).trim() || redactPlainText(untitledLabel).trim() || 'Untitled')
+      .replace(/<\/?private>/gi, (marker) => '‹' + marker.slice(1));
     combined.push({
       type: 'heading',
       attrs: { level: 2 },
       content: [{ type: 'text', text: headingText }],
     });
-    combined.push(...prepareSourceBlocks(src.doc, src.title));
+    combined.push(...closePrivateSpans(prepareSourceBlocks(src.doc, src.title)));
   }
 
   return {

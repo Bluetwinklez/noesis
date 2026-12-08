@@ -52,6 +52,56 @@ export function markdownToHtml(md: string): string {
     .replace(/(^|[^\\$])\$([^$\n]{1,200}?)\$/g, (_m, pre, l) => `${pre}<span data-type="inline-math" data-latex="${escapeAttr(l)}"></span>`);
 }
 
+/** Keep private Markdown opaque during HTML parsing, then restore it as literal editor text. */
+export function privateMarkdownToHtml(md: string): string {
+  if (!/<\/?private>/i.test(md)) return markdownToHtml(md);
+  const spans: string[] = [];
+  const parts: string[] = [];
+  const prefix = `noesisprivatemarker${globalThis.crypto.randomUUID().replace(/-/g, '')}x`;
+  let cursor = 0;
+  let start = 0;
+  let depth = 0;
+  const protect = (end: number) => {
+    parts.push(md.slice(cursor, start), `${prefix}${spans.length}x`);
+    spans.push(md.slice(start, end));
+    cursor = end;
+  };
+  for (const marker of md.matchAll(/<\/?private>/gi)) {
+    if (depth === 0) start = marker.index;
+    if (marker[0][1] !== '/') depth++;
+    else if ((depth = Math.max(0, depth - 1)) === 0) protect(marker.index + marker[0].length);
+  }
+  if (depth) protect(md.length);
+  if (!spans.length) return markdownToHtml(md);
+  parts.push(md.slice(cursor));
+
+  const html = markdownToHtml(parts.join(''));
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  const re = new RegExp(`${prefix}(\\d+)x`, 'g');
+  const restored = new Set<number>();
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    node.textContent = node.textContent!.replace(re, (_marker, rawIndex: string) => {
+      const index = Number(rawIndex);
+      restored.add(index);
+      return spans[index];
+    });
+  }
+  // HTML, link destinations and math can consume a placeholder without creating
+  // a text node. Keep the proposal as plain text in that case.
+  if (restored.size !== spans.length || doc.body.innerHTML.includes(prefix)) {
+    const plain = doc.createDocumentFragment();
+    for (const line of md.split(/\r?\n/)) {
+      const p = doc.createElement('p');
+      p.textContent = line;
+      plain.appendChild(p);
+    }
+    doc.body.replaceChildren(plain);
+  }
+  return doc.body.innerHTML;
+}
+
 function escapeAttr(s: string) {
   return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
