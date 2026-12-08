@@ -1,10 +1,5 @@
-/**
- * Local, offline "unlinked mentions" link suggestions for a page.
- *
- * Scans the page text for whole-word, case-insensitive (Turkish-aware alongside default casing)
- * occurrences of other workspace page titles that are not linked yet. Nothing leaves the device
- * and no AI provider is needed.
- */
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { PAGE_LINK_PREFIX } from './doc';
 
 export interface LinkCandidate {
   id: string;
@@ -12,148 +7,249 @@ export interface LinkCandidate {
 }
 
 export interface LinkSuggestion extends LinkCandidate {
-  /** Number of whole-word occurrences found in the page text. */
   count: number;
 }
 
-/** Titles shorter than this are ignored to avoid noisy matches on short words. */
-export const MIN_LINK_TITLE_LENGTH = 3;
-
-const IGNORED_TITLES = new Set(['untitled', 'adsız']);
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+interface Range {
+  from: number;
+  to: number;
 }
 
-function lowerWithMap(text: string, mode: 'tr' | 'default'): { lowered: string; map: number[] } {
-  // Map Turkish dotted capital I (İ, U+0130) to single-unit 'i' in default mode so length stays 1:1.
-  const lowered = mode === 'tr' ? text.toLocaleLowerCase('tr') : text.replace(/\u0130/g, 'i').toLowerCase();
-  if (lowered.length === text.length) return { lowered, map: [] };
-  let out = '';
-  const map: number[] = [];
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    const lc = mode === 'tr' ? ch.toLocaleLowerCase('tr') : ch === '\u0130' ? 'i' : ch.toLowerCase();
-    for (let j = 0; j < lc.length; j++) map.push(i);
-    out += lc;
+interface LinkTextRange {
+  text: string;
+  from: number;
+  wordBefore: boolean;
+  wordAfter: boolean;
+}
+
+export const LINK_TEXT_LIMIT = 200_000;
+const MARKER_LOOKAHEAD = '</private>'.length;
+const IGNORED_TITLES = new Set(['untitled', 'ads\u0131z']);
+const WORD_START = /^[\p{L}\p{N}\p{M}]/u;
+const WORD_END = /[\p{L}\p{N}\p{M}]$/u;
+
+function publicText(
+  text: string,
+  from: number,
+  blocked: Range[],
+  privacy: { depth: number },
+): LinkTextRange[] {
+  // Scan the original text, including excluded marks, so an opening or closing
+  // marker split across formatting is still recognized.
+  let privateFrom = 0;
+  for (const marker of text.matchAll(/<\/?private>/gi)) {
+    if (marker[0][1] !== '/') {
+      if (privacy.depth++ === 0) privateFrom = marker.index;
+    } else {
+      const start = privacy.depth === 0 ? marker.index : privateFrom;
+      privacy.depth = Math.max(0, privacy.depth - 1);
+      if (privacy.depth === 0) blocked.push({ from: start, to: marker.index + marker[0].length });
+    }
   }
-  map.push(text.length);
-  return { lowered: out, map };
-}
+  if (privacy.depth) blocked.push({ from: privateFrom, to: text.length });
 
-function matchInLowered(
-  loweredText: string,
-  map: number[],
-  loweredTitle: string,
-): { from: number; to: number }[] {
-  if (!loweredTitle || !loweredText.includes(loweredTitle)) return [];
-  const re = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(loweredTitle)}(?![\\p{L}\\p{N}\\p{M}])`, 'gu');
-  const ranges: { from: number; to: number }[] = [];
-  for (let m = re.exec(loweredText); m !== null; m = re.exec(loweredText)) {
-    const start = m.index;
-    const end = start + m[0].length;
+  const ranges: LinkTextRange[] = [];
+  const addRange = (start: number, end: number) => {
+    if (start >= end) return;
     ranges.push({
-      from: map.length ? map[start] : start,
-      to: map.length ? map[end] : end,
+      text: text.slice(start, end),
+      from: from + start,
+      wordBefore: WORD_END.test(text.slice(Math.max(0, start - 2), start)),
+      wordAfter: WORD_START.test(text.slice(end, end + 2)),
     });
+  };
+
+  let start = 0;
+  for (const range of blocked.sort((a, b) => a.from - b.from)) {
+    addRange(start, range.from);
+    start = Math.max(start, range.to);
   }
+  addRange(start, text.length);
   return ranges;
 }
 
-function mergeRanges(
-  a: { from: number; to: number }[],
-  b: { from: number; to: number }[],
-): { from: number; to: number }[] {
-  if (!b.length) return a;
-  if (!a.length) return b;
-  const seen = new Set<number>();
-  const out: { from: number; to: number }[] = [];
-  for (const r of a) {
-    if (!seen.has(r.from)) {
-      seen.add(r.from);
-      out.push(r);
+/** Contiguous eligible text and its original ProseMirror positions. */
+export function eligibleLinkText(doc: ProseMirrorNode): LinkTextRange[] {
+  const scanTo = Math.min(doc.content.size, LINK_TEXT_LIMIT + MARKER_LOOKAHEAD);
+  const mentionType = doc.type.schema.nodes.pageMention;
+  const ranges: LinkTextRange[] = [];
+  const privacy = { depth: 0 };
+  doc.nodesBetween(0, scanTo, (block, pos) => {
+    if (!block.inlineContent) return !block.type.spec.code;
+
+    const canLink = mentionType && !block.type.spec.code && block.type.contentMatch.matchType(mentionType);
+    let from = pos + 1;
+    let text = '';
+    let blocked: Range[] = [];
+    const finishRun = () => {
+      if (!text) return;
+      const end = Math.max(0, LINK_TEXT_LIMIT - from);
+      if (end < text.length) blocked.push({ from: end, to: text.length });
+      for (const range of publicText(text, from, blocked, privacy)) ranges.push(range);
+      text = '';
+      blocked = [];
+    };
+
+    let childPos = from;
+    for (let i = 0; i < block.childCount && childPos < scanTo; i++) {
+      const child = block.child(i);
+      if (child.isText && child.text) {
+        if (!text) from = childPos;
+        const piece = child.text.slice(0, scanTo - childPos);
+        if (!canLink || child.marks.some((mark) => mark.type.name === 'link' || mark.type.name === 'code' || mark.type.spec.code)) {
+          blocked.push({ from: text.length, to: text.length + piece.length });
+        }
+        text += piece;
+      } else {
+        finishRun();
+      }
+      childPos += child.nodeSize;
+    }
+    finishRun();
+    return false;
+  });
+  return ranges;
+}
+
+export function linkedPageIds(doc: ProseMirrorNode): Set<string> {
+  const ids = new Set<string>();
+  doc.descendants((node) => {
+    if (node.type.name === 'pageMention' && typeof node.attrs.id === 'string') ids.add(node.attrs.id);
+    const href = node.marks.find((mark) => mark.type.name === 'link')?.attrs.href;
+    if (typeof href === 'string' && href.startsWith(PAGE_LINK_PREFIX)) ids.add(href.slice(PAGE_LINK_PREFIX.length));
+  });
+  return ids;
+}
+
+type Casing = 'default' | 'tr';
+
+function lower(text: string, casing: Casing): string {
+  return casing === 'tr' ? text.toLocaleLowerCase('tr') : text.replace(/\u0130/g, 'i').toLowerCase();
+}
+
+const graphemes = new Intl.Segmenter();
+
+function foldWithOffsets(text: string, normalized: string, casing: Casing) {
+  const folded = lower(normalized, casing);
+  if (normalized === text && folded.length === text.length) return { folded, offsets: null };
+
+  // Match in NFC but translate boundaries back to the source UTF-16 indices.
+  // A match cannot start or stop inside a grapheme whose length changed.
+  const offsets: (number | undefined)[] = [0];
+  let position = 0;
+  for (const { segment, index } of graphemes.segment(text)) {
+    const size = /^[\x00-\x7F]$/.test(segment) ? 1 : lower(segment.normalize('NFC'), casing).length;
+    if (size === segment.length) {
+      for (let i = 1; i < size; i++) offsets[position + i] = index + i;
+    }
+    position += size;
+    offsets[position] = index + segment.length;
+  }
+  return { folded, offsets };
+}
+
+interface TitleNode {
+  children: Map<string, TitleNode>;
+  candidates?: LinkCandidate[];
+}
+
+export class LinkTitleIndex {
+  private readonly roots: Record<Casing, TitleNode> = {
+    default: { children: new Map() },
+    tr: { children: new Map() },
+  };
+
+  constructor(candidates: readonly LinkCandidate[]) {
+    const seen = new Set<string>();
+    for (const candidate of candidates) {
+      if (seen.has(candidate.id)) continue;
+      seen.add(candidate.id);
+      const title = candidate.title.trim().normalize('NFC');
+      if (title.length < 3) continue;
+      const standard = lower(title, 'default');
+      const turkish = lower(title, 'tr');
+      if (IGNORED_TITLES.has(standard) || IGNORED_TITLES.has(turkish)) continue;
+      this.add(this.roots.default, standard, candidate);
+      this.add(this.roots.tr, turkish, candidate);
     }
   }
-  for (const r of b) {
-    if (!seen.has(r.from)) {
-      seen.add(r.from);
-      out.push(r);
+
+  private add(root: TitleNode, title: string, candidate: LinkCandidate) {
+    let node = root;
+    for (let i = 0; i < title.length; i++) {
+      const next = node.children.get(title[i]) ?? { children: new Map<string, TitleNode>() };
+      node.children.set(title[i], next);
+      node = next;
+    }
+    (node.candidates ??= []).push(candidate);
+  }
+
+  /** Visit word starts once per case folding, sharing title prefixes. */
+  private scan(ranges: readonly LinkTextRange[], found: (candidate: LinkCandidate, range: Range) => void) {
+    for (const range of ranges) {
+      const normalized = range.text.normalize('NFC');
+      for (const casing of ['default', 'tr'] as const) {
+        const root = this.roots[casing];
+        if (!root.children.size) continue;
+        const { folded, offsets } = foldWithOffsets(range.text, normalized, casing);
+        let start = 0;
+        let wordBefore = range.wordBefore;
+        for (const char of folded) {
+          const from = offsets ? offsets[start] : start;
+          if (!wordBefore && from !== undefined) {
+            let node = root.children.get(folded[start]);
+            for (let end = start + 1; node; end++) {
+              if (node.candidates && !(end === folded.length ? range.wordAfter : WORD_START.test(folded.slice(end, end + 2)))) {
+                const to = offsets ? offsets[end] : end;
+                if (to !== undefined) {
+                  for (const candidate of node.candidates) found(candidate, { from: range.from + from, to: range.from + to });
+                }
+              }
+              node = node.children.get(folded[end]);
+            }
+          }
+          wordBefore = WORD_START.test(char);
+          start += char.length;
+        }
+      }
     }
   }
-  return out.sort((x, y) => x.from - y.from);
-}
 
-function isIgnoredTitle(trimmed: string): boolean {
-  if (trimmed.length < MIN_LINK_TITLE_LENGTH) return true;
-  const tr = trimmed.toLocaleLowerCase('tr');
-  const def = trimmed.toLowerCase();
-  return IGNORED_TITLES.has(tr) || IGNORED_TITLES.has(def);
-}
-
-/**
- * Finds all whole-word, case-insensitive (Turkish + default) character ranges of `title` in `text`.
- * Ranges are UTF-16 offsets into the original `text`, sorted by start index.
- */
-export function findMentionRanges(text: string, title: string): { from: number; to: number }[] {
-  const trimmed = title.trim();
-  if (!text || isIgnoredTitle(trimmed)) return [];
-  const textTr = lowerWithMap(text, 'tr');
-  const textDef = lowerWithMap(text, 'default');
-  const titleTr = trimmed.toLocaleLowerCase('tr');
-  const titleDef = trimmed.replace(/\u0130/g, 'i').toLowerCase();
-  const rangesTr = matchInLowered(textTr.lowered, textTr.map, titleTr);
-  const rangesDef =
-    titleDef === titleTr && textDef.lowered === textTr.lowered
-      ? []
-      : matchInLowered(textDef.lowered, textDef.map, titleDef);
-  return mergeRanges(rangesTr, rangesDef);
-}
-
-/**
- * Finds other workspace pages whose title appears in `pageText` as a whole word but is not yet linked.
- *
- * @param pageText   plain text of the open page
- * @param linkedIds  ids to ignore (the page itself and already-linked target pages)
- * @param candidates candidate pages from the same workspace
- * @param limit      maximum suggestions to return (default 8)
- */
-export function suggestLinks(
-  pageText: string,
-  linkedIds: Iterable<string>,
-  candidates: LinkCandidate[],
-  limit = 8,
-): LinkSuggestion[] {
-  if (!pageText.trim() || limit <= 0 || !candidates.length) return [];
-
-  const skip = new Set(linkedIds);
-  const textTr = lowerWithMap(pageText, 'tr');
-  const textDef = lowerWithMap(pageText, 'default');
-  const sameText = textDef.lowered === textTr.lowered;
-
-  const out: LinkSuggestion[] = [];
-  for (const candidate of candidates) {
-    if (skip.has(candidate.id)) continue;
-    skip.add(candidate.id);
-    const trimmed = candidate.title.trim();
-    if (isIgnoredTitle(trimmed)) continue;
-
-    const titleTr = trimmed.toLocaleLowerCase('tr');
-    const titleDef = trimmed.replace(/\u0130/g, 'i').toLowerCase();
-    const rangesTr = matchInLowered(textTr.lowered, textTr.map, titleTr);
-    const rangesDef =
-      sameText && titleDef === titleTr ? [] : matchInLowered(textDef.lowered, textDef.map, titleDef);
-    const merged = mergeRanges(rangesTr, rangesDef);
-    if (!merged.length) continue;
-
-    out.push({ id: candidate.id, title: candidate.title, count: merged.length });
+  suggestions(ranges: readonly LinkTextRange[], linkedIds: Iterable<string>, limit = 8): LinkSuggestion[] {
+    if (limit <= 0) return [];
+    const linked = new Set(linkedIds);
+    const matches = new Map<LinkCandidate, Set<number>>();
+    this.scan(ranges, (candidate, { from }) => {
+      if (linked.has(candidate.id)) return;
+      let starts = matches.get(candidate);
+      if (!starts) matches.set(candidate, (starts = new Set()));
+      starts.add(from);
+    });
+    return [...matches].map(([candidate, starts]) => ({ ...candidate, count: starts.size }))
+      .sort((a, b) => b.title.trim().length - a.title.trim().length || b.count - a.count || a.title.localeCompare(b.title))
+      .slice(0, limit);
   }
 
-  return out
-    .sort(
-      (a, b) =>
-        b.title.trim().length - a.title.trim().length ||
-        b.count - a.count ||
-        a.title.localeCompare(b.title),
-    )
-    .slice(0, limit);
+  mentionRanges(ranges: readonly LinkTextRange[]): Range[] {
+    const matches = new Map<number, Range>();
+    this.scan(ranges, (_, range) => {
+      if (!matches.has(range.from)) matches.set(range.from, range);
+    });
+    return [...matches.values()].sort((a, b) => a.from - b.from);
+  }
+}
+
+function plainLinkText(text: string): LinkTextRange[] {
+  const excerpt = text.slice(0, LINK_TEXT_LIMIT + MARKER_LOOKAHEAD);
+  const blocked = excerpt.length > LINK_TEXT_LIMIT ? [{ from: LINK_TEXT_LIMIT, to: excerpt.length }] : [];
+  return publicText(excerpt, 0, blocked, { depth: 0 });
+}
+
+/** Whole-word mention ranges in original UTF-16 or ProseMirror positions. */
+export function findMentionRanges(text: string | readonly LinkTextRange[], title: string): Range[] {
+  return new LinkTitleIndex([{ id: '', title }]).mentionRanges(typeof text === 'string' ? plainLinkText(text) : text);
+}
+
+export function suggestLinks(pageText: string, linkedIds: Iterable<string>, candidates: LinkCandidate[], limit = 8): LinkSuggestion[] {
+  return new LinkTitleIndex(candidates).suggestions(plainLinkText(pageText), linkedIds, limit);
 }

@@ -138,6 +138,8 @@ export const tr: Record<keyof typeof en, string> = {
   'page.backlinks': 'Geri bağlantılar',
   'page.noBacklinks': 'Henüz bu sayfaya bağlantı veren sayfa yok.',
   'page.linkSuggestions': 'Bağlantı önerileri',
+  'page.linkSuggestions.refresh': 'Önerileri yenile',
+  'page.linkSuggestions.none': 'Bağlanmamış sayfa adı bulunamadı.',
   'page.linkSuggestions.link': 'Bağla',
   'page.linkSuggestions.linkPage': '{title} sayfasına bağla',
   'page.linkSuggestions.count': '{n} bahsetme',

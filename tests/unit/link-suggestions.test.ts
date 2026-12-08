@@ -1,9 +1,35 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { Schema } from '@tiptap/pm/model';
 import type { Repos } from '../../src/core/store';
-import { findMentionRanges, suggestLinks } from '../../src/core/link-suggestions';
+import type { DocNode } from '../../src/core/doc';
+import { eligibleLinkText, findMentionRanges, linkedPageIds, LinkTitleIndex, LINK_TEXT_LIMIT, suggestLinks } from '../../src/core/link-suggestions';
 import { memoryStore } from '../helpers';
 
+const schema = new Schema({
+  nodes: {
+    doc: { content: 'block+' },
+    paragraph: { group: 'block', content: 'inline*' },
+    codeBlock: { group: 'block', content: 'text*', code: true, marks: '' },
+    text: { group: 'inline' },
+    pageMention: { group: 'inline', inline: true, atom: true, attrs: { id: {}, label: {} } },
+  },
+  marks: { bold: {}, code: { code: true }, link: { attrs: { href: {} } } },
+});
+
+const textNode = (text: string, ...marks: NonNullable<DocNode['marks']>): DocNode => ({ type: 'text', text, marks });
+const paragraph = (...content: DocNode[]): DocNode => ({ type: 'paragraph', content });
+const documentWith = (...content: DocNode[]) => schema.nodeFromJSON({ type: 'doc', content });
+
 describe('suggestLinks (local, offline)', () => {
+  it('matches NFC-equivalent titles and returns offsets into the original UTF-16 text', () => {
+    const pasted = '🧭 I\u0307stanbul and Évreux';
+    expect(findMentionRanges(pasted, 'İstanbul')).toEqual([{ from: 3, to: 12 }]);
+    expect(findMentionRanges(pasted, 'E\u0301vreux')).toEqual([{ from: 17, to: 23 }]);
+    expect(suggestLinks(pasted, [], [{ id: 'city', title: 'İstanbul' }])).toEqual([
+      { id: 'city', title: 'İstanbul', count: 1 },
+    ]);
+  });
+
   it('finds whole-word case-insensitive mentions and counts occurrences', () => {
     const candidates = [
       { id: 'p-paris', title: 'Paris' },
@@ -105,7 +131,58 @@ describe('suggestLinks (local, offline)', () => {
   });
 });
 
-describe('PageRepo.suggestLinks', () => {
+describe('eligible editor text', () => {
+  it('excludes case-insensitive private markers and spans across marks and blocks', () => {
+    const doc = documentWith(
+      paragraph(textNode('<PRI'), textNode('VATE>', { type: 'bold' }), textNode(' Project Atlas')),
+      paragraph(textNode('Project Atlas </private> Project Atlas </PRIVATE>')),
+      paragraph(textNode('<private> Project Atlas')),
+      paragraph(textNode('Project Atlas')),
+    );
+    const ranges = eligibleLinkText(doc);
+    const index = new LinkTitleIndex([{ id: 'private', title: 'private' }, { id: 'atlas', title: 'Project Atlas' }]);
+    expect(index.suggestions(ranges, [])).toEqual([{ id: 'atlas', title: 'Project Atlas', count: 1 }]);
+    expect(findMentionRanges(ranges, 'private')).toEqual([]);
+    const [match] = findMentionRanges(ranges, 'Project Atlas');
+    expect(match.from).toBe(doc.child(0).nodeSize + 1 + 'Project Atlas </private> '.length);
+  });
+
+  it('excludes code, inline code, hyperlinks and mentions and respects boundaries at excluded nodes', () => {
+    const linked = { type: 'link', attrs: { href: 'noesis://page/linked' } };
+    const doc = documentWith(
+      { type: 'codeBlock', content: [textNode('Project Atlas')] },
+      paragraph(textNode('Project Atlas', { type: 'code' })),
+      paragraph(textNode('Project Atlas', linked)),
+      paragraph({ type: 'pageMention', attrs: { id: 'mentioned', label: 'Project Atlas' } }),
+      paragraph(textNode('my', linked), textNode('Project Atlas')),
+      paragraph(textNode('Project ')),
+      paragraph(textNode('Atlas')),
+    );
+    const ranges = eligibleLinkText(doc);
+    expect(new LinkTitleIndex([{ id: 'atlas', title: 'Project Atlas' }]).suggestions(ranges, [])).toEqual([]);
+    expect(findMentionRanges(ranges, 'Project Atlas')).toEqual([]);
+    expect(linkedPageIds(doc)).toEqual(new Set(['linked', 'mentioned']));
+  });
+
+  it('finds the first occurrence across formatting with ProseMirror offsets', () => {
+    const doc = documentWith(paragraph(textNode('See '), textNode('Project', { type: 'bold' }), textNode(' Atlas and Project Atlas')));
+    const ranges = eligibleLinkText(doc);
+    expect(new LinkTitleIndex([{ id: 'atlas', title: 'Project Atlas' }]).suggestions(ranges, [])[0]?.count).toBe(2);
+    expect(findMentionRanges(ranges, 'Project Atlas')).toEqual([{ from: 5, to: 18 }, { from: 23, to: 36 }]);
+  });
+
+  it('caps matching while retaining the context needed to reject a partial word at the cutoff', () => {
+    const candidates = Array.from({ length: 5_000 }, (_, id) => ({ id: String(id), title: `Project ${id}` }));
+    const filler = ' '.repeat(LINK_TEXT_LIMIT - 'Project 42'.length);
+    expect(suggestLinks(`${filler}Project 420 and Project 42`, [], candidates)).toEqual([]);
+    const doc = documentWith(paragraph(textNode(`Project 42${filler}Project 43`)));
+    expect(new LinkTitleIndex(candidates).suggestions(eligibleLinkText(doc), [])).toEqual([
+      { id: '42', title: 'Project 42', count: 1 },
+    ]);
+  });
+});
+
+describe('PageRepo.linkTitleIndex', () => {
   let s: Repos;
   let ws: string;
 
@@ -147,8 +224,17 @@ describe('PageRepo.suggestLinks', () => {
       },
     });
 
-    const out = await s.pages.suggestLinks(source.id);
+    const doc = schema.nodeFromJSON(JSON.parse(source.content_json!));
+    const ranges = eligibleLinkText(doc);
+    const linkedIds = linkedPageIds(doc).add(source.id);
+    const index = await s.pages.linkTitleIndex(source.id);
+    const out = index.suggestions(ranges, linkedIds);
     expect(out).toEqual([{ id: istanbul.id, title: 'İstanbul', count: 1 }]);
-    expect(await s.pages.suggestLinks('missing-id')).toEqual([]);
+    expect(await s.pages.linkTitleIndex(source.id)).toBe(index);
+    await s.pages.updateMeta(istanbul.id, { title: 'Journal' });
+    const refreshed = await s.pages.linkTitleIndex(source.id);
+    expect(refreshed).not.toBe(index);
+    expect(refreshed.suggestions(ranges, linkedIds)).toEqual([{ id: istanbul.id, title: 'Journal', count: 1 }]);
+    expect((await s.pages.linkTitleIndex('missing-id')).suggestions(ranges, linkedIds)).toEqual([]);
   });
 });

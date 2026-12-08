@@ -136,6 +136,8 @@ export const en = {
   'page.backlinks': 'Backlinks',
   'page.noBacklinks': 'No pages link here yet.',
   'page.linkSuggestions': 'Link suggestions',
+  'page.linkSuggestions.refresh': 'Refresh suggestions',
+  'page.linkSuggestions.none': 'No unlinked mentions found.',
   'page.linkSuggestions.link': 'Link',
   'page.linkSuggestions.linkPage': 'Link {title}',
   'page.linkSuggestions.count': '{n} {n|mention|mentions}',

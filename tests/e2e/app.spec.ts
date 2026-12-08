@@ -1780,25 +1780,53 @@ test('link suggestions find unlinked mentions offline and replace the first occu
   await flush();
 
   await newPage(page, 'Lisbon');
-  await editor(page).fill('Notes about Lisbon.');
-  await flush();
+  await newPage(page, 'private');
+  await newPage(page, 'Project Atlas');
 
   await newPage(page, 'Travel plan');
-  await editor(page).fill('Start in istanbul and visit istanbul museums next week.');
-  await flush();
+  const pasteNote = async () => {
+    await editor(page).fill('');
+    await editor(page).evaluate((element) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/html',
+        '<p>Start in <strong>I</strong>\u0307stanbul and visit istanbul museums next week.</p>' +
+        '<pre><code>Lisbon</code></pre>' +
+        '<p><a href="https://example.com/atlas">Project Atlas</a></p>' +
+        '<p>&lt;private&gt; confidential text &lt;/private&gt; private</p>');
+      element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    });
+  };
+  await pasteNote();
+  await expect(editor(page).locator('pre')).toHaveText('Lisbon');
 
   const suggestions = page.getByRole('region', { name: 'Link suggestions' });
-  await expect(suggestions).toBeVisible();
+  await suggestions.getByRole('button', { name: 'Link suggestions' }).click();
   await expect(suggestions.getByText('İstanbul')).toBeVisible();
   await expect(suggestions.getByText('2 mentions')).toBeVisible();
   await expect(suggestions.getByText('Lisbon')).toHaveCount(0);
+  await expect(suggestions.getByText('Project Atlas')).toHaveCount(0);
 
-  await suggestions.getByRole('button', { name: 'Link İstanbul' }).click();
+  const privateLink = suggestions.getByRole('button', { name: 'Link private', exact: true });
+  await expect(privateLink.locator('..')).toContainText('1 mention');
+  await privateLink.click();
   const mention = editor(page).locator('[data-type="page-mention"]');
+  await expect(mention).toHaveText('private');
+  await expect(editor(page)).toContainText('<private> confidential text </private>');
+
+  await editor(page).fill('Keep this selection intact.');
+  await editor(page).press('Control+a');
+  await flush();
+  await suggestions.getByRole('button', { name: 'Link İstanbul' }).click();
+  await expect(editor(page)).toHaveText('Keep this selection intact.');
+  await expect(suggestions.getByText('No unlinked mentions found.')).toBeVisible();
+
+  await pasteNote();
+  await suggestions.getByRole('button', { name: 'Refresh suggestions' }).click();
+  await suggestions.getByRole('button', { name: 'Link İstanbul' }).click();
   await expect(mention).toHaveCount(1);
   await expect(mention).toContainText('İstanbul');
-  await expect(editor(page)).toContainText('and visit istanbul museums next week.');
-  await expect(suggestions).toHaveCount(0);
+  await expect(editor(page).locator('p').first()).toHaveText('Start in İstanbul and visit istanbul museums next week.');
+  await expect(suggestions.getByRole('button', { name: 'Link İstanbul' })).toHaveCount(0);
 
   await flush();
   await page.getByRole('treeitem', { name: /İstanbul/ }).click();
