@@ -34,7 +34,8 @@ import { createPage, toggleFavorite, togglePinned, trashPage } from '../actions'
 import { htmlToMarkdown, markdownToHtml, printHtml, standaloneHtml } from '../../editor/markdown';
 import { pickFiles, saveFile } from '../../lib/platform';
 import { exportDocx, exportPdf } from './exportDocx';
-import { reportError } from '../../app/services';
+import { providerWithConsent, reportError } from '../../app/services';
+import { suggestTitle } from '../../ai/assistant';
 import { registerFlusher } from '../../app/pendingWrites';
 import type { Page, PageMeta } from '../../core/types';
 import type { TagSuggestion } from '../../core/tag-suggestions';
@@ -225,6 +226,16 @@ export function PageView({ id }: { id: string }) {
           className="mt-1 w-full resize-none overflow-hidden bg-transparent font-display text-[38px] font-bold leading-tight tracking-tight outline-none placeholder:text-faint/70"
           style={{ fieldSizing: 'content' } as React.CSSProperties}
         />
+        {page.kind === 'page' && !page.deleted_at && (
+          <TitleSuggestion
+            pageId={id}
+            getText={() => editorRef.current?.getText() ?? page.content_text}
+            onUse={(next) => {
+              setTitle(next);
+              saveTitle(next);
+            }}
+          />
+        )}
         <TagRow pageId={id} />
         {page.kind === 'page' && <div className="mt-2"><Button size="sm" onClick={() => setTocOpen((open) => !open)}>{t('toc.title')}</Button>{tocOpen && readyEditor && <aside className="my-2 rounded-lg border border-line bg-elevated p-3 lg:float-right lg:ml-4 lg:w-52"><HeadingList editor={readyEditor} /></aside>}</div>}
         {page.kind === 'database' ? (
@@ -510,6 +521,86 @@ function MoveDialog({ open, onClose, page }: { open: boolean; onClose: () => voi
         </button>
       ))}
     </Modal>
+  );
+}
+
+function TitleSuggestion({
+  pageId,
+  getText,
+  onUse,
+}: {
+  pageId: string;
+  getText: () => string;
+  onUse: (title: string) => void;
+}) {
+  const t = useT();
+  const lang = useApp((s) => s.lang);
+  const aiProvider = useApp((s) => s.ai.provider);
+  const [suggestion, setSuggestion] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const ctrlRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    ctrlRef.current?.abort();
+    ctrlRef.current = null;
+    setSuggestion(null);
+    setBusy(false);
+    return () => {
+      ctrlRef.current?.abort();
+    };
+  }, [pageId]);
+
+  if (aiProvider === 'none') return null;
+
+  const run = async () => {
+    ctrlRef.current?.abort();
+    const ctrl = new AbortController();
+    ctrlRef.current = ctrl;
+    setBusy(true);
+    try {
+      const provider = await providerWithConsent();
+      const next = await suggestTitle(provider, getText(), lang, ctrl.signal);
+      if (!ctrl.signal.aborted) setSuggestion(next);
+    } catch (e) {
+      if (!ctrl.signal.aborted) reportError(e);
+    } finally {
+      if (ctrlRef.current === ctrl) setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+      <button
+        type="button"
+        disabled={busy}
+        className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-faint hover:bg-hover hover:text-muted disabled:opacity-50"
+        onClick={() => void run()}
+      >
+        <Sparkles className="size-3" /> {busy ? t('ai.generating') : t('page.suggestTitle')}
+      </button>
+      {suggestion !== null && (
+        <div
+          role="group"
+          aria-label={t('page.suggestTitle')}
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-line bg-elevated px-2.5 py-1 text-xs"
+        >
+          <span className="font-medium">{suggestion}</span>
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={() => {
+              onUse(suggestion);
+              setSuggestion(null);
+            }}
+          >
+            {t('page.suggestTitle.use')}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setSuggestion(null)}>
+            {t('page.suggestTitle.dismiss')}
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }
 

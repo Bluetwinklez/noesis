@@ -1764,3 +1764,40 @@ test('tag suggestions come from similar tagged pages, offline, and are added onl
   await expect(page.getByRole('button', { name: 'Remove tag cooking' })).toBeVisible();
   await expect(suggestions.getByRole('button', { name: 'Add tag cooking' })).toHaveCount(0);
 });
+
+test('AI title suggestion appears only when configured and updates the title only on Use', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  const initialTitle = page.getByLabel('Page title');
+  await expect(initialTitle).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Suggest title' })).toHaveCount(0);
+
+  await configureMockAi(page);
+
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  const titleInput = page.getByLabel('Page title');
+  await expect(titleInput).toHaveValue('');
+  await editor(page).fill('Quarterly budget review for northern warehouses and logistics.');
+
+  const suggestBtn = page.getByRole('button', { name: 'Suggest title' });
+  await expect(suggestBtn).toBeVisible();
+  await suggestBtn.click();
+
+  const suggestion = page.getByRole('group', { name: 'Suggest title' });
+  await expect(suggestion).toBeVisible({ timeout: 20_000 });
+  await expect(suggestion).toContainText('Quarterly budget review for');
+  // Title must remain unchanged until the user explicitly accepts the suggestion.
+  await expect(titleInput).toHaveValue('');
+
+  await suggestion.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(suggestion).toHaveCount(0);
+  await expect(titleInput).toHaveValue('');
+
+  await suggestBtn.click();
+  await expect(suggestion).toBeVisible({ timeout: 20_000 });
+  await suggestion.getByRole('button', { name: 'Use' }).click();
+  await expect(titleInput).toHaveValue('Quarterly budget review for');
+  await expect(suggestion).toHaveCount(0);
+});
