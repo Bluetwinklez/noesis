@@ -1,4 +1,5 @@
 import { suggestTags, TAG_TEXT_LIMIT, type TagSuggestion } from '../tag-suggestions';
+import { LinkTitleIndex, type LinkCandidate } from '../link-suggestions';
 import type { Database, Executor } from '../db/driver';
 import { extractDoc, type DocNode } from '../doc';
 import { rewriteDocPageLinks } from '../duplicates';
@@ -744,6 +745,25 @@ ${row.content_text}` })),
       own,
       limit,
     );
+  }
+
+  private linkIndexCache?: { candidates: LinkCandidate[]; index: LinkTitleIndex };
+
+  /** Refresh titles on demand and reuse the index while the workspace titles are unchanged. */
+  async linkTitleIndex(pageId: string): Promise<LinkTitleIndex> {
+    const candidates = await this.db.all<LinkCandidate>(
+      `SELECT id, title FROM pages
+        WHERE workspace_id = (SELECT workspace_id FROM pages WHERE id = ? AND deleted_at IS NULL)
+          AND deleted_at IS NULL AND archived_at IS NULL AND is_template = 0
+        ORDER BY id`,
+      [pageId],
+    );
+    const cached = this.linkIndexCache;
+    if (cached?.candidates.length === candidates.length && candidates.every(({ id, title }, i) =>
+      id === cached.candidates[i].id && title === cached.candidates[i].title)) return cached.index;
+    const index = new LinkTitleIndex(candidates);
+    this.linkIndexCache = { candidates, index };
+    return index;
   }
 
   pagesWithTag(tagId: string) {

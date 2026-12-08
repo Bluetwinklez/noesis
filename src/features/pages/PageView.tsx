@@ -38,6 +38,7 @@ import { reportError } from '../../app/services';
 import { registerFlusher } from '../../app/pendingWrites';
 import type { Page, PageMeta } from '../../core/types';
 import type { TagSuggestion } from '../../core/tag-suggestions';
+import { eligibleLinkText, findMentionRanges, linkedPageIds, type LinkSuggestion } from '../../core/link-suggestions';
 import { localHashEmbed, cosine } from '../../search/vectors';
 import { openAiPreview } from '../ai/AiPreview';
 import { HeadingList } from '../../editor/table-of-contents';
@@ -249,6 +250,9 @@ export function PageView({ id }: { id: string }) {
         )}
         <SubPages pageId={id} />
         <Backlinks pageId={id} />
+        {page.kind === 'page' && !page.deleted_at && (
+          <LinkSuggestions key={`${id}:${loadedNonce}`} pageId={id} editor={readyEditor} />
+        )}
         <RelatedNotes page={page} />
       </div>
     </div>
@@ -624,6 +628,92 @@ function Backlinks({ pageId }: { pageId: string }) {
   const { data } = useAsync(() => repos().pages.backlinks(pageId), [pageId, version]);
   if (!data?.length) return null;
   return <PageLinkList title={`${t('page.backlinks')} · ${data.length}`} pages={data} extra={<Link2 className="size-3.5" />} />;
+}
+
+function LinkSuggestions({ pageId, editor }: { pageId: string; editor: TEditor | null }) {
+  const t = useT();
+  const navigate = useApp((s) => s.navigate);
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [items, setItems] = useState<LinkSuggestion[]>([]);
+
+  const refresh = async () => {
+    if (!editor || editor.isDestroyed) return;
+    setLoading(true);
+    setItems([]);
+    try {
+      const index = await repos().pages.linkTitleIndex(pageId);
+      if (editor.isDestroyed) return;
+      const { doc } = editor.state;
+      const linked = linkedPageIds(doc);
+      linked.add(pageId);
+      setItems(index.suggestions(eligibleLinkText(doc), linked));
+    } catch (e) {
+      reportError(e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const linkOne = (suggestion: LinkSuggestion) => {
+    if (!editor || editor.isDestroyed || !editor.isEditable) return;
+    const { doc } = editor.state;
+    const [range] = findMentionRanges(eligibleLinkText(doc), suggestion.title);
+    if (!range || linkedPageIds(doc).has(suggestion.id)) {
+      void refresh();
+      return;
+    }
+    const inserted = editor.chain().insertContentAt(range, {
+      type: 'pageMention',
+      attrs: { id: suggestion.id, label: suggestion.title },
+    }).focus().run();
+    if (inserted) setItems((current) => current.filter((item) => item.id !== suggestion.id));
+    else void refresh();
+  };
+
+  return (
+    <section className="mt-10 border-t border-line pt-4" aria-label={t('page.linkSuggestions')}>
+      <div className="mb-2 flex items-center justify-between">
+        <Button
+          size="sm"
+          aria-expanded={open}
+          disabled={loading || !editor}
+          onClick={() => {
+            setOpen(!open);
+            if (!open) void refresh();
+          }}
+        >
+          <Link2 className="size-3.5" /> {t('page.linkSuggestions')}
+        </Button>
+        {open && (
+          <Button size="sm" disabled={loading} onClick={() => void refresh()}>
+            {t('page.linkSuggestions.refresh')}
+          </Button>
+        )}
+      </div>
+      {open && (
+        <div className="space-y-1" aria-busy={loading}>
+          {loading && <Spinner />}
+          {!loading && !items.length && <p className="text-xs text-muted">{t('page.linkSuggestions.none')}</p>}
+          {items.map((it) => (
+            <div key={it.id} className="flex items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-hover">
+              <button
+                className="flex min-w-0 flex-1 items-center gap-2 text-left hover:underline"
+                onClick={() => navigate({ name: 'page', id: it.id })}
+              >
+                <FileText className="size-4 shrink-0 text-muted" />
+                <span className="truncate">{it.title}</span>
+              </button>
+              <span className="text-xs text-faint">{t('page.linkSuggestions.count', { n: it.count })}</span>
+              <Button size="sm" onClick={() => linkOne(it)} aria-label={t('page.linkSuggestions.linkPage', { title: it.title })}>
+                {t('page.linkSuggestions.link')}
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
 }
 
 /** Local, offline similarity suggestions; links are only stored after approval. */

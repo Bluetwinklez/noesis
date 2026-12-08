@@ -1772,3 +1772,73 @@ test('tag suggestions come from similar tagged pages, offline, and are added onl
   await expect(page.getByRole('button', { name: 'Remove tag cooking' })).toBeVisible();
   await expect(suggestions.getByRole('button', { name: 'Add tag cooking' })).toHaveCount(0);
 });
+
+test('link suggestions find unlinked mentions offline and replace the first occurrence with a page link', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  const flush = () =>
+    page.evaluate(async () => {
+      const modulePath = '/src/app/pendingWrites.ts';
+      const pending = await import(/* @vite-ignore */ modulePath);
+      await pending.flushAllWrites();
+    });
+
+  await newPage(page, 'İstanbul');
+  await editor(page).fill('Notes about the city.');
+  await flush();
+
+  await newPage(page, 'Lisbon');
+  await newPage(page, 'private');
+  await newPage(page, 'Project Atlas');
+
+  await newPage(page, 'Travel plan');
+  const pasteNote = async () => {
+    await editor(page).fill('');
+    await editor(page).evaluate((element) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/html',
+        '<p>Start in <strong>I</strong>\u0307stanbul and visit istanbul museums next week.</p>' +
+        '<pre><code>Lisbon</code></pre>' +
+        '<p><a href="https://example.com/atlas">Project Atlas</a></p>' +
+        '<p>&lt;private&gt; confidential text &lt;/private&gt; private</p>');
+      element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    });
+  };
+  await pasteNote();
+  await expect(editor(page).locator('pre')).toHaveText('Lisbon');
+
+  const suggestions = page.getByRole('region', { name: 'Link suggestions' });
+  await suggestions.getByRole('button', { name: 'Link suggestions' }).click();
+  await expect(suggestions.getByText('İstanbul')).toBeVisible();
+  await expect(suggestions.getByText('2 mentions')).toBeVisible();
+  await expect(suggestions.getByText('Lisbon')).toHaveCount(0);
+  await expect(suggestions.getByText('Project Atlas')).toHaveCount(0);
+
+  const privateLink = suggestions.getByRole('button', { name: 'Link private', exact: true });
+  await expect(privateLink.locator('..')).toContainText('1 mention');
+  await privateLink.click();
+  const mention = editor(page).locator('[data-type="page-mention"]');
+  await expect(mention).toHaveText('private');
+  await expect(editor(page)).toContainText('<private> confidential text </private>');
+
+  await editor(page).fill('Keep this selection intact.');
+  await editor(page).press('Control+a');
+  await flush();
+  await suggestions.getByRole('button', { name: 'Link İstanbul' }).click();
+  await expect(editor(page)).toHaveText('Keep this selection intact.');
+  await expect(suggestions.getByText('No unlinked mentions found.')).toBeVisible();
+
+  await pasteNote();
+  await suggestions.getByRole('button', { name: 'Refresh suggestions' }).click();
+  await suggestions.getByRole('button', { name: 'Link İstanbul' }).click();
+  await expect(mention).toHaveCount(1);
+  await expect(mention).toContainText('İstanbul');
+  await expect(editor(page).locator('p').first()).toHaveText('Start in İstanbul and visit istanbul museums next week.');
+  await expect(suggestions.getByRole('button', { name: 'Link İstanbul' })).toHaveCount(0);
+
+  await flush();
+  await page.getByRole('treeitem', { name: /İstanbul/ }).click();
+  const backlinksHeading = page.getByRole('heading', { name: 'Backlinks · 1' });
+  await expect(backlinksHeading).toBeVisible();
+  await expect(backlinksHeading.locator('..').getByRole('button', { name: /Travel plan/ })).toBeVisible();
+});

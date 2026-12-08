@@ -10,6 +10,13 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### Local unlinked-mention link suggestions (unreleased)
+
+- Pure module `src/core/link-suggestions.ts` (`suggestLinks`, `findMentionRanges`): whole-word Unicode letter/digit matching, case-insensitive with Turkish `toLocaleLowerCase('tr')` alongside default lowercasing, ignores titles shorter than 3 chars and `"Untitled"`/`"Adsız"`, excludes self/linked IDs, and sorts by longer title first, then occurrence count and title.
+- `PageRepo.suggestLinks` (`src/core/repos/pages.ts`): workspace-scoped, excludes trashed/archived/template pages and already-linked targets in `page_links`.
+- `LinkSuggestions` UI in `src/features/pages/PageView.tsx` with English and Turkish strings (`src/i18n/en.ts`, `src/i18n/tr.ts`): lists unlinked mentions in the backlinks/related area and replaces the first unlinked occurrence in the TipTap editor with a `pageMention` node (falling back to inserting at cursor if split across marks).
+- Unit tests in `tests/unit/link-suggestions.test.ts` and Playwright E2E scenario in `tests/e2e/app.spec.ts`. Automated verification run pending by coordinator.
+
 ### Sync core, phase 1 part 1 (unreleased)
 
 - Schema v11 (`sync_change_log`): change-log tables and per-field triggers generated from the frozen `SYNC_TABLES_V11` list in `src/core/db/migrations.ts`; triggers record while `sync_meta.mode` is `'on'` or `'paused'` (not while `'off'`). `pages.content_text` and `page_links` are derived per PC and do not sync.
