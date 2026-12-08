@@ -2,16 +2,61 @@ import { useEffect, useRef, useState } from 'react';
 import { Download, Headphones, Pause, Play, Square, Trash2, Info } from 'lucide-react';
 import { repos, useApp, wsId } from '../../app/state';
 import { useT } from '../../i18n';
-import { Button, IconButton, Input, Select, Spinner, useAsync, cx } from '../../components/ui';
+import { Button, IconButton, Input, Modal, Select, Spinner, useAsync, cx } from '../../components/ui';
 import { activeProvider, errorMessage, providerWithConsent } from '../../app/services';
 import { generateAudioScript, type AudioLength, type SourceDoc } from '../../ai/assistant';
 import { blobStore, saveFile } from '../../lib/platform';
 import { sha256Hex } from '../../lib/util';
-import type { AudioOverview, Source } from '../../core/types';
+import type { AudioLine, AudioOverview, Source } from '../../core/types';
 import type { SourceCoverage, StudioPreparation } from '../../ai/studio-context';
 import { StudioCoverage } from './StudioCoverage';
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
+export const MAX_AUDIO_SCRIPT_LINES = 60;
+export const MAX_AUDIO_SCRIPT_CHARS = 12_000;
+
+export function capAudioScript(
+  lines: AudioLine[],
+  maxLines = MAX_AUDIO_SCRIPT_LINES,
+  maxChars = MAX_AUDIO_SCRIPT_CHARS,
+): { script: AudioLine[]; truncated: boolean } {
+  const script: AudioLine[] = [];
+  let chars = 0;
+  let truncated = false;
+  for (const line of lines) {
+    const text = line.text.trim();
+    if (!text) continue;
+    if (script.length >= maxLines) {
+      truncated = true;
+      break;
+    }
+    const remaining = maxChars - chars;
+    if (remaining <= 0) {
+      truncated = true;
+      break;
+    }
+    if (text.length > remaining) {
+      const clipped = text.slice(0, remaining).trimEnd();
+      if (clipped) script.push({ speaker: line.speaker, text: clipped });
+      chars = maxChars;
+      truncated = true;
+      break;
+    }
+    script.push({ speaker: line.speaker, text });
+    chars += text.length;
+  }
+  return { script, truncated };
+}
+
+interface AudioDraft {
+  script: AudioLine[];
+  truncated: boolean;
+  language: string;
+  length: AudioLength;
+  format: 'narration' | 'dialogue';
+  sourceIds: string[];
+  coverage: SourceCoverage[];
+}
 
 export function AudioStudio({ notebookId, selected, loadDocs }: { notebookId: string; selected: Source[]; loadDocs: () => Promise<SourceDoc[]> }) {
   const t = useT();
@@ -27,12 +72,19 @@ export function AudioStudio({ notebookId, selected, loadDocs }: { notebookId: st
   const [coverage, setCoverage] = useState<SourceCoverage[]>([]);
   const [progress, setProgress] = useState<Parameters<NonNullable<StudioPreparation['onProgress']>>[0] | null>(null);
   const [ttsAvailable, setTtsAvailable] = useState<{ tts: boolean; multi: boolean } | null>(null);
+  const [draft, setDraft] = useState<AudioDraft | null>(null);
   const ctrl = useRef<AbortController | null>(null);
   const { data: overviews } = useAsync(() => repos().notebooks.audioOverviews(notebookId), [notebookId, version]);
 
   useEffect(() => {
     void activeProvider().then((p) => setTtsAvailable({ tts: !!p?.capabilities.tts && !!p.speech, multi: !!p?.capabilities.multiSpeakerTts }));
   }, [version]);
+  useEffect(() => {
+    ctrl.current?.abort();
+    setDraft(null);
+    setError('');
+    setPhase('idle');
+  }, [notebookId]);
   useEffect(() => () => ctrl.current?.abort(), []);
 
   const generate = async () => {
@@ -40,23 +92,74 @@ export function AudioStudio({ notebookId, selected, loadDocs }: { notebookId: st
     setError('');
     setCoverage([]);
     setProgress(null);
+    setDraft(null);
     const c = new AbortController();
     ctrl.current = c;
     try {
       const provider = await providerWithConsent();
       setPhase('script');
       const docs = await loadDocs();
-      const script = await generateAudioScript(provider, docs, { lang: audioLang, length, format, focus: focus.trim() || undefined, signal: c.signal, onCoverage: setCoverage, onProgress: setProgress });
+      let completedCoverage: SourceCoverage[] = [];
+      const rawScript = await generateAudioScript(provider, docs, {
+        lang: audioLang,
+        length,
+        format,
+        focus: focus.trim() || undefined,
+        signal: c.signal,
+        onCoverage: (items) => {
+          completedCoverage = items;
+          setCoverage(items);
+        },
+        onProgress: setProgress,
+      });
       setProgress(null);
+      if (c.signal.aborted) return;
+      const { script, truncated } = capAudioScript(rawScript);
+      if (!script.length) {
+        setError(t('common.error'));
+        return;
+      }
+      setDraft({
+        script,
+        truncated,
+        language: audioLang,
+        length,
+        format,
+        sourceIds: selected.map((s) => s.id),
+        coverage: completedCoverage,
+      });
+    } catch (e) {
+      if (!c.signal.aborted) setError(errorMessage(e));
+    } finally {
+      setPhase('idle');
+      setProgress(null);
+    }
+  };
+
+  const discardDraft = () => {
+    ctrl.current?.abort();
+    setDraft(null);
+    setError('');
+  };
+
+  const createAudio = async () => {
+    if (!draft || phase !== 'idle') return;
+    setError('');
+    const c = new AbortController();
+    ctrl.current = c;
+    try {
+      const { script } = capAudioScript(draft.script);
+      const provider = await providerWithConsent();
       let attachmentId: string | null = null;
       let providerName = 'system-voice';
       if (provider.speech && provider.capabilities.tts) {
         setPhase('tts');
         const speech = await provider.speech(
           script.map((l) => ({ speaker: Number(l.speaker), text: l.text })),
-          audioLang,
+          draft.language,
           c.signal,
         );
+        if (c.signal.aborted) return;
         const name = `audio-overview-${Date.now()}.wav`;
         const key = await blobStore.put(name, speech.bytes);
         const att = await repos().attachments.create({
@@ -70,25 +173,29 @@ export function AudioStudio({ notebookId, selected, loadDocs }: { notebookId: st
         attachmentId = att.id;
         providerName = `${provider.label} · ${provider.config.ttsModel}`;
       }
+      if (c.signal.aborted) return;
       await repos().notebooks.addAudioOverview({
         notebook_id: notebookId,
         title: `${t('audio.title')} · ${new Date().toLocaleString(lang)}`,
-        language: audioLang,
-        length,
-        format,
+        language: draft.language,
+        length: draft.length,
+        format: draft.format,
         script,
         attachment_id: attachmentId,
         provider: providerName,
-        source_ids: selected.map((s) => s.id),
+        source_ids: draft.sourceIds,
       });
+      await repos().db.flushNow();
+      setDraft(null);
       bump();
     } catch (e) {
       if (!c.signal.aborted) setError(errorMessage(e));
     } finally {
       setPhase('idle');
-      setProgress(null);
     }
   };
+
+  const draftChars = draft ? draft.script.reduce((sum, l) => sum + l.text.length, 0) : 0;
 
   return (
     <div className="rounded-xl border border-line bg-elevated p-3">
@@ -149,6 +256,49 @@ export function AudioStudio({ notebookId, selected, loadDocs }: { notebookId: st
       <div className="mt-3 space-y-3">
         {overviews?.map((o) => <AudioPlayer key={o.id} o={o} />)}
       </div>
+      {draft && (
+        <Modal
+          open
+          onClose={discardDraft}
+          width={680}
+          title={t('audio.reviewTitle')}
+          footer={
+            <>
+              {phase === 'tts' && (
+                <Button variant="ghost" onClick={() => ctrl.current?.abort()}>
+                  {t('common.stop')}
+                </Button>
+              )}
+              <Button variant="ghost" onClick={discardDraft}>
+                {t('common.discard')}
+              </Button>
+              <Button variant="primary" loading={phase === 'tts'} disabled={phase !== 'idle'} onClick={() => void createAudio()}>
+                {phase === 'tts' ? t('audio.synthesizing') : t('audio.createAudio')}
+              </Button>
+            </>
+          }
+        >
+          <p className="mb-2 text-xs text-muted">{t('audio.reviewHint')}</p>
+          <StudioCoverage coverage={draft.coverage} progress={null} />
+          {draft.truncated && (
+            <p className="mb-2 rounded-md bg-warning/12 px-2.5 py-1.5 text-xs text-warning" role="note">
+              {t('audio.scriptCapped', { lines: MAX_AUDIO_SCRIPT_LINES, chars: MAX_AUDIO_SCRIPT_CHARS })}
+            </p>
+          )}
+          <div className="mb-2 text-[11px] text-faint">
+            {t('audio.scriptStats', { lines: draft.script.length, chars: draftChars })}
+          </div>
+          <div className="max-h-[50vh] space-y-2 overflow-y-auto rounded-lg border border-line bg-inset p-3 text-sm">
+            {draft.script.map((l, i) => (
+              <p key={i}>
+                {draft.format === 'dialogue' && <b className="text-accent">{l.speaker === '1' ? 'B' : 'A'}: </b>}
+                {l.text}
+              </p>
+            ))}
+          </div>
+          {error && <p className="mt-2 text-xs text-danger" role="alert">{error}</p>}
+        </Modal>
+      )}
     </div>
   );
 }

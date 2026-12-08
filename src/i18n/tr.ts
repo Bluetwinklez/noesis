@@ -310,6 +310,9 @@ export const tr: Record<keyof typeof en, string> = {
   'nb.studio.flashcards': 'Bilgi kartları',
   'nb.studio.quiz': 'Test',
   'nb.studio.audio': 'Sesli özet',
+  'nb.studio.saveToNotebook': 'Deftere kaydet',
+  'nb.studio.draftHint': 'Bu taslağı incele. Deftere kaydet seçeneğini seçmedikçe hiçbir şey kaydedilmez.',
+  'nb.chat.notSaved': 'Sohbet geçmişine kaydedilmedi',
   'nb.newNote': 'Yeni not',
   'nb.flip': 'Çevirmek için tıkla',
   'nb.cardOf': 'Kart {i} / {n}',
@@ -357,6 +360,11 @@ export const tr: Record<keyof typeof en, string> = {
   'audio.dialogueUnsupported':
     'Çok sesli diyalog için metin-konuşma destekleyen bir sağlayıcı gerekir (OpenAI veya Gemini). Diyalog tek bir sistem sesiyle okunacak.',
   'audio.attribution': '{n} kaynağa dayanıyor',
+  'audio.createAudio': 'Ses oluştur',
+  'audio.reviewTitle': 'Ses metnini incele',
+  'audio.reviewHint': 'Sesi oluşturmadan önce üretilen metni incele. Kabul edene kadar sentezleme veya kaydetme yapılmaz.',
+  'audio.scriptStats': '{lines} satır · {chars} karakter',
+  'audio.scriptCapped': 'Metin, ses sentezinden önce yerel sınıra ({lines} satır, {chars} karakter) uyacak şekilde kısaltıldı.',
 
   'src.title': 'Kaynaklar',
   'src.import': 'Dosya içe aktar',

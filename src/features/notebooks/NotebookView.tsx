@@ -27,7 +27,7 @@ import { Button, confirmDialog, cx, EmptyState, IconButton, MenuButton, Modal, p
 import { errorMessage, providerWithConsent, reportError } from '../../app/services';
 import { answerQuestion, noEvidenceMessage } from '../../ai/rag';
 import { generateFlashcards, generateQuiz, generateStudioDoc, type SourceDoc, type StudioKind, type Flashcard, type QuizQuestion } from '../../ai/assistant';
-import type { ChatMessage, Citation, NotebookNote, Source } from '../../core/types';
+import type { ChatMessage, Citation, NotebookNote, NotebookNoteKind, Source } from '../../core/types';
 import { AddSourceButtons, StatusBadge } from '../sources/SourcesPage';
 import { Markdown } from '../ai/AiPreview';
 import { markdownToHtml } from '../../editor/markdown';
@@ -41,6 +41,14 @@ import { FlashcardStudyCard } from './FlashcardStudy';
 
 type NbSource = Source & { selected: number };
 
+interface StudioDraft {
+  kind: NotebookNoteKind;
+  title: string;
+  content_md: string;
+  data: Record<string, unknown>;
+  citations: Citation[];
+}
+
 export default function NotebookView({ id }: { id: string }) {
   const t = useT();
   const version = useApp((s) => s.version);
@@ -50,6 +58,12 @@ export default function NotebookView({ id }: { id: string }) {
   const { data: sources } = useAsync(() => repos().notebooks.sources(id), [id, version]);
   const [rightTab, setRightTab] = useState<'studio' | 'notes'>('studio');
   const [openNote, setOpenNote] = useState<NotebookNote | null>(null);
+  const [draftNote, setDraftNote] = useState<StudioDraft | null>(null);
+
+  useEffect(() => {
+    setDraftNote(null);
+    setOpenNote(null);
+  }, [id]);
 
   const busy = (sources ?? []).some((s) => s.status === 'processing' || s.status === 'pending');
   useEffect(() => {
@@ -135,12 +149,24 @@ export default function NotebookView({ id }: { id: string }) {
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           {rightTab === 'studio' ? (
-            <StudioPanel notebookId={id} selected={selected} onCreated={(n) => (setRightTab('notes'), setOpenNote(n))} />
+            <StudioPanel notebookId={id} selected={selected} onDraft={setDraftNote} />
           ) : (
             <NotesPanel notebookId={id} onOpen={setOpenNote} />
           )}
         </div>
       </aside>
+      {draftNote && (
+        <StudioDraftDialog
+          notebookId={id}
+          draft={draftNote}
+          onDiscard={() => setDraftNote(null)}
+          onSaved={(n) => {
+            setDraftNote(null);
+            setRightTab('notes');
+            setOpenNote(n);
+          }}
+        />
+      )}
       {openNote && <NoteDialog note={openNote} onClose={() => setOpenNote(null)} />}
     </div>
   );
@@ -251,17 +277,22 @@ function ChatPanel({ notebookId, selected, hasSources, onSaved }: { notebookId: 
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState<string | null>(null);
   const [pendingQ, setPendingQ] = useState<string | null>(null);
+  const [interrupted, setInterrupted] = useState<{ content: string; status: 'cancelled' | 'error' } | null>(null);
   const ctrl = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' });
-  }, [messages, streaming]);
+  }, [messages, streaming, interrupted]);
+  useEffect(() => {
+    setInterrupted(null);
+  }, [notebookId]);
   useEffect(() => () => ctrl.current?.abort(), []);
 
   const ask = async (question: string) => {
     if (!question.trim() || streaming !== null) return;
     if (!selected.length) return useApp.getState().toast(t('nb.noSelected'), 'error');
     setInput('');
+    setInterrupted(null);
     setPendingQ(question);
     const c = new AbortController();
     ctrl.current = c;
@@ -283,19 +314,17 @@ function ChatPanel({ notebookId, selected, hasSources, onSaved }: { notebookId: 
           setStreaming(partial);
         },
       });
+      if (c.signal.aborted) {
+        if (partial) setInterrupted({ content: partial, status: 'cancelled' });
+        return;
+      }
       await repos().notebooks.addMessage({ notebook_id: notebookId, role: 'assistant', content: res.text, citations: res.citations, status: 'complete', insufficient: res.insufficient });
       await repos().db.flushNow();
     } catch (e) {
       setPendingQ(null);
       const cancelled = c.signal.aborted;
       if (partial || cancelled) {
-        await repos().notebooks.addMessage({
-          notebook_id: notebookId,
-          role: 'assistant',
-          content: partial || '—',
-          citations: [],
-          status: cancelled ? 'cancelled' : 'error',
-        });
+        setInterrupted({ content: partial || '—', status: cancelled ? 'cancelled' : 'error' });
       }
       if (!cancelled) reportError(e);
     } finally {
@@ -316,7 +345,7 @@ function ChatPanel({ notebookId, selected, hasSources, onSaved }: { notebookId: 
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6" aria-live="polite">
         <div className="mx-auto max-w-[760px] space-y-5">
-          {!messages?.length && streaming === null && (
+          {!messages?.length && streaming === null && !interrupted && (
             <div className="py-10 text-center">
               <Sparkles className="mx-auto mb-3 size-8 text-accent" />
               <p className="mb-4 text-sm text-muted">{hasSources ? t('nb.askPlaceholder') : t('nb.noSources')}</p>
@@ -336,6 +365,19 @@ function ChatPanel({ notebookId, selected, hasSources, onSaved }: { notebookId: 
           {streaming !== null && (
             <div className="rounded-2xl border border-line bg-elevated px-4 py-3 text-sm">
               {streaming ? <Markdown text={streaming} /> : <span className="flex items-center gap-2 text-muted"><Spinner className="size-3.5" /> {t('ai.generating')}</span>}
+            </div>
+          )}
+          {interrupted && (
+            <div className={cx('rounded-2xl border bg-elevated px-4 py-3 text-sm', interrupted.status === 'error' ? 'border-danger/40' : 'border-line')}>
+              <Markdown text={interrupted.content} />
+              <div className="mt-2 flex items-center justify-between gap-2 text-xs text-faint">
+                <span>
+                  {interrupted.status === 'cancelled' ? `— ${t('common.stop')}` : t('common.error')} · {t('nb.chat.notSaved')}
+                </span>
+                <Button size="sm" variant="ghost" onClick={() => setInterrupted(null)}>
+                  {t('common.dismiss')}
+                </Button>
+              </div>
             </div>
           )}
           <div ref={endRef} />
@@ -466,10 +508,9 @@ async function loadSourceDocs(selected: NbSource[]): Promise<SourceDoc[]> {
   return out;
 }
 
-function StudioPanel({ notebookId, selected, onCreated }: { notebookId: string; selected: NbSource[]; onCreated: (n: NotebookNote) => void }) {
+function StudioPanel({ notebookId, selected, onDraft }: { notebookId: string; selected: NbSource[]; onDraft: (d: StudioDraft) => void }) {
   const t = useT();
   const lang = useApp((s) => s.lang);
-  const bump = useApp((s) => s.bump);
   const [running, setRunning] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [coverage, setCoverage] = useState<SourceCoverage[]>([]);
@@ -489,20 +530,36 @@ function StudioPanel({ notebookId, selected, onCreated }: { notebookId: string; 
       const docs = await loadSourceDocs(selected);
       let completedCoverage: SourceCoverage[] = [];
       const preparation = { onProgress: setProgress, onCoverage: (items: SourceCoverage[]) => { completedCoverage = items; setCoverage(items); } };
-      let note: NotebookNote;
+      let draft: StudioDraft;
       if (kind === 'flashcards') {
         const cards = await generateFlashcards(provider, docs, lang, 12, c.signal, preparation);
-        note = await repos().notebooks.addNote(notebookId, 'flashcards', label, cards.map((x) => `**${x.front}**\n\n${x.back}`).join('\n\n---\n\n'), { cards, coverage: completedCoverage });
+        draft = {
+          kind: 'flashcards',
+          title: label,
+          content_md: cards.map((x) => `**${x.front}**\n\n${x.back}`).join('\n\n---\n\n'),
+          data: { cards, coverage: completedCoverage },
+          citations: [],
+        };
       } else if (kind === 'quiz') {
         const questions = await generateQuiz(provider, docs, lang, 8, c.signal, preparation);
-        note = await repos().notebooks.addNote(notebookId, 'quiz', label, questions.map((q, i) => `${i + 1}. ${q.question}`).join('\n'), { questions, coverage: completedCoverage });
+        draft = {
+          kind: 'quiz',
+          title: label,
+          content_md: questions.map((q, i) => `${i + 1}. ${q.question}`).join('\n'),
+          data: { questions, coverage: completedCoverage },
+          citations: [],
+        };
       } else {
         const { markdown, citations, coverage: sourceCoverage } = await generateStudioDoc(provider, kind, docs, lang, c.signal, undefined, preparation);
-        note = await repos().notebooks.addNote(notebookId, kind, label, markdown, { coverage: sourceCoverage }, citations);
+        draft = {
+          kind,
+          title: label,
+          content_md: markdown,
+          data: { coverage: sourceCoverage },
+          citations,
+        };
       }
-      await repos().db.flushNow();
-      bump();
-      onCreated(note);
+      if (!c.signal.aborted) onDraft(draft);
     } catch (e) {
       if (!c.signal.aborted) setError(errorMessage(e));
     } finally {
@@ -569,6 +626,65 @@ function NotesPanel({ notebookId, onOpen }: { notebookId: string; onOpen: (n: No
   );
 }
 
+function StudioDraftDialog({
+  notebookId,
+  draft,
+  onDiscard,
+  onSaved,
+}: {
+  notebookId: string;
+  draft: StudioDraft;
+  onDiscard: () => void;
+  onSaved: (note: NotebookNote) => void;
+}) {
+  const t = useT();
+  const bump = useApp((s) => s.bump);
+  const [saving, setSaving] = useState(false);
+
+  const save = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const note = await repos().notebooks.addNote(notebookId, draft.kind, draft.title, draft.content_md, draft.data, draft.citations);
+      await repos().db.flushNow();
+      bump();
+      onSaved(note);
+    } catch (e) {
+      reportError(e);
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onDiscard}
+      width={780}
+      title={draft.title}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onDiscard} disabled={saving}>
+            {t('common.discard')}
+          </Button>
+          <Button variant="primary" loading={saving} disabled={saving} onClick={() => void save()}>
+            {t('nb.studio.saveToNotebook')}
+          </Button>
+        </>
+      }
+    >
+      <p className="mb-3 text-xs text-muted">{t('nb.studio.draftHint')}</p>
+      <StudioCoverage coverage={Array.isArray(draft.data.coverage) ? draft.data.coverage as SourceCoverage[] : []} />
+      {draft.kind === 'flashcards' && Array.isArray(draft.data.cards) ? (
+        <Flashcards cards={draft.data.cards as Flashcard[]} />
+      ) : draft.kind === 'quiz' && Array.isArray(draft.data.questions) ? (
+        <Quiz questions={draft.data.questions as QuizQuestion[]} />
+      ) : (
+        <AnswerText text={draft.content_md} citations={draft.citations} onOpen={(c) => (onDiscard(), openCitation(c))} />
+      )}
+    </Modal>
+  );
+}
+
 function NoteDialog({ note, onClose }: { note: NotebookNote; onClose: () => void }) {
   const t = useT();
   const bump = useApp((s) => s.bump);
@@ -631,12 +747,12 @@ function NoteDialog({ note, onClose }: { note: NotebookNote; onClose: () => void
   );
 }
 
-function Flashcards({ note, cards }: { note: NotebookNote; cards: Flashcard[] }) {
+function Flashcards({ note, cards }: { note?: NotebookNote; cards: Flashcard[] }) {
   const t = useT();
   const bump = useApp((s) => s.bump);
   const [mode, setMode] = useState<'browse' | 'study'>('browse');
-  const data = useRef(note.data);
-  const [reviews, setReviews] = useState<ReviewMap>(() => normalizeReviews(note.data.reviews, cards.length));
+  const data = useRef<Record<string, unknown>>(note?.data ?? {});
+  const [reviews, setReviews] = useState<ReviewMap>(() => normalizeReviews(note?.data.reviews, cards.length));
   const [i, setI] = useState(0);
   const [flipped, setFlipped] = useState(false);
   // The study queue is fixed when a session starts or a card is graded, so time passing does not reshuffle it.
@@ -654,6 +770,7 @@ function Flashcards({ note, cards }: { note: NotebookNote; cards: Flashcard[] })
     setReviews(updated);
     setNow(at);
     setFlipped(false);
+    if (!note) return;
     // Stored with the cards themselves, so the schedule travels with backups and exports.
     data.current = { ...data.current, reviews: updated };
     await repos().notebooks.updateNote(note.id, { data: data.current });
