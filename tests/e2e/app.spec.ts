@@ -2219,6 +2219,7 @@ test('private text never reaches the AI provider', async ({ page }) => {
 
   // 2. Custom prompt on a selection covering the private spans.
   await note.click();
+  await note.press('End');
   await note.press('Control+a');
   await page.getByRole('button', { name: 'AI', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Summarize briefly' }).click();
