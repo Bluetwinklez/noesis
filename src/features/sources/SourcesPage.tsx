@@ -8,7 +8,7 @@ import { pickFiles, readFiles } from '../../lib/platform';
 import { ACCEPTED_FILE_TYPES } from '../../ingestion/extractors';
 import { formatBytes, relativeTime } from '../../lib/util';
 import type { Source } from '../../core/types';
-import { stageIndex } from '../../ingestion/pipeline';
+import { MEDIA_KEPT_LOCAL, sourceExtractionInfo, stageIndex } from '../../ingestion/pipeline';
 import { INTERRUPTED_SOURCE_ERROR } from '../../app/recover-sources';
 
 const KIND_EMOJI: Record<string, string> = {
@@ -25,8 +25,11 @@ const KIND_EMOJI: Record<string, string> = {
   note: '🗒️',
 };
 
-export function StatusBadge({ s }: { s: Pick<Source, 'status' | 'stage'> }) {
+export function StatusBadge({ s }: { s: Pick<Source, 'status' | 'stage' | 'metadata_json'> }) {
   const t = useT();
+  if (s.status !== 'processing' && sourceExtractionInfo(s).reviewPending) {
+    return <Badge color="blue">{t('src.reviewPending')}</Badge>;
+  }
   if (s.status === 'ready')
     return (
       <Badge color="green">
@@ -44,6 +47,12 @@ export function StatusBadge({ s }: { s: Pick<Source, 'status' | 'stage'> }) {
       <Loader2 className="size-3 animate-spin" /> {s.status === 'pending' ? t('src.status.pending') : t(`src.stage.${s.stage}` as MessageKey)}
     </Badge>
   );
+}
+
+function sourceError(error: string | null, t: ReturnType<typeof useT>) {
+  if (error === INTERRUPTED_SOURCE_ERROR) return t('src.interrupted');
+  if (error === MEDIA_KEPT_LOCAL) return t('src.mediaKeptLocal');
+  return error;
 }
 
 /** Shared import actions used by the library and notebooks. Returns created source ids. */
@@ -181,7 +190,7 @@ export default function SourcesPage() {
   const shown = useMemo(() => (list ?? []).filter((s) => s.title.toLowerCase().includes(filter.toLowerCase())), [list, filter]);
 
   // Light polling while something is processing (progress events also bump).
-  const busy = (list ?? []).some((s) => s.status === 'processing' || s.status === 'pending');
+  const busy = (list ?? []).some((s) => s.status === 'processing' || (s.status === 'pending' && !sourceExtractionInfo(s).reviewPending));
   useEffect(() => {
     if (!busy) return;
     const h = setInterval(() => useApp.getState().bump(), 1500);
@@ -230,11 +239,12 @@ function SourceRow({ s, first, active, lang }: { s: Source; first: boolean; acti
   const t = useT();
   const navigate = useApp((st) => st.navigate);
   const bump = useApp((st) => st.bump);
+  const { provider, reviewPending } = sourceExtractionInfo(s);
   const items = (): MenuItem[] => [
     {
       label: t('src.reprocess'),
       icon: <RefreshCw className="size-3.5" />,
-      disabled: ingestion().isRunning(s.id),
+      disabled: reviewPending || ingestion().isRunning(s.id),
       onSelect: () => void ingestion().process(s.id).then(bump),
     },
     { label: t('src.cancel'), icon: <X className="size-3.5" />, disabled: !ingestion().isRunning(s.id), onSelect: () => ingestion().cancel(s.id) },
@@ -258,8 +268,9 @@ function SourceRow({ s, first, active, lang }: { s: Source; first: boolean; acti
         <div className="truncate text-xs text-faint">
           {t(`src.kind.${s.kind}` as MessageKey)} {s.size ? `· ${formatBytes(s.size)}` : ''} {s.page_count ? `· ${t('src.pages', { n: s.page_count })}` : ''} · {relativeTime(s.created_at, lang)}
         </div>
-        {s.status === 'error' && <div className="mt-1 text-xs text-danger">{s.error === INTERRUPTED_SOURCE_ERROR ? t('src.interrupted') : s.error}</div>}
-        {s.status !== 'ready' && s.status !== 'error' && (
+        {provider && <div className="mt-1 text-xs text-faint">{t('src.extractedBy', { provider })}</div>}
+        {s.status === 'error' && <div className="mt-1 text-xs text-danger">{sourceError(s.error, t)}</div>}
+        {s.status !== 'ready' && s.status !== 'error' && !reviewPending && (
           <div className="mt-1.5 w-48">
             <Pipeline s={s} />
           </div>
@@ -297,6 +308,7 @@ function SourcePreview({ id, highlight }: { id: string; highlight?: { start: num
   const mid = highlight ? text.slice(highlight.start, highlight.end) : '';
   const after = highlight ? text.slice(highlight.end, winEnd) : '';
   const meta = JSON.parse(s.metadata_json || '{}');
+  const { provider, reviewPending } = sourceExtractionInfo(s);
   return (
     <aside className="flex w-full flex-col border-l border-line bg-elevated lg:w-[560px]" aria-label={t('src.preview')}>
       <div className="flex items-start gap-3 border-b border-line p-4">
@@ -305,11 +317,12 @@ function SourcePreview({ id, highlight }: { id: string; highlight?: { start: num
           <div className="font-semibold">{s.title}</div>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-faint">
             <StatusBadge s={s} />
-            {t('src.chunks', { n: data.chunks })}
+            {!reviewPending && t('src.chunks', { n: data.chunks })}
             {s.page_count ? ` · ${t('src.pages', { n: s.page_count })}` : ''}
             {s.embedding_model ? ` · ${s.embedding_model}` : ''}
           </div>
           {s.origin.startsWith('http') && <div className="mt-1 truncate text-xs text-accent">{s.origin}</div>}
+          {provider && <div className="mt-1 text-xs text-faint">{t('src.extractedBy', { provider })}</div>}
           {meta.embeddingWarning && <div className="mt-1 text-xs text-warning">{meta.embeddingWarning}</div>}
         </div>
         <IconButton label={t('common.close')} onClick={() => navigate({ name: 'sources' })}>
@@ -337,7 +350,19 @@ function SourcePreview({ id, highlight }: { id: string; highlight?: { start: num
           ))}
         </select>
       </div>
-      {s.status === 'error' && <div className="m-4 rounded-lg bg-danger/10 p-3 text-sm text-danger">{s.error === INTERRUPTED_SOURCE_ERROR ? t('src.interrupted') : s.error}</div>}
+      {s.status === 'error' && <div className="m-4 rounded-lg bg-danger/10 p-3 text-sm text-danger">{sourceError(s.error, t)}</div>}
+      {reviewPending && (
+        <div className="flex items-center gap-3 border-b border-line p-4">
+          <p className="flex-1 text-sm text-muted">{t('src.reviewExtractedText')}</p>
+          <Button
+            variant="primary"
+            disabled={ingestion().isRunning(s.id)}
+            onClick={() => void ingestion().process(s.id, { approveExtractedText: true }).then(useApp.getState().bump).catch(reportError)}
+          >
+            {t('src.approveExtractedText')}
+          </Button>
+        </div>
+      )}
       <div className="flex-1 overflow-y-auto p-5">
         <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-faint">{t('src.preview')}</div>
         {text ? (

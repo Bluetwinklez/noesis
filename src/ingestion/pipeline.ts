@@ -1,11 +1,11 @@
 import type { AttachmentRepo, SourceRepo } from '../core/repos/research';
 import type { PipelineStage, Source, SourceKind } from '../core/types';
-import type { AiProvider } from '../ai/types';
+import type { AiConfig, AiProvider } from '../ai/types';
 import { AiError } from '../ai/types';
-import { toBase64 } from '../ai/providers';
+import { isLocalBaseUrl, toBase64 } from '../ai/providers';
 import { localHashEmbed, LOCAL_EMBED_MODEL } from '../search/vectors';
 import { sha256Hex } from '../lib/util';
-import { chunkPages, normalizeText, type PageText } from './chunker';
+import { chunkSourcePages, normalizeText, type PageText } from './chunker';
 import {
   detectKind,
   extractCsv,
@@ -26,8 +26,9 @@ export interface PipelineDeps {
   sources: SourceRepo;
   attachments: AttachmentRepo;
   blobs: { put(name: string, bytes: Uint8Array): Promise<string>; get(key: string): Promise<Uint8Array> };
-  /** Returns the provider only if the user consented to sending content to it. */
+  /** Embedding providers must have standing consent. Media consent is checked separately. */
   getProvider: (purpose: 'embeddings' | 'ocr' | 'transcription') => Promise<AiProvider | null>;
+  authorizeMedia?: (source: Source, provider: AiProvider, signal: AbortSignal) => Promise<boolean>;
   fetchUrl: (url: string, signal?: AbortSignal) => Promise<Response>;
   /** Offline OCR (Tesseract in the app). Absent in tests/Node: AI vision is used instead. */
   ocr?: {
@@ -47,6 +48,29 @@ const STAGES: PipelineStage[] = ['import', 'validation', 'extraction', 'normaliz
 export const stageIndex = (s: PipelineStage) => STAGES.indexOf(s);
 // Share reservations between pipeline instances using the same repository.
 const activeByRepo = new WeakMap<SourceRepo, Map<string, AbortController>>();
+export const MEDIA_KEPT_LOCAL = 'media_kept_local';
+
+export function mediaConsentKey(config: Pick<AiConfig, 'provider' | 'baseUrl'>): string | null {
+  if (config.provider === 'none') return null;
+  try {
+    const url = new URL(config.baseUrl);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    if (config.provider !== 'gemini' && config.provider !== 'anthropic' && isLocalBaseUrl(config.baseUrl)) return null;
+    return `${config.provider}:${url.origin}`;
+  } catch {
+    // Unconfigured servers never receive standing media consent.
+  }
+  return null;
+}
+
+export function sourceExtractionInfo(source: Pick<Source, 'metadata_json'>) {
+  const metadata = JSON.parse(source.metadata_json || '{}');
+  const provider = metadata?.extractedBy ?? metadata?.transcribedBy ?? metadata?.ocr;
+  return {
+    provider: typeof provider === 'string' ? provider : null,
+    reviewPending: metadata?.reviewPending === true,
+  };
+}
 
 /** Ingestion pipeline: Import → Validation → Extraction → Normalization → Chunking → Embedding → Indexing. */
 export class IngestionPipeline {
@@ -109,7 +133,7 @@ export class IngestionPipeline {
   }
 
   /** Runs (or re-runs) all stages. Never reports success on failure. */
-  async process(sourceId: string): Promise<Source> {
+  async process(sourceId: string, { approveExtractedText = false } = {}): Promise<Source> {
     if (this.running.has(sourceId)) throw new Error('This source is already being processed.');
     const ctrl = new AbortController();
     this.running.set(sourceId, ctrl);
@@ -124,46 +148,46 @@ export class IngestionPipeline {
     try {
       const src = await sources.get(sourceId);
       if (!src) throw new Error('Source not found');
-      await step('validation');
+      const { reviewPending } = sourceExtractionInfo(src);
+      if ((reviewPending && !approveExtractedText) || (!reviewPending && approveExtractedText)) return src;
       let bytes: Uint8Array | null = null;
-      if (src.attachment_id) {
-        const att = await this.deps.attachments.get(src.attachment_id);
-        if (!att) throw new IngestionError('The stored file is missing.', 'validation');
-        bytes = await this.deps.blobs.get(att.storage_key);
-        validateBytes(src.kind, bytes);
-      } else if (src.kind === 'url') {
-        validateUrl(src.origin);
-      } else if (src.kind === 'youtube') {
-        throw new IngestionError(
-          'YouTube transcripts are not available through an authorized public API without the video owner\'s OAuth consent. Paste the transcript as text (YouTube → "Show transcript") instead.',
-          'validation',
-          'unsupported',
-        );
-      } else if (src.kind !== 'note') {
-        throw new IngestionError('The original file is missing.', 'validation');
+      if (!reviewPending) {
+        await step('validation');
+        bytes = await this.validate(src);
+        await step('extraction');
       }
-
-      await step('extraction');
-      const extracted = await this.extract(src, bytes, ctrl.signal);
+      const extracted: ExtractResult = reviewPending
+        ? { pages: [{ pageNumber: null, text: src.text_content }], pageCount: src.page_count, metadata: JSON.parse(src.metadata_json) }
+        : await this.extract(src, bytes, ctrl.signal);
 
       await step('normalization');
       const pages: PageText[] = extracted.pages.map((p) => ({ pageNumber: p.pageNumber, text: normalizeText(p.text) })).filter((p) => p.text);
       if (!pages.length) throw new IngestionError('No readable text was found in this source.', 'extraction', 'empty');
 
+      if (!reviewPending && extracted.metadata.reviewPending) {
+        await sources.setExtracted(sourceId, pages.map((page) => page.text).join('\n\n'), extracted.pageCount, extracted.metadata);
+        await sources.setStatus(sourceId, 'pending', 'normalization');
+        return (await sources.get(sourceId))!;
+      }
+
       await step('chunking');
-      const { fullText, chunks } = chunkPages(pages);
-      await sources.setExtracted(sourceId, fullText, extracted.pageCount, extracted.metadata);
+      const { fullText, chunks } = chunkSourcePages(pages);
+      if (!reviewPending) await sources.setExtracted(sourceId, fullText, extracted.pageCount, extracted.metadata);
       if (extracted.title && (src.title === src.origin || src.title === src.origin.replace(/\.[^.]+$/, '') || src.kind === 'url')) {
         await sources.rename(sourceId, extracted.title.slice(0, 300));
       }
 
       await step('embedding', `${chunks.length} chunks`);
+      const inputs = chunks.filter((chunk) => chunk.public).map((chunk) => chunk.text);
       let vectors: number[][] | null = null;
       let model = LOCAL_EMBED_MODEL;
-      const provider = await this.deps.getProvider('embeddings');
+      // Media extraction can miss privacy markers. Keep its derived vectors on-device.
+      const localMedia = src.kind === 'image' || src.kind === 'audio' || Boolean(extracted.metadata.ocr);
+      const provider = inputs.length && !localMedia ? await this.deps.getProvider('embeddings') : null;
       if (provider?.embed && provider.capabilities.embeddings) {
         try {
-          vectors = await provider.embed(chunks.map((c) => c.text), ctrl.signal);
+          ctrl.signal.throwIfAborted();
+          vectors = await provider.embed(inputs, ctrl.signal);
           model = provider.config.embeddingModel;
         } catch (e) {
           if ((e as Error).name === 'AbortError' || (e as AiError).code === 'cancelled') throw e;
@@ -173,17 +197,19 @@ export class IngestionPipeline {
           vectors = null;
         }
       }
-      if (!vectors) {
-        vectors = chunks.map((c) => localHashEmbed(c.text));
-        model = LOCAL_EMBED_MODEL;
-      }
+      vectors ??= inputs.map(localHashEmbed);
 
       await step('indexing');
+      let vectorIndex = 0;
       await sources.replaceChunks(
         sourceId,
-        chunks.map((c, i) => ({ ...c, embedding: vectors![i] })),
+        chunks.map((c) => ({ ...c, embedding: c.public ? vectors[vectorIndex++] : null })),
         model,
       );
+      if (reviewPending) {
+        delete extracted.metadata.reviewPending;
+        await sources.setExtracted(sourceId, fullText, extracted.pageCount, extracted.metadata);
+      }
       await sources.setStatus(sourceId, 'ready', 'done');
       this.deps.onProgress?.(sourceId, 'done');
     } catch (e) {
@@ -196,6 +222,27 @@ export class IngestionPipeline {
       this.running.delete(sourceId);
     }
     return (await sources.get(sourceId))!;
+  }
+
+  private async validate(src: Source): Promise<Uint8Array | null> {
+    if (src.attachment_id) {
+      const att = await this.deps.attachments.get(src.attachment_id);
+      if (!att) throw new IngestionError('The stored file is missing.', 'validation');
+      const bytes = await this.deps.blobs.get(att.storage_key);
+      validateBytes(src.kind, bytes);
+      return bytes;
+    } else if (src.kind === 'url') {
+      validateUrl(src.origin);
+    } else if (src.kind === 'youtube') {
+      throw new IngestionError(
+        'YouTube transcripts are not available through an authorized public API without the video owner\'s OAuth consent. Paste the transcript as text (YouTube → "Show transcript") instead.',
+        'validation',
+        'unsupported',
+      );
+    } else if (src.kind !== 'note') {
+      throw new IngestionError('The original file is missing.', 'validation');
+    }
+    return null;
   }
 
   private async extract(src: Source, bytes: Uint8Array | null, signal: AbortSignal): Promise<ExtractResult> {
@@ -227,9 +274,10 @@ export class IngestionPipeline {
         return this.extractUrl(src.origin, signal);
       case 'image': {
         const mimeGuess = src.mime || (bytes![0] === 0x89 ? 'image/png' : 'image/jpeg');
+        let localText = '';
         if (this.deps.ocr) {
-          const local = await this.deps.ocr.image(bytes!, mimeGuess, signal);
-          if (local.replace(/\s/g, '').length >= 3) return { pages: [{ pageNumber: null, text: local }], pageCount: null, metadata: { ocr: 'Tesseract (offline)' } };
+          localText = await this.deps.ocr.image(bytes!, mimeGuess, signal);
+          if (localText.replace(/\s/g, '').length >= 3) return this.mediaText(localText, 'Tesseract (offline)', false);
         }
         // Handwriting or unusual layouts: fall back to a vision-capable AI provider if the user set one up.
         const provider = await this.deps.getProvider('ocr');
@@ -240,15 +288,18 @@ export class IngestionPipeline {
             'extraction',
             'requires_provider',
           );
-        const mime = mimeGuess;
+        if (!(await this.canSendMedia(src, provider, signal))) {
+          if (localText.trim()) return this.mediaText(localText, 'Tesseract (offline)', false);
+          throw new IngestionError(MEDIA_KEPT_LOCAL, 'extraction');
+        }
         const text = await provider.chat({
           system: 'You are an OCR engine. Transcribe all text visible in the image exactly, preserving reading order and line breaks. Output only the text. If there is no text, output NO_TEXT.',
-          messages: [{ role: 'user', content: 'Transcribe the text in this image.', image: { mime, base64: toBase64(bytes!) } }],
+          messages: [{ role: 'user', content: 'Transcribe the text in this image.', image: { mime: mimeGuess, base64: toBase64(bytes!) } }],
           signal,
           temperature: 0,
         });
         if (!text.trim() || text.trim() === 'NO_TEXT') throw new IngestionError('No text was recognised in the image.', 'extraction', 'empty');
-        return { pages: [{ pageNumber: null, text }], pageCount: null, metadata: { ocr: provider.label } };
+        return this.mediaText(text, provider.label, provider.isCloud);
       }
       case 'audio': {
         const provider = await this.deps.getProvider('transcription');
@@ -258,13 +309,29 @@ export class IngestionPipeline {
             'extraction',
             'requires_provider',
           );
+        if (!(await this.canSendMedia(src, provider, signal))) throw new IngestionError(MEDIA_KEPT_LOCAL, 'extraction');
         const text = await provider.transcribe(bytes!, src.origin, src.mime, signal);
         if (!text.trim()) throw new IngestionError('The transcription was empty.', 'extraction', 'empty');
-        return { pages: [{ pageNumber: null, text }], pageCount: null, metadata: { transcribedBy: provider.label } };
+        return this.mediaText(text, provider.label, provider.isCloud);
       }
       default:
         throw new IngestionError(`Unsupported source type: ${src.kind}`, 'extraction', 'unsupported');
     }
+  }
+
+  private async canSendMedia(src: Source, provider: AiProvider, signal: AbortSignal): Promise<boolean> {
+    signal.throwIfAborted();
+    const allowed = !provider.isCloud || await this.deps.authorizeMedia?.(src, provider, signal) === true;
+    signal.throwIfAborted();
+    return allowed;
+  }
+
+  private mediaText(text: string, provider: string, reviewPending: boolean): ExtractResult {
+    return {
+      pages: [{ pageNumber: null, text }],
+      pageCount: null,
+      metadata: { extractedBy: provider, ...(reviewPending && { reviewPending }) },
+    };
   }
 
   private async extractUrl(url: string, signal: AbortSignal): Promise<ExtractResult> {

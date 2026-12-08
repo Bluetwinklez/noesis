@@ -40,6 +40,7 @@ import { rebuildSearchIndex, rebuildSearchIndexInTx } from '../../core/search-re
 import { VISUAL_THEMES } from '../../app/visual-themes';
 import { integrityCheck, LATEST_VERSION } from '../../core/db/migrations';
 import type { ProviderId } from '../../ai/types';
+import { mediaConsentKey } from '../../ingestion/pipeline';
 import { formatBytes, relativeTime } from '../../lib/util';
 
 const APP_VERSION: string = import.meta.env.VITE_APP_VERSION ?? '0.1.0';
@@ -190,7 +191,7 @@ function General() {
           onClick={async () => {
             if (!(await confirmDialog(t('settings.reset'), t('settings.resetConfirm')))) return;
             // Look and behaviour only: consents, AI connections and backup history stay as they are.
-            const keep: (keyof Prefs)[] = ['onboarded', 'cloudConsents', 'lastBackupAt', 'lastAutoBackupAt', 'lastBeforeAiBackupAt', 'mcpEnabled', 'mcpAutoApprove', 'mcpPermissions'];
+            const keep: (keyof Prefs)[] = ['onboarded', 'cloudConsents', 'mediaCloudConsents', 'lastBackupAt', 'lastAutoBackupAt', 'lastBeforeAiBackupAt', 'mcpEnabled', 'mcpAutoApprove', 'mcpPermissions'];
             const cur = useApp.getState().prefs;
             await savePrefs({ ...DEFAULT_PREFS, ...Object.fromEntries(keep.map((k) => [k, cur[k]])) });
             useApp.getState().toast(t('settings.resetDone'), 'success');
@@ -366,6 +367,7 @@ export function AiSettings({ compact }: { compact?: boolean }) {
     setDraft(ai);
   }, [ai]);
   const needsKey = draft.provider === 'openai' || draft.provider === 'gemini' || draft.provider === 'anthropic' || draft.provider === 'custom';
+  const mediaKey = mediaConsentKey(draft);
   const save = async () => {
     if (key.trim() && draft.provider !== 'none') await secrets.set(apiKeyName(draft.provider), key.trim());
     setKey('');
@@ -457,9 +459,22 @@ export function AiSettings({ compact }: { compact?: boolean }) {
             </div>
           )}
           {!compact && <Capabilities />}
+          {!compact && mediaKey && (
+            <Row label={t('settings.mediaCloudConsent')} hint={t('settings.mediaCloudConsentHint')}>
+              <Switch
+                label={t('settings.mediaCloudConsent')}
+                checked={prefs.mediaCloudConsents.includes(mediaKey)}
+                onChange={(v) => {
+                  const consents = useApp.getState().prefs.mediaCloudConsents;
+                  void savePrefs({ mediaCloudConsents: v ? [...new Set([...consents, mediaKey])] : consents.filter((id) => id !== mediaKey) });
+                }}
+              />
+            </Row>
+          )}
           {draft.provider !== 'ollama' && !compact && (
             <Row label={t('settings.cloudConsent')} hint={t('ai.consent.body', { provider: draft.provider })}>
               <Switch
+                label={t('settings.cloudConsent')}
                 checked={prefs.cloudConsents.includes(draft.provider)}
                 onChange={(v) =>
                   void savePrefs({ cloudConsents: v ? [...new Set([...prefs.cloudConsents, draft.provider])] : prefs.cloudConsents.filter((x) => x !== draft.provider) })

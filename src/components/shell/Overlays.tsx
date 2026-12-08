@@ -4,6 +4,7 @@ import { useApp } from '../../app/state';
 import { savePrefs } from '../../app/services';
 import { useT } from '../../i18n';
 import { Button, Modal, cx } from '../ui';
+import { MediaConsentModal } from '../../features/sources/MediaConsent';
 
 export function ToastHost() {
   const tr = useT();
@@ -54,7 +55,7 @@ export function ConsentModal() {
   const consent = useApp((s) => s.consent);
   const prefs = useApp((s) => s.prefs);
   const [remember, setRemember] = useState(false);
-  if (!consent) return null;
+  if (!consent) return <MediaConsentModal />;
   const answer = async (ok: boolean) => {
     if (ok && remember && !prefs.cloudConsents.includes(consent.providerId)) {
       await savePrefs({ cloudConsents: [...prefs.cloudConsents, consent.providerId] });

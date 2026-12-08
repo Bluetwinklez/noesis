@@ -29,6 +29,7 @@ import { answerQuestion, noEvidenceMessage } from '../../ai/rag';
 import { generateFlashcards, generateQuiz, generateStudioDoc, type SourceDoc, type StudioKind, type Flashcard, type QuizQuestion } from '../../ai/assistant';
 import type { ChatMessage, Citation, NotebookNote, NotebookNoteKind, Source } from '../../core/types';
 import { AddSourceButtons, StatusBadge } from '../sources/SourcesPage';
+import { MEDIA_KEPT_LOCAL, sourceExtractionInfo } from '../../ingestion/pipeline';
 import { Markdown } from '../ai/AiPreview';
 import { markdownToHtml } from '../../editor/markdown';
 import { AudioStudio } from './AudioStudio';
@@ -65,7 +66,7 @@ export default function NotebookView({ id }: { id: string }) {
     setOpenNote(null);
   }, [id]);
 
-  const busy = (sources ?? []).some((s) => s.status === 'processing' || s.status === 'pending');
+  const busy = (sources ?? []).some((s) => s.status === 'processing' || (s.status === 'pending' && !sourceExtractionInfo(s).reviewPending));
   useEffect(() => {
     if (!busy) return;
     const h = setInterval(bump, 1500);
@@ -228,7 +229,11 @@ function SourcesPanel({ notebookId, sources }: { notebookId: string; sources: Nb
             <button className="min-w-0 flex-1 text-left" onClick={() => navigate({ name: 'sources', id: s.id })}>
               <div className="truncate text-[13px] font-medium">{s.title}</div>
               {s.status === 'ready' ? <div className="text-[11px] text-faint uppercase">{t(`src.kind.${s.kind}` as MessageKey)}</div> : <StatusBadge s={s} />}
-              {s.status === 'error' && <div className="mt-0.5 line-clamp-3 text-[11px] text-danger">{s.error === INTERRUPTED_SOURCE_ERROR ? t('src.interrupted') : s.error}</div>}
+              {s.status === 'error' && (
+                <div className="mt-0.5 line-clamp-3 text-[11px] text-danger">
+                  {s.error === INTERRUPTED_SOURCE_ERROR ? t('src.interrupted') : s.error === MEDIA_KEPT_LOCAL ? t('src.mediaKeptLocal') : s.error}
+                </div>
+              )}
             </button>
             <IconButton
               size="sm"
