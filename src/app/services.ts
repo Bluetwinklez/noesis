@@ -3,8 +3,9 @@ import { useApp, repos, wsId, DEFAULT_PREFS, normalizeMcpPermissions, type Conse
 import { createProvider } from '../ai/providers';
 import { AiError, DEFAULT_AI_CONFIG, PROVIDER_DEFAULTS, type AiConfig, type AiProvider, type ProviderId } from '../ai/types';
 import { blobStore, fetchPublicUrl, notify, secrets } from '../lib/platform';
-import { IngestionPipeline } from '../ingestion/pipeline';
+import { IngestionPipeline, mediaConsentKey } from '../ingestion/pipeline';
 import { getPdfJsLoader } from '../ingestion/extractors';
+import { requestMediaConsent } from '../features/sources/MediaConsent';
 import { applyPalette } from './palettes';
 import { t } from '../i18n';
 import type { Lang } from '../i18n';
@@ -50,6 +51,7 @@ export async function loadSettings() {
   prefs.dailyNoteTemplateId = typeof stored.dailyNoteTemplateId === 'string' && stored.dailyNoteTemplateId ? stored.dailyNoteTemplateId : null;
   prefs.mcpPermissions = normalizeMcpPermissions(stored.mcpPermissions);
   prefs.aiCustomPrompts = normalizeCustomPrompts(stored.aiCustomPrompts);
+  prefs.mediaCloudConsents = Array.isArray(stored.mediaCloudConsents) ? stored.mediaCloudConsents.filter((id) => typeof id === 'string') : [];
   prefs.backupBeforeAi = typeof stored.backupBeforeAi === 'boolean' ? stored.backupBeforeAi : DEFAULT_PREFS.backupBeforeAi;
   prefs.lastBeforeAiBackupAt = typeof stored.lastBeforeAiBackupAt === 'number' && Number.isFinite(stored.lastBeforeAiBackupAt) ? stored.lastBeforeAiBackupAt : null;
   // Older versions had a serif on/off switch.
@@ -149,14 +151,11 @@ export function ingestion(): IngestionPipeline {
       sources: r.sources,
       attachments: r.attachments,
       blobs: blobStore,
-      getProvider: async (purpose) => {
-        // OCR / transcription are explicit user actions on that file: ask if needed.
-        if (purpose === 'embeddings') return providerForBackground();
-        try {
-          return await providerWithConsent();
-        } catch {
-          return null;
-        }
+      getProvider: (purpose) => purpose === 'embeddings' ? providerForBackground() : activeProvider(),
+      authorizeMedia: async (source, provider, signal) => {
+        const key = mediaConsentKey(provider.config);
+        if (key && useApp.getState().prefs.mediaCloudConsents.includes(key)) return true;
+        return requestMediaConsent(source.origin, provider.label, signal);
       },
       fetchUrl: (url, signal) => fetchPublicUrl(url, { signal, headers: { Accept: 'text/html,application/xhtml+xml,application/pdf;q=0.9,*/*;q=0.5' } }),
       ocr: {

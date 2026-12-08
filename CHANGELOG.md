@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Redact private spans before embedding source text, keep original media on-device unless its cloud provider is authorised, and require review before indexing cloud-extracted text.
 - Redact private text from workspace and notebook answers, standalone AI questions, Studio outputs, and audio overviews. Use whole public documents for retrieval and condensation, and fence source evidence within the prompt budget.
 - Preserve private spans through page merges and MCP Markdown approvals, search public text before building snippets or source passages, and omit private-only links from MCP backlink and link-health results.
 - Require explicit review before saving AI notebook Studio outputs and audio overviews (`src/features/notebooks/NotebookView.tsx`, `src/features/notebooks/AudioStudio.tsx`): Studio outputs (summary, study guide, flashcards, quiz, FAQ, timeline, briefing, comparison) open as drafts with "Save to notebook" and "Discard" actions; stopped or failed notebook chat replies stay session-only instead of being persisted; and audio overview scripts are capped locally (60 lines, 12,000 characters) and reviewed with "Create audio" / "Discard" before speech synthesis and saving.
