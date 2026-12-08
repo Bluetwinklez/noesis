@@ -34,7 +34,9 @@ import { createPage, toggleFavorite, togglePinned, trashPage } from '../actions'
 import { htmlToMarkdown, markdownToHtml, printHtml, standaloneHtml } from '../../editor/markdown';
 import { pickFiles, saveFile } from '../../lib/platform';
 import { exportDocx, exportPdf } from './exportDocx';
-import { reportError } from '../../app/services';
+import { providerWithConsent, reportError } from '../../app/services';
+import { suggestTitle } from '../../ai/assistant';
+import { suggestNewTags } from '../../ai/assistant';
 import { registerFlusher } from '../../app/pendingWrites';
 import type { Page, PageMeta } from '../../core/types';
 import type { TagSuggestion } from '../../core/tag-suggestions';
@@ -65,6 +67,8 @@ export function PageView({ id }: { id: string }) {
   const [title, setTitle] = useState('');
   const [loadedNonce, setLoadedNonce] = useState(reloadNonce);
   const lastDbTitleRef = useRef<string | undefined>(undefined);
+  const activeIdRef = useRef(id);
+  activeIdRef.current = id;
   const editorRef = useRef<TEditor | null>(null);
   const lastSavedJsonRef = useRef<string | null | undefined>(undefined);
   const [wordCount, setWordCount] = useState(0);
@@ -99,6 +103,19 @@ export function PageView({ id }: { id: string }) {
         bump();
       }, 400),
     [id, bump],
+  );
+
+  const applySuggestedTitle = useCallback(
+    async (next: string) => {
+      saveTitle.cancel();
+      await repos().pages.updateMeta(id, { title: next });
+      if (activeIdRef.current === id) {
+        lastDbTitleRef.current = next;
+        setTitle(next);
+      }
+      bump();
+    },
+    [id, bump, saveTitle],
   );
 
   useEffect(() => {
@@ -208,7 +225,8 @@ export function PageView({ id }: { id: string }) {
         <PageHeaderBar page={page} editorRef={editorRef} wordCount={wordCount} />
         <IconPicker page={page} />
         <textarea
-          aria-label="Page title"
+          data-page-title
+          aria-label={t('page.title')}
           value={title}
           placeholder={t('page.untitled')}
           rows={1}
@@ -226,7 +244,14 @@ export function PageView({ id }: { id: string }) {
           className="mt-1 w-full resize-none overflow-hidden bg-transparent font-display text-[38px] font-bold leading-tight tracking-tight outline-none placeholder:text-faint/70"
           style={{ fieldSizing: 'content' } as React.CSSProperties}
         />
-        <TagRow pageId={id} />
+        {page.kind === 'page' && !page.deleted_at && (
+          <TitleSuggestion
+            pageId={id}
+            getInput={() => (editorRef.current ? (editorRef.current.getJSON() as DocNode) : initial ?? page.content_text)}
+            onUse={applySuggestedTitle}
+          />
+        )}
+        <TagRow pageId={id} title={title} getEditorText={() => editorRef.current?.getText() ?? ''} />
         {page.kind === 'page' && <div className="mt-2"><Button size="sm" onClick={() => setTocOpen((open) => !open)}>{t('toc.title')}</Button>{tocOpen && readyEditor && <aside className="my-2 rounded-lg border border-line bg-elevated p-3 lg:float-right lg:ml-4 lg:w-52"><HeadingList editor={readyEditor} /></aside>}</div>}
         {page.kind === 'database' ? (
           <Suspense fallback={<Spinner />}>
@@ -243,7 +268,7 @@ export function PageView({ id }: { id: string }) {
               onReady={(e) => {
                 editorRef.current = e;
                 setReadyEditor(e);
-                if (!title && !initial) setTimeout(() => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Page title"]')?.focus(), 30);
+                if (!title && !initial) setTimeout(() => document.querySelector<HTMLTextAreaElement>('textarea[data-page-title]')?.focus(), 30);
               }}
             />
           </div>
@@ -302,7 +327,7 @@ function IconPicker({ page }: { page: Page }) {
   return (
     <div className={cx('group flex items-end gap-2', page.cover ? '-mt-10' : 'mt-6')}>
       {page.icon ? (
-        <button className="rounded-lg text-[56px] leading-none hover:bg-hover" onClick={(e) => setAnchor(e.currentTarget)} aria-label="Change icon">
+        <button className="rounded-lg text-[56px] leading-none hover:bg-hover" onClick={(e) => setAnchor(e.currentTarget)} aria-label={t('page.changeIcon')}>
           {page.icon}
         </button>
       ) : null}
@@ -352,7 +377,7 @@ function PageHeaderBar({ page, editorRef, wordCount }: { page: Page; editorRef: 
   const [historyOpen, setHistoryOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const html = () => editorRef.current?.getHTML() ?? '';
-  const name = page.title || 'Untitled';
+  const name = page.title || t('page.untitled');
   const items = (): MenuItem[] => [
     { label: page.is_favorite ? t('page.unfavorite') : t('page.favorite'), icon: <Star className="size-3.5" />, onSelect: () => void toggleFavorite(page.id, !!page.is_favorite) },
     { label: page.is_pinned ? t('page.unpin') : t('page.pin'), icon: <Pin className="size-3.5" />, onSelect: () => void togglePinned(page.id, !!page.is_pinned) },
@@ -448,7 +473,7 @@ function PageHeaderBar({ page, editorRef, wordCount }: { page: Page; editorRef: 
       <IconButton label={page.is_favorite ? t('page.unfavorite') : t('page.favorite')} onClick={() => void toggleFavorite(page.id, !!page.is_favorite)}>
         <Star className={cx('size-4', !!page.is_favorite && 'fill-amber-400 text-amber-400')} />
       </IconButton>
-      <MenuButton items={items} label="Page menu" align="end">
+      <MenuButton items={items} label={t('page.menu')} align="end">
         <MoreHorizontal className="size-4" />
       </MenuButton>
       <HistoryDialog open={historyOpen} onClose={() => setHistoryOpen(false)} page={page} editorRef={editorRef} />
@@ -517,21 +542,186 @@ function MoveDialog({ open, onClose, page }: { open: boolean; onClose: () => voi
   );
 }
 
-function TagRow({ pageId }: { pageId: string }) {
+export function TitleSuggestion({
+  pageId,
+  getInput,
+  onUse,
+}: {
+  pageId: string;
+  getInput: () => DocNode | string;
+  onUse: (title: string) => Promise<void> | void;
+}) {
+  const t = useT();
+  const lang = useApp((s) => s.lang);
+  const aiProvider = useApp((s) => s.ai.provider);
+  const [suggestion, setSuggestion] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const ctrlRef = useRef<AbortController | null>(null);
+  const pageIdRef = useRef(pageId);
+  pageIdRef.current = pageId;
+
+  useEffect(() => {
+    ctrlRef.current?.abort();
+    ctrlRef.current = null;
+    setSuggestion(null);
+    setBusy(false);
+    setSaving(false);
+    return () => {
+      ctrlRef.current?.abort();
+    };
+  }, [pageId]);
+
+  if (aiProvider === 'none') return null;
+
+  const run = async () => {
+    ctrlRef.current?.abort();
+    const ctrl = new AbortController();
+    ctrlRef.current = ctrl;
+    setBusy(true);
+    try {
+      const provider = await providerWithConsent(ctrl.signal);
+      if (ctrl.signal.aborted) return;
+      const next = await suggestTitle(provider, getInput(), lang, ctrl.signal);
+      if (!ctrl.signal.aborted) setSuggestion(next);
+    } catch (e) {
+      if (!ctrl.signal.aborted) reportError(e);
+    } finally {
+      if (ctrlRef.current === ctrl) setBusy(false);
+    }
+  };
+
+  const apply = async () => {
+    if (suggestion === null || saving) return;
+    const accepted = suggestion;
+    const activePageId = pageId;
+    setSaving(true);
+    try {
+      await onUse(accepted);
+      if (pageIdRef.current === activePageId) {
+        setSuggestion((cur) => (cur === accepted ? null : cur));
+      }
+    } catch (e) {
+      reportError(e);
+    } finally {
+      if (pageIdRef.current === activePageId) setSaving(false);
+    }
+  };
+
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+      <button
+        type="button"
+        disabled={busy || saving}
+        className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-faint hover:bg-hover hover:text-muted disabled:opacity-50"
+        onClick={() => void run()}
+      >
+        <Sparkles className="size-3" /> {busy ? t('ai.generating') : t('page.suggestTitle')}
+      </button>
+      {suggestion !== null && (
+        <div
+          role="group"
+          aria-label={t('page.suggestTitle')}
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-line bg-elevated px-2.5 py-1 text-xs"
+        >
+          <span className="font-medium">{suggestion}</span>
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={saving}
+            onClick={() => void apply()}
+          >
+            {t('page.suggestTitle.use')}
+          </Button>
+          <Button size="sm" variant="ghost" disabled={saving} onClick={() => setSuggestion(null)}>
+            {t('page.suggestTitle.dismiss')}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const TAG_COLORS = ['blue', 'green', 'amber', 'violet', 'pink', 'teal', 'red'];
+
+function TagRow({ pageId, title, getEditorText }: { pageId: string; title: string; getEditorText: () => string }) {
   const t = useT();
   const version = useApp((s) => s.version);
   const bump = useApp((s) => s.bump);
+  const lang = useApp((s) => s.lang);
+  const hasAi = useApp((s) => s.ai.provider !== 'none');
   const { data: tags } = useAsync(() => repos().pages.pageTags(pageId), [pageId, version]);
   // null = not asked yet; suggestions belong to one page, so they are dropped when the page changes.
   const [suggested, setSuggested] = useState<TagSuggestion[] | null>(null);
-  useEffect(() => setSuggested(null), [pageId]);
+  const [aiSuggested, setAiSuggested] = useState<string[] | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const aiAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    aiAbortRef.current?.abort();
+    aiAbortRef.current = null;
+    setSuggested(null);
+    setAiSuggested(null);
+    setAiLoading(false);
+    return () => {
+      aiAbortRef.current?.abort();
+    };
+  }, [pageId]);
+
+  const lower = (s: string) => (lang === 'tr' ? s.toLocaleLowerCase('tr') : s.toLocaleLowerCase('en').replace(/\u0307/g, ''));
+
+  const addTagByName = async (name: string, color?: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    await repos().pages.addTag(pageId, clean, color ?? TAG_COLORS[clean.length % TAG_COLORS.length]).catch(reportError);
+    const key = lower(clean.replace(/^#/, ''));
+    setSuggested((list) => list?.filter((x) => lower(x.name) !== key) ?? null);
+    setAiSuggested((list) => list?.filter((x) => lower(x) !== key) ?? null);
+    bump();
+  };
+
+  const askAi = async () => {
+    aiAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    aiAbortRef.current = ctrl;
+    setAiLoading(true);
+    try {
+      const provider = await providerWithConsent();
+      const [page, wsTags, ownTags] = await Promise.all([
+        repos().pages.get(pageId),
+        repos().pages.listTags(wsId()),
+        repos().pages.pageTags(pageId),
+      ]);
+      const liveText = getEditorText().trim() || page?.content_text || '';
+      const liveTitle = title.trim() || page?.title || '';
+      const pageText = `${liveTitle}\n${liveText}`.trim();
+      const names = await suggestNewTags(
+        provider,
+        pageText,
+        wsTags.map((x) => x.name),
+        lang,
+        ctrl.signal,
+        ownTags.map((x) => x.name),
+      );
+      if (ctrl.signal.aborted) return;
+      const localKeys = new Set((suggested ?? []).map((x) => lower(x.name)));
+      setAiSuggested(names.filter((n) => !localKeys.has(lower(n))));
+    } catch (e) {
+      if (!ctrl.signal.aborted) reportError(e);
+    } finally {
+      if (aiAbortRef.current === ctrl) setAiLoading(false);
+    }
+  };
+
+  const hasAnyChip = (suggested?.length ?? 0) > 0 || (aiSuggested?.length ?? 0) > 0;
+
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1.5">
       {tags?.map((tag) => (
         <Badge key={tag.id} color={tag.color}>
           #{tag.name}
           <button
-            aria-label={`Remove tag ${tag.name}`}
+            aria-label={t('page.removeTag', { name: tag.name })}
             onClick={async () => {
               await repos().pages.removeTag(pageId, tag.id);
               bump();
@@ -546,37 +736,58 @@ function TagRow({ pageId }: { pageId: string }) {
         onClick={async () => {
           const name = await promptDialog(t('page.addTag'));
           if (!name?.trim()) return;
-          const colors = ['blue', 'green', 'amber', 'violet', 'pink', 'teal', 'red'];
-          await repos().pages.addTag(pageId, name, colors[name.length % colors.length]).catch(reportError);
-          bump();
+          await addTagByName(name);
         }}
       >
         <TagIcon className="size-3" /> {t('page.addTag')}
       </button>
       <button
         className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-faint hover:bg-hover hover:text-muted"
-        onClick={async () => setSuggested(await repos().pages.suggestTags(pageId).catch((e) => (reportError(e), [])))}
+        onClick={async () => {
+          setAiSuggested(null);
+          setSuggested(await repos().pages.suggestTags(pageId).catch((e) => (reportError(e), [])));
+        }}
       >
         <Sparkles className="size-3" /> {t('page.suggestTags')}
       </button>
       {suggested !== null && (
         <div className="flex w-full flex-wrap items-center gap-1.5" role="group" aria-label={t('page.suggestTags')}>
-          {!suggested.length && <span className="text-xs text-muted">{t('page.suggestTags.none')}</span>}
+          {!hasAnyChip && !aiLoading && (
+            <span className="text-xs text-muted">{aiSuggested !== null ? t('page.suggestTags.aiNone') : t('page.suggestTags.none')}</span>
+          )}
           {suggested.map((tag) => (
             <button
               key={tag.id}
               title={t('page.suggestTags.hint')}
               aria-label={t('page.suggestTags.add', { name: tag.name })}
               className="flex items-center gap-1 rounded-full border border-dashed border-line px-2 py-0.5 text-xs text-muted hover:bg-hover"
-              onClick={async () => {
-                await repos().pages.addTag(pageId, tag.name, tag.color).catch(reportError);
-                setSuggested((list) => list?.filter((x) => x.id !== tag.id) ?? null);
-                bump();
-              }}
+              onClick={() => void addTagByName(tag.name, tag.color)}
             >
               <Plus className="size-3" /> #{tag.name}
             </button>
           ))}
+          {aiSuggested?.map((name) => (
+            <button
+              key={`ai:${name}`}
+              title={t('page.suggestTags.aiHint')}
+              aria-label={t('page.suggestTags.add', { name })}
+              className="flex items-center gap-1 rounded-full border border-dashed border-accent/50 px-2 py-0.5 text-xs text-accent hover:bg-hover"
+              onClick={() => void addTagByName(name)}
+            >
+              <Plus className="size-3" /> #{name}
+            </button>
+          ))}
+          {hasAi && (
+            <button
+              type="button"
+              disabled={aiLoading}
+              title={t('page.suggestTags.askAiHint')}
+              className="flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-xs text-accent hover:bg-hover disabled:opacity-50"
+              onClick={() => void askAi()}
+            >
+              <Sparkles className="size-3" /> {aiLoading ? t('ai.generating') : t('ai.ask')}
+            </button>
+          )}
         </div>
       )}
     </div>

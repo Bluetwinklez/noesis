@@ -33,11 +33,20 @@ function answerFor(messages, json) {
     if (/multiple-choice/i.test(text))
       return JSON.stringify({ questions: [{ question: 'Which statement appears in the sources?', options: [sentence ?? 'A', 'Unrelated claim'], answer: 0, explanation: 'Stated in source 1 [1]' }] });
     if (/"lines"/.test(text)) return JSON.stringify({ lines: [{ speaker: 0, text: `Welcome. ${sentence ?? ''}` }, { speaker: 1, text: 'That is the key point of the sources.' }] });
+    if (/"tags"/.test(text)) {
+      const body = text.match(/<content>\n([\s\S]*?)\n<\/content>/)?.[1] ?? '';
+      if (/astronomy|telescope|nebula/i.test(body)) return JSON.stringify({ tags: ['astronomy', 'stargazing', '#optics'] });
+      return JSON.stringify({ tags: ['notes', 'ideas'] });
+    }
     return JSON.stringify({});
   }
   if (/Reply with the single word: OK/.test(text)) return 'OK';
   if (/<content>/.test(text)) {
     const body = text.match(/<content>\n([\s\S]*?)\n<\/content>/)?.[1] ?? '';
+    if (/suggest a short title/i.test(text)) {
+      const words = body.trim().split(/\s+/).filter(Boolean).slice(0, 4).join(' ');
+      return `"${words || 'Untitled Note'}."`;
+    }
     return `**Improved:** ${body.trim()}`;
   }
   if (sentence) return `According to the selected sources, ${sentence.charAt(0).toLowerCase()}${sentence.slice(1)} [1] This is also mentioned elsewhere [9].`;

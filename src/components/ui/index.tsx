@@ -13,6 +13,7 @@ import {
 import { createPortal } from 'react-dom';
 import { Loader2, X } from 'lucide-react';
 import { create } from 'zustand';
+import { useT } from '../../i18n';
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(' ');
@@ -195,12 +196,13 @@ export function EmptyState({ icon, title, body, action }: { icon?: ReactNode; ti
 }
 
 export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  const t = useT();
   return (
     <div role="alert" className="flex items-start gap-3 rounded-lg border border-danger/30 bg-danger/8 p-3 text-sm text-danger">
       <span className="flex-1">{message}</span>
       {onRetry && (
         <Button size="sm" variant="secondary" onClick={onRetry}>
-          Retry
+          {t('common.retry')}
         </Button>
       )}
     </div>
@@ -222,6 +224,7 @@ export function Modal({
   footer?: ReactNode;
   width?: number;
 }) {
+  const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   // Callers often pass a new onClose on every render; the effect below must run only
   // when the dialog opens, or each keystroke would re-run it and move focus away.
@@ -277,7 +280,7 @@ export function Modal({
         {title && (
           <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
             <div className="text-[15px] font-semibold">{title}</div>
-            <IconButton label="Close" size="sm" onClick={onClose}>
+            <IconButton label={t('common.close')} size="sm" onClick={onClose}>
               <X className="size-4" />
             </IconButton>
           </div>

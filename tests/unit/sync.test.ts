@@ -227,25 +227,33 @@ describe('sync between two PCs', () => {
     }
   });
 
-  it('merges tags with the same name into the older tag on both PCs', async () => {
+  it.each([
+    { order: 'older tag on both PCs', clockOffset: 1, keepsFirst: true, color: 'red' },
+    { order: 'lower device ID when clocks tie', clockOffset: 0, keepsFirst: false, color: 'gray' },
+  ])('merges tags with the same name into the $order', async ({ clockOffset, keepsFirst, color }) => {
     const a = await pc('A');
     const b = await pc('B');
+    await a.db.run("UPDATE sync_meta SET value = ? WHERE key = 'device'", ['ffffffff-ffff-4fff-8fff-ffffffffffff']);
+    await b.db.run("UPDATE sync_meta SET value = ? WHERE key = 'device'", ['00000000-0000-4000-8000-000000000000']);
     const ws = await a.workspaces.create('W');
     const p1 = await a.pages.create({ workspaceId: ws.id, title: 'One' });
     const p2 = await a.pages.create({ workspaceId: ws.id, title: 'Two' });
     await sync(a, b);
-    const older = await a.pages.addTag(p1.id, 'work');
-    await tick();
-    await b.pages.addTag(p2.id, 'work', 'red');
+    // Seed above SQLite's wall clock so the tag triggers advance from known HLC values.
+    const tagClock = Date.now() + 60_000;
+    await a.db.run('UPDATE sync_clock SET hlc = ? WHERE id = 1', [tagClock]);
+    await b.db.run('UPDATE sync_clock SET hlc = ? WHERE id = 1', [tagClock + clockOffset]);
+    const first = await a.pages.addTag(p1.id, 'work');
+    const second = await b.pages.addTag(p2.id, 'work', 'red');
+    const kept = keepsFirst ? first : second;
     const res = await sync(a, b);
     expect([...(res.a?.conflicts ?? []), ...(res.b?.conflicts ?? [])].some((c) => c.kind === 'tag-merged')).toBe(true);
     for (const r of [a, b]) {
       const tags = await r.pages.listTags(ws.id);
-      expect(tags.map((t) => t.id)).toEqual([older.id]);
-      // The newer tag's colour was set later, so it wins on the kept tag.
-      expect(tags[0].color).toBe('red');
-      expect((await r.pages.pageTags(p1.id)).map((t) => t.id)).toEqual([older.id]);
-      expect((await r.pages.pageTags(p2.id)).map((t) => t.id)).toEqual([older.id]);
+      expect(tags.map((t) => t.id)).toEqual([kept.id]);
+      expect(tags[0].color).toBe(color);
+      expect((await r.pages.pageTags(p1.id)).map((t) => t.id)).toEqual([kept.id]);
+      expect((await r.pages.pageTags(p2.id)).map((t) => t.id)).toEqual([kept.id]);
     }
     expect(await syncedData(b)).toEqual(await syncedData(a));
   });

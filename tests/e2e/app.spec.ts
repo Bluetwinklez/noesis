@@ -1172,7 +1172,7 @@ test('MCP page-management approvals localize previews, respect decline and apply
   await expect(page.getByRole('heading', { name: 'Ayarlar', exact: true })).toBeVisible();
 
   const trashTrDeclined = callMcpWithApproval(page, 'trash_page', { page_id: draftId });
-  await expect(dlg).toContainText('Claude, “Replaced Note” sayfasını çöpe taşımak istiyor (daha sonra geri yükleyebilirsin). Sen izin vermedikçe hiçbir şey değişmez.');
+  await expect(dlg).toContainText('Claude, “Replaced Note” sayfasını çöpe taşımak istiyor (daha sonra geri yükleyebilirsin). İzin vermedikçe hiçbir şey değişmez.');
   await expect(dlg.getByLabel('Önerilen metin')).toHaveText('“Replaced Note” sayfasını ve 1 alt sayfayı çöpe taşı.');
   await dlg.getByRole('button', { name: 'Reddet', exact: true }).click();
   expect((await trashTrDeclined).isError).toBe(true);
@@ -1841,4 +1841,84 @@ test('link suggestions find unlinked mentions offline and replace the first occu
   const backlinksHeading = page.getByRole('heading', { name: 'Backlinks · 1' });
   await expect(backlinksHeading).toBeVisible();
   await expect(backlinksHeading.locator('..').getByRole('button', { name: /Travel plan/ })).toBeVisible();
+});
+
+test('AI title suggestion appears only when configured and updates the title only on Use', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  const initialTitle = page.getByLabel('Page title');
+  await expect(initialTitle).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Suggest title' })).toHaveCount(0);
+
+  await configureMockAi(page);
+
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  const titleInput = page.getByLabel('Page title');
+  await expect(titleInput).toHaveValue('');
+  await editor(page).fill('Quarterly budget review for northern warehouses and logistics.');
+
+  const suggestBtn = page.getByRole('button', { name: 'Suggest title' });
+  await expect(suggestBtn).toBeVisible();
+  await suggestBtn.click();
+
+  const suggestion = page.getByRole('group', { name: 'Suggest title' });
+  await expect(suggestion).toBeVisible({ timeout: 20_000 });
+  await expect(suggestion).toContainText('Quarterly budget review for');
+  // Title must remain unchanged until the user explicitly accepts the suggestion.
+  await expect(titleInput).toHaveValue('');
+
+  await suggestion.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(suggestion).toHaveCount(0);
+  await expect(titleInput).toHaveValue('');
+
+  await suggestBtn.click();
+  await expect(suggestion).toBeVisible({ timeout: 20_000 });
+  await suggestion.getByRole('button', { name: 'Use' }).click();
+  await expect(titleInput).toHaveValue('Quarterly budget review for');
+  await expect(suggestion).toHaveCount(0);
+});
+
+test('AI tag suggestions propose new tags when a provider is configured and add them only when picked', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  const flush = () =>
+    page.evaluate(async () => {
+      const modulePath = '/src/app/pendingWrites.ts';
+      const pending = await import(/* @vite-ignore */ modulePath);
+      await pending.flushAllWrites();
+    });
+
+  await newPage(page, 'Backyard astronomy');
+  await editor(page).fill('Aligned the telescope mirrors and observed the Orion nebula.');
+  await flush();
+
+  // Without an AI provider, the suggestion group stays strictly local with no "Ask AI" button.
+  await page.getByRole('button', { name: 'Suggest tags' }).click();
+  const suggestions = page.getByRole('group', { name: 'Suggest tags' });
+  await expect(suggestions).toBeVisible();
+  await expect(suggestions.getByRole('button', { name: 'Ask AI' })).toHaveCount(0);
+
+  await configureMockAi(page);
+  await page.getByRole('treeitem', { name: /Backyard astronomy/ }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Backyard astronomy');
+
+  await page.getByRole('button', { name: 'Suggest tags' }).click();
+  await expect(suggestions.getByRole('button', { name: 'Ask AI' })).toBeVisible();
+  await suggestions.getByRole('button', { name: 'Ask AI' }).click();
+
+  await expect(suggestions.getByRole('button', { name: 'Add tag astronomy' })).toBeVisible();
+  await expect(suggestions.getByRole('button', { name: 'Add tag stargazing' })).toBeVisible();
+  await expect(suggestions.getByRole('button', { name: 'Add tag optics' })).toBeVisible();
+  // Nothing is created or added until a suggestion chip is clicked.
+  await expect(page.getByRole('button', { name: 'Remove tag astronomy' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Remove tag optics' })).toHaveCount(0);
+
+  await suggestions.getByRole('button', { name: 'Add tag astronomy' }).click();
+  await expect(page.getByRole('button', { name: 'Remove tag astronomy' })).toBeVisible();
+  await expect(suggestions.getByRole('button', { name: 'Add tag astronomy' })).toHaveCount(0);
+  // Unclicked suggestions remain unadded.
+  await expect(page.getByRole('button', { name: 'Remove tag stargazing' })).toHaveCount(0);
+  await expect(suggestions.getByRole('button', { name: 'Add tag stargazing' })).toBeVisible();
 });

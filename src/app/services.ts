@@ -1,5 +1,5 @@
 import { normalizeCustomPrompts } from '../ai/custom-prompts';
-import { useApp, repos, wsId, DEFAULT_PREFS, normalizeMcpPermissions, type Prefs } from './state';
+import { useApp, repos, wsId, DEFAULT_PREFS, normalizeMcpPermissions, type ConsentRequest, type Prefs } from './state';
 import { createProvider } from '../ai/providers';
 import { AiError, DEFAULT_AI_CONFIG, PROVIDER_DEFAULTS, type AiConfig, type AiProvider, type ProviderId } from '../ai/types';
 import { blobStore, fetchPublicUrl, notify, secrets } from '../lib/platform';
@@ -93,16 +93,42 @@ export async function activeProvider(): Promise<AiProvider | null> {
  * Returns a provider that the user allowed to receive content.
  * Cloud providers need standing or one-time consent; local servers do not.
  */
-export async function providerWithConsent(): Promise<AiProvider> {
+export async function providerWithConsent(signal?: AbortSignal): Promise<AiProvider> {
+  if (signal?.aborted) throw new AiError('cancelled', 'Cancelled');
   const provider = await activeProvider();
+  if (signal?.aborted) throw new AiError('cancelled', 'Cancelled');
   if (!provider) throw new AiError('not_configured', t('ai.notConfigured'));
   if (!provider.isCloud) return provider;
   const { prefs } = useApp.getState();
   if (prefs.cloudConsents.includes(provider.id)) return provider;
-  const ok = await new Promise<boolean>((resolve) => {
-    useApp.setState({ consent: { providerId: provider.id, providerLabel: provider.label, resolve } });
+  const ok = await new Promise<boolean>((resolve, reject) => {
+    let settled = false;
+    let req: ConsentRequest;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      if (useApp.getState().consent === req) useApp.setState({ consent: null });
+      reject(new AiError('cancelled', 'Cancelled'));
+    };
+    req = {
+      providerId: provider.id,
+      providerLabel: provider.label,
+      resolve: (allowed: boolean) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', onAbort);
+        if (useApp.getState().consent === req) useApp.setState({ consent: null });
+        resolve(allowed);
+      },
+    };
+    if (signal?.aborted) {
+      onAbort();
+      return;
+    }
+    signal?.addEventListener('abort', onAbort, { once: true });
+    useApp.setState({ consent: req });
   });
-  useApp.setState({ consent: null });
+  if (signal?.aborted) throw new AiError('cancelled', 'Cancelled');
   if (!ok) throw new AiError('consent', t('ai.denied'));
   return provider;
 }

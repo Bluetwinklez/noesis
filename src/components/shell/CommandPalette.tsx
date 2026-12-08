@@ -123,7 +123,7 @@ export function CommandPalette() {
     <div className="fixed inset-0 z-[55] flex items-start justify-center bg-black/25 pt-[12vh] backdrop-blur-[1px]" onMouseDown={() => setOpen(false)}>
       <div
         role="dialog"
-        aria-label="Command palette"
+        aria-label={t('shortcut.palette')}
         className="w-full max-w-[620px] overflow-hidden rounded-xl border border-line bg-elevated shadow-pop animate-in"
         onMouseDown={(e) => e.stopPropagation()}
       >

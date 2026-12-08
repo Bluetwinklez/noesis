@@ -233,11 +233,11 @@ function AudioPlayer({ o }: { o: AudioOverview }) {
       ) : (
         <div className="flex items-center gap-1">
           {sysState === 'playing' ? (
-            <IconButton label="Pause" onClick={() => (speechSynthesis.pause(), setSysState('paused'))}>
+            <IconButton label={t('audio.pause')} onClick={() => (speechSynthesis.pause(), setSysState('paused'))}>
               <Pause className="size-4" />
             </IconButton>
           ) : (
-            <IconButton label="Play" onClick={() => (sysState === 'paused' ? (speechSynthesis.resume(), setSysState('playing')) : speakFrom(0))}>
+            <IconButton label={t('audio.play')} onClick={() => (sysState === 'paused' ? (speechSynthesis.resume(), setSysState('playing')) : speakFrom(0))}>
               <Play className="size-4" />
             </IconButton>
           )}

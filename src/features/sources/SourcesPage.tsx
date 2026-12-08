@@ -265,7 +265,7 @@ function SourceRow({ s, first, active, lang }: { s: Source; first: boolean; acti
         )}
       </button>
       <StatusBadge s={s} />
-      <MenuButton items={items} label="Source actions" align="end">
+      <MenuButton items={items} label={t('src.actions')} align="end">
         <MoreHorizontal className="size-4" />
       </MenuButton>
     </div>
