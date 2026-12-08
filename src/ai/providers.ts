@@ -125,6 +125,24 @@ const LABELS: Record<ProviderId, string> = {
   custom: 'OpenAI-compatible server',
 };
 
+/** True only when `baseUrl` is an HTTP(S) URL targeting the local machine. */
+export function isLocalBaseUrl(baseUrl: string): boolean {
+  try {
+    const url = new URL(baseUrl);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+    const host = url.hostname.toLowerCase();
+    return (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host === '[::1]' ||
+      (host.endsWith('.localhost') && host.length > '.localhost'.length)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** OpenAI and any OpenAI-compatible server (Ollama, LM Studio, vLLM, …). */
 export class OpenAICompatibleProvider implements AiProvider {
   readonly label: string;
@@ -138,8 +156,7 @@ export class OpenAICompatibleProvider implements AiProvider {
     private fetchFn: FetchFn = httpFetch,
   ) {
     this.label = LABELS[id];
-    const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])/i.test(config.baseUrl);
-    this.isCloud = !local;
+    this.isCloud = !isLocalBaseUrl(config.baseUrl);
     this.capabilities = {
       chat: !!config.chatModel,
       embeddings: !!config.embeddingModel,

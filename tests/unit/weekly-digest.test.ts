@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { docFromParagraphs } from '../../src/core/doc';
 import { DIGEST_PAGE_CHARS, buildDigestInput, isDigestEmpty, type DigestPage, type DigestTask } from '../../src/core/weekly-digest';
 
 const DAY = 86_400_000;
@@ -6,7 +7,7 @@ const NOW = Date.UTC(2026, 11, 6, 12);
 const SINCE = NOW - 7 * DAY;
 const page = (title: string, text: string, updatedDaysAgo: number, createdDaysAgo = 30): DigestPage => ({
   title,
-  content_text: text,
+  content_json: JSON.stringify(docFromParagraphs([text])),
   created_at: NOW - createdDaysAgo * DAY,
   updated_at: NOW - updatedDaysAgo * DAY,
 });
@@ -68,5 +69,14 @@ describe('weekly digest input', () => {
 
   it('reports an empty week', () => {
     expect(isDigestEmpty(buildDigestInput([page('Old', 'x', 30)], [task('Old', 'todo', null, 30)], SINCE, NOW))).toBe(true);
+  });
+
+  it('charges task headings, rows and separators to the same budget', () => {
+    const tasks = Array.from({ length: 3 }, () => task('a'.repeat(500), 'todo', null, 1));
+    const input = buildDigestInput([page('Note', 'recent text', 1)], tasks, SINCE, NOW, 310);
+    expect(input.text.length).toBeLessThanOrEqual(310);
+    expect(input.text).toContain('## Tasks opened\n- ' + 'a'.repeat(200));
+    expect(input.text).not.toContain('a'.repeat(201));
+    expect(input.openedTasks).toBe(1);
   });
 });

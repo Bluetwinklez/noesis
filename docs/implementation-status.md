@@ -10,6 +10,11 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### Structured privacy redaction (unreleased)
+
+- MCP document reads and editor AI features share a non-mutating privacy scanner. It recognises nested markers across formatting runs and keeps link and mention labels from changing the document's privacy state.
+- Weekly digests read structured page content and apply a shared budget to page and task sections. Editor AI prompts escape literal content fence delimiters before sending data.
+
 ### Local unlinked-mention link suggestions (unreleased)
 
 - Pure module `src/core/link-suggestions.ts` (`suggestLinks`, `findMentionRanges`): whole-word Unicode letter/digit matching, case-insensitive with Turkish `toLocaleLowerCase('tr')` alongside default lowercasing, ignores titles shorter than 3 chars and `"Untitled"`/`"Adsız"`, excludes self/linked IDs, and sorts by longer title first, then occurrence count and title.

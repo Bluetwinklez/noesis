@@ -21,66 +21,69 @@ import { memoryBlobs, memoryStore } from '../helpers';
 const MINUTE = 60_000;
 
 describe('SafetySnapshotThrottle', () => {
-  it('triggers on the first call, skips within the 30-minute window, triggers for a new client, and triggers again after expiry', async () => {
+  it('keeps the first snapshot in each database window and allows an independent database to snapshot', async () => {
     let now = 1_700_000_000_000;
-    const calls: string[] = [];
+    const mainDb = {};
+    const otherDb = {};
+    const calls: object[] = [];
     const throttle = new SafetySnapshotThrottle({
       now: () => now,
-      takeSnapshot: async (client) => {
-        calls.push(client);
+      takeSnapshot: async (db) => {
+        calls.push(db);
       },
     });
 
     // First call triggers.
-    expect(await throttle.maybeSnapshot('Claude')).toBe(true);
-    expect(calls).toEqual(['Claude']);
+    expect(await throttle.maybeSnapshot(mainDb)).toBe(true);
+    expect(calls).toEqual([mainDb]);
 
     // Second call within window does not trigger.
     now += 10 * MINUTE;
-    expect(await throttle.maybeSnapshot('Claude')).toBe(false);
+    expect(await throttle.maybeSnapshot(mainDb)).toBe(false);
     now += SAFETY_SNAPSHOT_WINDOW_MS - 10 * MINUTE - 1;
-    expect(await throttle.maybeSnapshot('Claude')).toBe(false);
-    expect(calls).toEqual(['Claude']);
+    expect(await throttle.maybeSnapshot(mainDb)).toBe(false);
+    expect(calls).toEqual([mainDb]);
 
-    // Different client within Claude's window DOES trigger.
-    expect(await throttle.maybeSnapshot('Cursor')).toBe(true);
-    expect(calls).toEqual(['Claude', 'Cursor']);
-    expect(await throttle.maybeSnapshot('Cursor')).toBe(false);
+    expect(await throttle.maybeSnapshot(otherDb)).toBe(true);
+    expect(calls).toEqual([mainDb, otherDb]);
+    expect(await throttle.maybeSnapshot(otherDb)).toBe(false);
 
-    // Reaching exact window expiry for Claude triggers again.
+    // Reaching exact window expiry triggers again.
     now += 1;
-    expect(await throttle.maybeSnapshot('Claude')).toBe(true);
-    expect(calls).toEqual(['Claude', 'Cursor', 'Claude']);
+    expect(await throttle.maybeSnapshot(mainDb)).toBe(true);
+    expect(calls).toEqual([mainDb, otherDb, mainDb]);
 
-    // And starts a fresh 30-minute window for Claude.
+    // The new snapshot starts a fresh window.
     now += 5 * MINUTE;
-    expect(await throttle.maybeSnapshot('Claude')).toBe(false);
-    expect(calls).toEqual(['Claude', 'Cursor', 'Claude']);
+    expect(await throttle.maybeSnapshot(mainDb)).toBe(false);
+    expect(calls).toEqual([mainDb, otherDb, mainDb]);
   });
 
   it('never triggers when the preference is disabled and triggers once re-enabled', async () => {
+    const db = {};
     let now = 1_700_000_000_000;
     let enabled = false;
-    const takeSnapshot = vi.fn(async () => {});
+    const takeSnapshot = vi.fn(async (_db: object) => {});
     const throttle = new SafetySnapshotThrottle({
       now: () => now,
       isEnabled: () => enabled,
       takeSnapshot,
     });
 
-    expect(await throttle.maybeSnapshot('Claude')).toBe(false);
+    expect(await throttle.maybeSnapshot(db)).toBe(false);
     now += 60 * MINUTE;
-    expect(await throttle.maybeSnapshot('Claude')).toBe(false);
+    expect(await throttle.maybeSnapshot(db)).toBe(false);
     expect(takeSnapshot).not.toHaveBeenCalled();
 
     // Turning the setting back on takes a snapshot on the very next call.
     enabled = true;
-    expect(await throttle.maybeSnapshot('Claude')).toBe(true);
+    expect(await throttle.maybeSnapshot(db)).toBe(true);
     expect(takeSnapshot).toHaveBeenCalledTimes(1);
-    expect(takeSnapshot).toHaveBeenCalledWith('Claude');
+    expect(takeSnapshot).toHaveBeenCalledWith(db);
   });
 
   it('does not record a cooldown timestamp when taking the snapshot fails, and coalesces concurrent calls', async () => {
+    const db = {};
     let failNext = true;
     let calls = 0;
     let release!: () => void;
@@ -100,12 +103,12 @@ describe('SafetySnapshotThrottle', () => {
       },
     });
 
-    await expect(throttle.maybeSnapshot('Claude')).rejects.toThrow('disk full');
+    await expect(throttle.maybeSnapshot(db)).rejects.toThrow('disk full');
     expect(calls).toBe(1);
 
     // Next attempt is not throttled because the failed snapshot did not record a timestamp.
-    const first = throttle.maybeSnapshot('Claude');
-    const second = throttle.maybeSnapshot('Claude');
+    const first = throttle.maybeSnapshot(db);
+    const second = throttle.maybeSnapshot(db);
     release();
     expect(await first).toBe(true);
     expect(await second).toBe(false);

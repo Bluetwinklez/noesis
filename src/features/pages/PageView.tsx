@@ -28,6 +28,7 @@ import { useT } from '../../i18n';
 import { Badge, Button, confirmDialog, cx, EmptyState, IconButton, MenuButton, Modal, Popover, promptDialog, Spinner, useAsync, type MenuItem } from '../../components/ui';
 import { NoteEditor, runAiOnSelection } from '../../editor/Editor';
 import type { DocNode } from '../../core/doc';
+import { publicText } from '../../core/privacy';
 import { debounce, relativeTime } from '../../lib/util';
 import { useSaveStatus } from '../../components/shell/TopBar';
 import { createPage, toggleFavorite, togglePinned, trashPage } from '../actions';
@@ -247,11 +248,11 @@ export function PageView({ id }: { id: string }) {
         {page.kind === 'page' && !page.deleted_at && (
           <TitleSuggestion
             pageId={id}
-            getInput={() => (editorRef.current ? (editorRef.current.getJSON() as DocNode) : initial ?? page.content_text)}
+            getInput={() => (editorRef.current ? (editorRef.current.getJSON() as DocNode) : initial ?? '')}
             onUse={applySuggestedTitle}
           />
         )}
-        <TagRow pageId={id} title={title} getEditorText={() => editorRef.current?.getText() ?? ''} />
+        <TagRow pageId={id} title={title} getDoc={() => (editorRef.current?.getJSON() as DocNode | undefined) ?? initial} />
         {page.kind === 'page' && <div className="mt-2"><Button size="sm" onClick={() => setTocOpen((open) => !open)}>{t('toc.title')}</Button>{tocOpen && readyEditor && <aside className="my-2 rounded-lg border border-line bg-elevated p-3 lg:float-right lg:ml-4 lg:w-52"><HeadingList editor={readyEditor} /></aside>}</div>}
         {page.kind === 'database' ? (
           <Suspense fallback={<Spinner />}>
@@ -391,7 +392,7 @@ function PageHeaderBar({ page, editorRef, wordCount }: { page: Page; editorRef: 
         openAiPreview({
           action: 'summarize',
           label: t('ai.summarize'),
-          original: e.getText(),
+          original: publicText(e.getJSON() as DocNode),
           onInsert: (md) => e.chain().focus('end').insertContent(markdownToHtml(`## ${t('nb.studio.summary')}\n\n${md}`)).run(),
         });
       },
@@ -644,7 +645,7 @@ export function TitleSuggestion({
 
 const TAG_COLORS = ['blue', 'green', 'amber', 'violet', 'pink', 'teal', 'red'];
 
-function TagRow({ pageId, title, getEditorText }: { pageId: string; title: string; getEditorText: () => string }) {
+function TagRow({ pageId, title, getDoc }: { pageId: string; title: string; getDoc: () => DocNode | null }) {
   const t = useT();
   const version = useApp((s) => s.version);
   const bump = useApp((s) => s.bump);
@@ -687,21 +688,18 @@ function TagRow({ pageId, title, getEditorText }: { pageId: string; title: strin
     setAiLoading(true);
     try {
       const provider = await providerWithConsent();
-      const [page, wsTags, ownTags] = await Promise.all([
-        repos().pages.get(pageId),
+      const [wsTags, ownTags] = await Promise.all([
         repos().pages.listTags(wsId()),
         repos().pages.pageTags(pageId),
       ]);
-      const liveText = getEditorText().trim() || page?.content_text || '';
-      const liveTitle = title.trim() || page?.title || '';
-      const pageText = `${liveTitle}\n${liveText}`.trim();
       const names = await suggestNewTags(
         provider,
-        pageText,
+        getDoc() ?? '',
         wsTags.map((x) => x.name),
         lang,
         ctrl.signal,
         ownTags.map((x) => x.name),
+        title,
       );
       if (ctrl.signal.aborted) return;
       const localKeys = new Set((suggested ?? []).map((x) => lower(x.name)));

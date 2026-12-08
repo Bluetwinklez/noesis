@@ -207,14 +207,15 @@ export class PageRepo {
   /** Root-to-page chain for breadcrumbs. */
   async ancestors(id: string): Promise<PageMeta[]> {
     return this.db.all<PageMeta>(
-      `WITH RECURSIVE chain(id, depth) AS (
-         SELECT ?, 0
+      `WITH RECURSIVE chain(id, depth, visited) AS (
+         SELECT ?, 0, ',' || hex(?) || ','
          UNION ALL
-         SELECT p.parent_id, chain.depth + 1 FROM pages p JOIN chain ON p.id = chain.id
-         WHERE p.parent_id IS NOT NULL AND chain.depth < 64)
+         SELECT p.parent_id, chain.depth + 1, chain.visited || hex(p.parent_id) || ','
+         FROM pages p JOIN chain ON p.id = chain.id
+         WHERE p.parent_id IS NOT NULL AND instr(chain.visited, ',' || hex(p.parent_id) || ',') = 0)
        SELECT ${META_COLS.split(', ').map((c) => 'p.' + c).join(', ')} FROM chain JOIN pages p ON p.id = chain.id
        ORDER BY chain.depth DESC`,
-      [id],
+      [id, id],
     );
   }
 
@@ -363,7 +364,7 @@ export class PageRepo {
         if (parent.deleted_at) throw new Error('Cannot move a page under a trashed page');
         if (parent.archived_at) throw new Error('Cannot move a page under an archived page');
         const cycle = await tx.get<{ id: string }>(
-          `WITH RECURSIVE up(id) AS (SELECT ? UNION ALL SELECT p.parent_id FROM pages p JOIN up ON p.id = up.id WHERE p.parent_id IS NOT NULL)
+          `WITH RECURSIVE up(id) AS (SELECT ? UNION SELECT p.parent_id FROM pages p JOIN up ON p.id = up.id WHERE p.parent_id IS NOT NULL)
            SELECT id FROM up WHERE id = ?`,
           [newParentId, id],
         );
@@ -397,6 +398,7 @@ export class PageRepo {
     targetId: string,
     sourceIds: readonly string[],
     options: MergePagesOptions = {},
+    beforeWrite?: (tx: Executor) => Promise<void>,
   ): Promise<MergePagesResult> {
     if (!Array.isArray(sourceIds) || sourceIds.length === 0) {
       throw new Error('At least one source page is required');
@@ -434,11 +436,11 @@ export class PageRepo {
 
       // Reject cycles: target cannot be inside any source's subtree.
       const ancestors = await tx.all<{ id: string }>(
-        `WITH RECURSIVE up(id, depth) AS (
-           SELECT parent_id, 0 FROM pages WHERE id = ? AND parent_id IS NOT NULL
-           UNION ALL
-           SELECT p.parent_id, up.depth + 1 FROM pages p JOIN up ON p.id = up.id
-           WHERE p.parent_id IS NOT NULL AND up.depth < 64
+        `WITH RECURSIVE up(id) AS (
+           SELECT parent_id FROM pages WHERE id = ? AND parent_id IS NOT NULL
+           UNION
+           SELECT p.parent_id FROM pages p JOIN up ON p.id = up.id
+           WHERE p.parent_id IS NOT NULL
          )
          SELECT id FROM up`,
         [targetId],
@@ -446,6 +448,10 @@ export class PageRepo {
       if (ancestors.some((a) => sourceIdSet.has(a.id))) {
         throw new Error('Cannot merge a page into one of its own sub-pages');
       }
+      if (ancestors.some((a) => a.id === targetId)) {
+        throw new Error('Cannot merge into a page with a cyclic parent chain');
+      }
+      await beforeWrite?.(tx);
 
       const t = now();
       const targetTitle = target.title.trim() || untitledLabel;
@@ -590,11 +596,26 @@ export class PageRepo {
     });
   }
 
-  /** Recursive soft delete into trash. */
-  async trash(id: string) {
+  /** Live pages a workspace-scoped trash operation would change. */
+  async trashScope(id: string, workspaceId: string, ex: Executor = this.db): Promise<Set<string>> {
+    const rows = await ex.all<{ id: string }>(
+      `WITH RECURSIVE sub(id) AS (
+         SELECT id FROM pages WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL
+         UNION
+         SELECT p.id FROM pages p JOIN sub ON p.parent_id = sub.id WHERE p.workspace_id = ?
+       )
+       SELECT p.id FROM pages p JOIN sub ON p.id = sub.id WHERE p.deleted_at IS NULL`,
+      [id, workspaceId, workspaceId],
+    );
+    return new Set(rows.map((row) => row.id));
+  }
+
+  /** Recursive soft delete into trash. Reviewed calls validate the exact set in the transaction. */
+  async trash(id: string, review?: { workspaceId: string; check: (ids: ReadonlySet<string>, tx: Executor) => Promise<void> }) {
     await this.db.transaction(async (tx) => {
       const t = now();
-      const ids = await this.descendantIds(tx, id);
+      const ids = review ? await this.trashScope(id, review.workspaceId, tx) : await this.descendantIds(tx, id);
+      if (review) await review.check(ids, tx);
       for (const pid of ids) {
         await tx.run('UPDATE pages SET deleted_at = ?, is_pinned = 0 WHERE id = ? AND deleted_at IS NULL', [t, pid]);
         await indexRemove(tx, 'page', pid);
@@ -670,13 +691,13 @@ export class PageRepo {
     );
   }
 
-  private async descendantIds(ex: Executor, id: string): Promise<string[]> {
+  private async descendantIds(ex: Executor, id: string): Promise<Set<string>> {
     const rows = await ex.all<{ id: string }>(
-      `WITH RECURSIVE sub(id) AS (SELECT ? UNION ALL SELECT p.id FROM pages p JOIN sub ON p.parent_id = sub.id)
+      `WITH RECURSIVE sub(id) AS (SELECT ? UNION SELECT p.id FROM pages p JOIN sub ON p.parent_id = sub.id)
        SELECT id FROM sub`,
       [id],
     );
-    return rows.map((r) => r.id);
+    return new Set(rows.map((r) => r.id));
   }
 
   // ---- tags ----

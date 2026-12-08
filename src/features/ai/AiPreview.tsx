@@ -9,8 +9,52 @@ import { errorMessage, providerWithConsent } from '../../app/services';
 import { runAssistantAction, type AssistantAction } from '../../ai/assistant';
 import { useApp } from '../../app/state';
 
+const AI_PURIFY = {
+  FORBID_TAGS: [
+    'style',
+    'script',
+    'iframe',
+    'form',
+    'object',
+    'embed',
+    'video',
+    'audio',
+    'source',
+    'track',
+    'link',
+    'meta',
+    'base',
+    'svg',
+    'nav',
+    'button',
+    'input',
+    'select',
+    'textarea',
+  ],
+  FORBID_ATTR: ['style', 'srcset', 'poster', 'ping'],
+};
+
+const REMOTE_URI_RE = /^(?:https?:|\/\/)/i;
+
+function isRemoteUri(value: string | null): boolean {
+  if (!value) return false;
+  return REMOTE_URI_RE.test(value.replace(/^[\s\u0000-\u001f]+/, ''));
+}
+
+/** Sanitizes AI-generated HTML so it cannot auto-load remote resources before acceptance. */
+export function sanitizeAiHtml(html: string): string {
+  const clean = DOMPurify.sanitize(html, AI_PURIFY);
+  if (typeof DOMParser === 'undefined') return clean;
+  const doc = new DOMParser().parseFromString(clean, 'text/html');
+  for (const el of Array.from(doc.body.querySelectorAll('img, source, video, audio, iframe, link'))) {
+    const src = el.getAttribute('src') ?? el.getAttribute('href');
+    if (!src || isRemoteUri(src)) el.remove();
+  }
+  return doc.body.innerHTML;
+}
+
 export function renderMarkdown(md: string): string {
-  return DOMPurify.sanitize(marked.parse(md, { async: false, gfm: true }) as string);
+  return sanitizeAiHtml(marked.parse(md, { async: false, gfm: true }) as string);
 }
 
 export function Markdown({ text, className }: { text: string; className?: string }) {
@@ -21,6 +65,7 @@ export function Markdown({ text, className }: { text: string; className?: string
 interface PreviewRequest {
   action: AssistantAction;
   label: string;
+  /** Public text already extracted from the document or assembled by the digest. */
   original: string;
   target?: string;
   /** Instruction of a user-defined action (`action: 'custom'`). */
@@ -57,7 +102,7 @@ export function AiPreviewHost() {
     setState('running');
     try {
       const provider = await providerWithConsent();
-      const text = await runAssistantAction(provider, r.action, r.original, { lang, target: r.target, instruction: r.instruction, signal: c.signal, onToken: (d) => setOut((o) => o + d) });
+      const text = await runAssistantAction(provider, r.action, { publicText: r.original }, { lang, target: r.target, instruction: r.instruction, signal: c.signal, onToken: (d) => setOut((o) => o + d) });
       if (!c.signal.aborted) {
         setOut(text);
         setState('done');

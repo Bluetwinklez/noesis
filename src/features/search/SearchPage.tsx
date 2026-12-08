@@ -9,6 +9,32 @@ import { kindIcon, openHit } from './openHit';
 import { activeProvider } from '../../app/services';
 
 const KINDS: SearchKind[] = ['page', 'row', 'task', 'notebook', 'note', 'source', 'chunk'];
+const PRIVATE_TAG_RE = /<\/?private>/gi;
+const MAX_EMBED_QUERY_CHARS = 500;
+
+/**
+ * Strips `<private>...</private>` spans (nesting-aware; an unclosed span hides
+ * the remainder) and caps the query at 500 characters before sending it to an
+ * embedding provider. Returns `''` when nothing remains.
+ */
+export function sanitizeEmbeddingQuery(query: string): string {
+  let out = '';
+  let depth = 0;
+  let last = 0;
+  for (const match of query.matchAll(PRIVATE_TAG_RE)) {
+    const idx = match.index!;
+    if (depth === 0) out += query.slice(last, idx);
+    if (match[0].startsWith('</')) {
+      if (depth > 0) depth--;
+    } else {
+      depth++;
+    }
+    last = idx + match[0].length;
+  }
+  if (depth === 0) out += query.slice(last);
+  const cleaned = out.replace(/\s+/g, ' ').trim();
+  return cleaned.slice(0, MAX_EMBED_QUERY_CHARS).trim();
+}
 
 export default function SearchPage({ initial }: { initial?: string }) {
   const t = useT();
@@ -38,9 +64,11 @@ export default function SearchPage({ initial }: { initial?: string }) {
         const embedQuery =
           mode === 'semantic' || mode === 'hybrid'
             ? async (text: string) => {
+                const safeText = sanitizeEmbeddingQuery(text);
+                if (!safeText) return null;
                 const p = await activeProvider();
                 if (!p?.embed || !p.capabilities.embeddings || (p.isCloud && !prefs.cloudConsents.includes(p.id))) return null;
-                return { vector: (await p.embed([text]))[0], model: p.config.embeddingModel };
+                return { vector: (await p.embed([safeText]))[0], model: p.config.embeddingModel };
               }
             : undefined;
         const r = await search(repos().db, q, { workspaceId: wsId(), mode, kinds, limit: 50, embedQuery });

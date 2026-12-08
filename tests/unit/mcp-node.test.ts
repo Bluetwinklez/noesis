@@ -93,6 +93,18 @@ describe('secret masking', () => {
 });
 
 describe('Node MCP sidecar', () => {
+  it('rejects non-string and unknown tool names before backup or dispatch', async () => {
+    await seed();
+    const s = await open();
+    for (const name of [['list_pages'], 42, null, 'not_a_tool']) {
+      const response = await rpc(s, 'tools/call', { name, arguments: { title: 'Never created' } });
+      expect(response?.error?.code).toBe(-32602);
+    }
+    expect(s.info.backupPath).toBeNull();
+    expect(existsSync(path.join(dir, 'backups'))).toBe(false);
+    expect(await rows('SELECT title FROM pages')).toEqual([{ title: 'Existing note' }]);
+  });
+
   it('backs up right before the first write, then creates pages as the announced client and finds them again', async () => {
     await seed();
     const before = await rows('SELECT COUNT(*) AS n FROM pages');
@@ -139,6 +151,10 @@ describe('Node MCP sidecar', () => {
     expect(r.isError).toBe(true);
     expect(r.text).toMatch(/read-only.*backup/i);
     expect(s.info.mode).toBe('readonly');
+    await expect(s.repos.db.run("UPDATE pages SET title = 'Must not exist'")).rejects.toThrow(/readonly/i);
+    expect((await rpc(s, 'tools/call', { name: ['list_pages'] }))?.error?.code).toBe(-32602);
+    expect((await call(s, 'create_task', { title: 'Must not exist' })).text).toMatch(/read-only/i);
+    expect((await call(s, 'search_notes', { query: 'Existing' })).json()).toHaveLength(1);
     expect((await rows("SELECT COUNT(*) AS n FROM pages WHERE title = 'Must not exist'"))[0].n).toBe(0);
     expect(readdirSync(dir).filter((f) => f.startsWith('noesis-mcp-before'))).toEqual([]);
   });
@@ -224,5 +240,36 @@ describe('Node MCP sidecar', () => {
     await d.exec('CREATE TABLE other(x)');
     await d.close();
     await expect(openSidecar({ dbPath, backupDir: null })).rejects.toThrow(/not a Noesis database/);
+  });
+
+  it('masks secrets in the entire declined proposal and keeps client input out of its filename', async () => {
+    const titleValue = 'sk-' + 'a'.repeat(24);
+    const clientValue = 'sk-' + 'b'.repeat(24);
+    await seed(async (db) => {
+      await db.exec('UPDATE pages SET title = ?', [`Existing ${titleValue}`]);
+    });
+    const s = await open();
+    await rpc(s, 'initialize', { clientInfo: { name: `Agent ${clientValue}` } });
+    const [page] = await rows('SELECT id FROM pages');
+    for (const [name, args] of [
+      ['rename_page', { page_id: page.id, title: 'New title' }],
+      ['update_page', { page_id: page.id, title: 'Replacement', markdown: 'Draft' }],
+    ] as const) {
+      expect((await call(s, name, args)).isError).toBe(true);
+    }
+    const proposals = path.join(dir, 'proposals');
+    const files = readdirSync(proposals);
+    expect(files).toHaveLength(2);
+    for (const file of files) {
+      expect(file).not.toContain(clientValue);
+      const raw = readFileSync(path.join(proposals, file), 'utf8');
+      expect(raw).not.toContain(titleValue);
+      expect(raw).not.toContain(clientValue);
+      const proposal = JSON.parse(raw);
+      expect(proposal.client).toContain('[REDACTED');
+      expect(proposal.target).toContain('[REDACTED');
+      expect(proposal.preview).toContain('[REDACTED');
+      expect(proposal.detail.from ?? proposal.detail.titleFrom).toContain('[REDACTED');
+    }
   });
 });
