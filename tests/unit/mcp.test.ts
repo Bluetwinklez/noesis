@@ -49,6 +49,114 @@ beforeEach(async () => {
   };
 });
 
+describe('MCP privacy boundaries', () => {
+  const fixture = () => 'fixture' + Math.random().toString(36).slice(2);
+  const page = (title: string) => s.pages.create({ workspaceId: ctx.workspaceId, title });
+
+  it.each(['<private>', '<private><private>'])('preserves privacy scopes across merges with %s in the target', async (opener) => {
+    const target = await page('Target');
+    const closingTitle = await page('</private> First source');
+    const openingTitle = await page('Second source <private>');
+    const last = await page('Last source');
+    const targetHidden = fixture();
+    const sourceHidden = fixture();
+    await s.pages.saveContent(target.id, docFromParagraphs(['Target public', opener + targetHidden]));
+    await s.pages.saveContent(closingTitle.id, docFromParagraphs(['First public']));
+    const doc = docFromParagraphs(['Second source <private>', sourceHidden, '</private> Second public']);
+    doc.content![0] = { ...doc.content![0], type: 'heading', attrs: { level: 1 } };
+    await s.pages.saveContent(openingTitle.id, doc);
+    await s.pages.saveContent(last.id, docFromParagraphs(['Last public']));
+    await s.pages.mergePages(ctx.workspaceId, target.id, [closingTitle.id, openingTitle.id, last.id]);
+
+    const result = (await call('read_page', { page_id: target.id })).json().markdown;
+    for (const text of ['Target public', 'First public', 'Second public', 'Last public']) {
+      expect(result).toContain(text);
+    }
+    for (const text of [targetHidden, sourceHidden]) {
+      expect(result).not.toContain(text);
+      expect((await s.pages.get(target.id))?.content_text).toContain(text);
+    }
+  });
+
+  it.each(['append_to_page', 'update_page'])('keeps %s preview and committed Markdown privacy consistent', async (tool) => {
+    const target = await page('Target');
+    const hidden = fixture();
+    const markdown = `# Visible\n\n<PRIVATE>\n\n**${hidden}**\n\n</PRIVATE>\n\nPublic ending`;
+    expect((await call(tool, { page_id: target.id, markdown })).isError).toBe(false);
+    const preview = approvals.at(-1)!.preview;
+    const stored = (await s.pages.get(target.id))?.content_text;
+    const result = (await call('read_page', { page_id: target.id })).json().markdown;
+    expect(stored).toContain('<PRIVATE>');
+    expect(stored).toContain(hidden);
+    expect(preview).toBe(result.trim());
+    expect(result).toContain('Public ending');
+    expect(result).not.toContain(hidden);
+  });
+
+  it('ranks tasks and source passages using public text across snippet, chunk and page boundaries', async () => {
+    const hidden = fixture();
+    const hiddenTitle = fixture();
+    const filler = ' surrounding text'.repeat(35);
+    const passage = `<private>${filler} ${hidden} ${filler}</private> public zebra`;
+    await s.tasks.create({ workspaceId: ctx.workspaceId, title: 'Public task', notes: passage });
+    const source = await s.sources.create({ workspaceId: ctx.workspaceId, title: `Source <private>${hiddenTitle}</private>`, kind: 'txt', origin: '' });
+    // The first chunk ends inside the opening delimiter and the second begins inside it.
+    const pieces = [passage.slice(0, 5), passage.slice(5, 300), passage.slice(300)];
+    await s.sources.setExtracted(source.id, passage, 2, {});
+    let start = 0;
+    await s.sources.replaceChunks(source.id, pieces.map((text, i) => {
+      const charStart = start;
+      start += text.length;
+      return { text, charStart, charEnd: start, pageNumber: i < 2 ? 1 : 2, embedding: null };
+    }), null);
+    await s.sources.setStatus(source.id, 'ready', 'done');
+
+    expect((await call('search_notes', { query: hidden })).json()).toEqual([]);
+    expect((await call('search_sources', { query: hidden })).json().passages).toEqual([]);
+    expect((await call('search_sources', { query: hiddenTitle })).json().passages).toEqual([]);
+    const publicHits = (await call('search_notes', { query: 'zebra' })).json();
+    expect(publicHits).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'task', snippet: 'public zebra' }),
+      expect.objectContaining({ kind: 'chunk', snippet: 'public zebra', page: 2 }),
+    ]));
+    expect((await call('search_sources', { query: 'zebra' })).json().passages).toEqual([
+      { source_id: source.id, source_title: 'Source', text: 'public zebra', page: 2 },
+    ]);
+  });
+
+  it('omits private-only backlinks and broken edges while retaining public edges and counts', async () => {
+    const visible = await page('Visible target');
+    const hidden = await page('Hidden target');
+    const source = await page('Source');
+    const doc = docFromParagraphs(['<private>', '', '</private>', '']);
+    doc.content![1].content = [{ type: 'pageMention', attrs: { id: hidden.id, label: 'Hidden link' } }];
+    doc.content![3].content = [{ type: 'text', text: 'Visible link', marks: [{ type: 'link', attrs: { href: PAGE_LINK_PREFIX + visible.id } }] }];
+    await s.pages.saveContent(source.id, doc);
+
+    expect(await s.pages.backlinks(hidden.id)).toHaveLength(1);
+    expect((await call('get_backlinks', { page_id: hidden.id })).json().total).toBe(0);
+    expect((await call('get_backlinks', { page_id: visible.id })).json().total).toBe(1);
+    await s.pages.trash(hidden.id);
+    await s.pages.trash(visible.id);
+    const health = (await call('check_links')).json();
+    expect(health.total_broken_links).toBe(1);
+    expect(health.broken_links.map((edge: { target_id: string }) => edge.target_id)).toEqual([visible.id]);
+  });
+
+  it('searches the public part of a full row beyond the FTS body limit', async () => {
+    const db = await s.databases.createDatabase(ctx.workspaceId, 'Table');
+    const property = await s.databases.addProperty(db.id, 'Notes', 'text');
+    const hidden = fixture();
+    const row = await s.databases.addRow(db.id, {
+      [property.id]: `<private>${'filler '.repeat(30_000)}${hidden}</private> public apricot`,
+    });
+    expect((await call('search_notes', { kind: 'row', query: hidden })).json()).toEqual([]);
+    expect((await call('search_notes', { kind: 'row', query: 'apricot' })).json()).toEqual([
+      expect.objectContaining({ id: row.id, snippet: expect.stringContaining('Notes: public apricot') }),
+    ]);
+  });
+});
+
 describe('MCP server', () => {
   it('initializes, negotiates the protocol version and lists tools', async () => {
     const init = await handleMcp({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: '2025-03-26', clientInfo: { name: 'x' } } }, ctx);
@@ -786,7 +894,7 @@ describe('MCP server', () => {
     expect(approvals.at(-1)!.preview).toBe('Public addendum end');
 
     await call('update_page', { page_id: p.id, markdown: 'Public body\n<private>hidden replace secret</private>\nFooter' });
-    expect(approvals.at(-1)!.preview).toBe('Public body\n\nFooter');
+    expect(approvals.at(-1)!.preview).toBe('Public body Footer');
 
     expect(docPreview(secretDoc)).toContain('Visible botany notes about ferns.');
     expect(docPreview(secretDoc)).not.toContain('vaultcode9911');
@@ -853,9 +961,9 @@ describe('MCP server', () => {
       for (let i = 0; i < 205; i++) {
         const pid = `bulk-src-${i}`;
         await tx.run(
-          `INSERT INTO pages(id, workspace_id, parent_id, kind, title, content_text, sort_order, created_at, updated_at)
-           VALUES (?, ?, NULL, 'page', ?, '', ?, ?, ?)`,
-          [pid, ctx.workspaceId, `Bulk ${i}`, i, nowTs, nowTs],
+          `INSERT INTO pages(id, workspace_id, parent_id, kind, title, content_json, content_text, sort_order, created_at, updated_at)
+           VALUES (?, ?, NULL, 'page', ?, ?, '', ?, ?, ?)`,
+          [pid, ctx.workspaceId, `Bulk ${i}`, JSON.stringify(linkDoc(target.id)), i, nowTs, nowTs],
         );
         await tx.run('INSERT INTO page_links(source_id, target_id) VALUES (?, ?)', [pid, target.id]);
       }

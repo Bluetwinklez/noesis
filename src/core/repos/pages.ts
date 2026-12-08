@@ -4,6 +4,7 @@ import type { Database, Executor } from '../db/driver';
 import { extractDoc, type DocNode } from '../doc';
 import { rewriteDocPageLinks } from '../duplicates';
 import { buildMergedDoc, type MergePagesOptions, type MergePagesResult } from '../merge';
+import { redactDoc } from '../privacy';
 import type { Page, PageMeta, Tag, Workspace } from '../types';
 import { now, parseJson, uid } from '../../lib/util';
 import { indexRemove, indexUpsert } from './search-index';
@@ -15,6 +16,11 @@ const META_COLS =
 
 const SNAPSHOT_INTERVAL_MS = 5 * 60 * 1000;
 const SNAPSHOTS_KEPT = 20;
+
+function publicLinkTargets(json: string | null | undefined): Set<string> {
+  const doc = parseJson<DocNode | null>(json ?? null, null);
+  return new Set(doc ? extractDoc(redactDoc(doc)).linkedPageIds : []);
+}
 
 export class WorkspaceRepo {
   constructor(private db: Database) {}
@@ -308,13 +314,23 @@ export class PageRepo {
     );
   }
 
+  async publicBacklinks(id: string, workspaceId: string): Promise<PageMeta[]> {
+    const rows = await this.db.all<Page>(
+      `SELECT p.* FROM page_links l JOIN pages p ON p.id = l.source_id
+       WHERE l.target_id = ? AND p.workspace_id = ? AND p.deleted_at IS NULL ORDER BY p.title`,
+      [id, workspaceId],
+    );
+    return rows.filter((p) => publicLinkTargets(p.content_json).has(id));
+  }
+
   /**
    * Returns live pages in `workspaceId` with broken internal links (target page
    * missing or in the trash) and live pages whose parent is missing or trashed.
    */
-  async linkHealth(workspaceId: string): Promise<LinkHealthReport> {
-    const brokenLinks = await this.db.all<BrokenLink>(
+  async linkHealth(workspaceId: string, publicOnly = false): Promise<LinkHealthReport> {
+    const rows = await this.db.all<BrokenLink & { content_json?: string | null }>(
       `SELECT
+         ${publicOnly ? 's.content_json,' : ''}
          l.source_id,
          s.title AS source_title,
          l.target_id,
@@ -329,6 +345,16 @@ export class PageRepo {
        ORDER BY s.title COLLATE NOCASE, l.source_id, l.target_id`,
       [workspaceId],
     );
+    const targets = new Map<string, Set<string>>();
+    const brokenLinks = rows.filter((row) => {
+      if (!publicOnly) return true;
+      let ids = targets.get(row.source_id);
+      if (!ids) {
+        ids = publicLinkTargets(row.content_json);
+        targets.set(row.source_id, ids);
+      }
+      return ids.has(row.target_id);
+    }).map(({ content_json: _content, ...link }) => link);
     const orphans = await this.db.all<OrphanPage>(
       `SELECT
          p.id,

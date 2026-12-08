@@ -1146,6 +1146,31 @@ function callMcpWithApproval(page: Page, name: string, args: Record<string, unkn
   );
 }
 
+test('MCP approved Markdown keeps private text out of reads and search', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  const created = await callMcpWithApproval(page, 'create_page', { title: 'Privacy test page' });
+  expect(created.isError).toBe(false);
+  const id = JSON.parse(created.text).id;
+  const hidden = 'fixture' + Math.random().toString(36).slice(2);
+  const pending = callMcpWithApproval(page, 'update_page', {
+    page_id: id,
+    markdown: `# Public orchard\n\n<private>\n\n**${hidden}**\n\n</private>\n\nPublic footer`,
+  });
+  const dialog = page.getByRole('dialog');
+  const proposed = dialog.getByLabel('Proposed text');
+  await expect(proposed).toContainText('Public orchard');
+  await expect(proposed).not.toContainText(hidden);
+  await dialog.getByRole('button', { name: 'Allow', exact: true }).click();
+  expect((await pending).isError).toBe(false);
+
+  const read = await callMcpWithApproval(page, 'read_page', { page_id: id });
+  expect(JSON.parse(read.text).markdown).toContain('Public footer');
+  expect(read.text).not.toContain(hidden);
+  const search = await callMcpWithApproval(page, 'search_notes', { query: hidden });
+  expect(JSON.parse(search.text)).toEqual([]);
+});
+
 test('MCP trash requires fresh approval when a child is added', async ({ page }) => {
   await freshApp(page);
   await onboard(page);
