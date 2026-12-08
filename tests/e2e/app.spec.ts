@@ -1172,7 +1172,7 @@ test('MCP page-management approvals localize previews, respect decline and apply
   await expect(page.getByRole('heading', { name: 'Ayarlar', exact: true })).toBeVisible();
 
   const trashTrDeclined = callMcpWithApproval(page, 'trash_page', { page_id: draftId });
-  await expect(dlg).toContainText('Claude, “Replaced Note” sayfasını çöpe taşımak istiyor (daha sonra geri yükleyebilirsin). Sen izin vermedikçe hiçbir şey değişmez.');
+  await expect(dlg).toContainText('Claude, “Replaced Note” sayfasını çöpe taşımak istiyor (daha sonra geri yükleyebilirsin). İzin vermedikçe hiçbir şey değişmez.');
   await expect(dlg.getByLabel('Önerilen metin')).toHaveText('“Replaced Note” sayfasını ve 1 alt sayfayı çöpe taşı.');
   await dlg.getByRole('button', { name: 'Reddet', exact: true }).click();
   expect((await trashTrDeclined).isError).toBe(true);
