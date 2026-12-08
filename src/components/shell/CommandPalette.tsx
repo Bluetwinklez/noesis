@@ -27,7 +27,6 @@ export function CommandPalette() {
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [recent, setRecent] = useState<{ id: string; title: string; icon: string | null }[]>([]);
   const [active, setActive] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -35,7 +34,6 @@ export function CommandPalette() {
     setQ('');
     setActive(0);
     void repos().pages.listRecentVisited(workspaceId, 6).then(setRecent);
-    setTimeout(() => inputRef.current?.focus(), 0);
   }, [open, workspaceId]);
 
   useEffect(() => {
@@ -132,7 +130,7 @@ export function CommandPalette() {
         <div className="flex items-center gap-2 border-b border-line px-4">
           <Search className="size-4 text-faint" />
           <input
-            ref={inputRef}
+            autoFocus
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder={t('cmd.placeholder')}
