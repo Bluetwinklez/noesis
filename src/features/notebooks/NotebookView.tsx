@@ -23,7 +23,7 @@ import {
 import { repos, useApp, wsId } from '../../app/state';
 import { INTERRUPTED_SOURCE_ERROR } from '../../app/recover-sources';
 import { t as tr, useT, type MessageKey } from '../../i18n';
-import { Button, confirmDialog, cx, EmptyState, IconButton, MenuButton, Modal, promptDialog, Spinner, Tabs, Textarea, useAsync, type MenuItem } from '../../components/ui';
+import { Button, confirmDialog, cx, EmptyState, IconButton, MenuButton, Modal, promptDialog, Select, Spinner, Tabs, Textarea, useAsync, type MenuItem } from '../../components/ui';
 import { errorMessage, providerWithConsent, reportError } from '../../app/services';
 import { answerQuestion, noEvidenceMessage } from '../../ai/rag';
 import { generateFlashcards, generateQuiz, generateStudioDoc, type SourceDoc, type StudioKind, type Flashcard, type QuizQuestion } from '../../ai/assistant';
@@ -42,7 +42,7 @@ import { FlashcardStudyCard } from './FlashcardStudy';
 
 type NbSource = Source & { selected: number };
 
-interface StudioDraft {
+export interface StudioDraft {
   kind: NotebookNoteKind;
   title: string;
   content_md: string;
@@ -631,26 +631,65 @@ function NotesPanel({ notebookId, onOpen }: { notebookId: string; onOpen: (n: No
   );
 }
 
-function StudioDraftDialog({
+const CREATE_DEFAULT_NOTEBOOK = '__create_default__';
+export const DEFAULT_FLASHCARDS_NOTEBOOK = 'Flashcards';
+
+export function StudioDraftDialog({
   notebookId,
   draft,
   onDiscard,
   onSaved,
+  defaultNotebookName = DEFAULT_FLASHCARDS_NOTEBOOK,
 }: {
-  notebookId: string;
+  notebookId?: string;
   draft: StudioDraft;
   onDiscard: () => void;
   onSaved: (note: NotebookNote) => void;
+  defaultNotebookName?: string;
 }) {
   const t = useT();
   const bump = useApp((s) => s.bump);
   const [saving, setSaving] = useState(false);
+  const needsPicker = !notebookId;
+  const { data: notebooks } = useAsync(async () => (needsPicker ? repos().notebooks.list(wsId()) : []), [needsPicker]);
+  const [targetId, setTargetId] = useState<string>(CREATE_DEFAULT_NOTEBOOK);
+  const pickedRef = useRef(false);
+
+  const matchingDefault = useMemo(() => {
+    const want = defaultNotebookName.trim().toLowerCase();
+    return (notebooks ?? []).find((n) => n.title.trim().toLowerCase() === want) ?? null;
+  }, [notebooks, defaultNotebookName]);
+
+  useEffect(() => {
+    if (!needsPicker || pickedRef.current || !notebooks) return;
+    setTargetId(matchingDefault ? matchingDefault.id : CREATE_DEFAULT_NOTEBOOK);
+  }, [needsPicker, notebooks, matchingDefault]);
+
+  const notebookOptions = useMemo(() => {
+    const list = (notebooks ?? []).map((n) => ({ value: n.id, label: n.title }));
+    if (!matchingDefault) {
+      return [{ value: CREATE_DEFAULT_NOTEBOOK, label: t('nb.studio.createNotebookOption', { name: defaultNotebookName }) }, ...list];
+    }
+    return list;
+  }, [notebooks, matchingDefault, defaultNotebookName, t]);
 
   const save = async () => {
     if (saving) return;
     setSaving(true);
     try {
-      const note = await repos().notebooks.addNote(notebookId, draft.kind, draft.title, draft.content_md, draft.data, draft.citations);
+      let resolvedId = notebookId;
+      if (!resolvedId) {
+        if (targetId === CREATE_DEFAULT_NOTEBOOK) {
+          const all = await repos().notebooks.list(wsId());
+          const want = defaultNotebookName.trim().toLowerCase();
+          const existing = all.find((n) => n.title.trim().toLowerCase() === want);
+          const nb = existing ?? (await repos().notebooks.create(wsId(), defaultNotebookName));
+          resolvedId = nb.id;
+        } else {
+          resolvedId = targetId;
+        }
+      }
+      const note = await repos().notebooks.addNote(resolvedId, draft.kind, draft.title, draft.content_md, draft.data, draft.citations);
       await repos().db.flushNow();
       bump();
       onSaved(note);
@@ -668,6 +707,21 @@ function StudioDraftDialog({
       title={draft.title}
       footer={
         <>
+          {needsPicker && (
+            <label className="mr-auto flex items-center gap-2 text-xs text-muted">
+              <span>{t('nb.studio.targetNotebook')}</span>
+              <Select
+                ariaLabel={t('nb.studio.targetNotebook')}
+                value={targetId}
+                onChange={(v) => {
+                  pickedRef.current = true;
+                  setTargetId(v);
+                }}
+                options={notebookOptions}
+                className="max-w-[220px]"
+              />
+            </label>
+          )}
           <Button variant="ghost" onClick={onDiscard} disabled={saving}>
             {t('common.discard')}
           </Button>
