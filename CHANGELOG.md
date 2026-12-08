@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add an end-to-end privacy regression test (`tests/e2e/app.spec.ts`) and request-recording endpoints on the mock AI server (`scripts/mock-ai-server.mjs`: `GET /__requests`, `POST /__requests/clear`) verifying that `<private>...</private>` spans (including nested and partly formatted markers) never reach the AI provider across inline actions, custom prompts, title/tag suggestions, weekly digest, workspace Ask AI, pasted notebook source embeddings, and Studio summaries.
 - Redact private spans before embedding source text, keep original media on-device unless its cloud provider is authorised, and require review before indexing cloud-extracted text.
 - Redact private text from workspace and notebook answers, standalone AI questions, Studio outputs, and audio overviews. Use whole public documents for retrieval and condensation, and fence source evidence within the prompt budget.
 - Preserve private spans through page merges and MCP Markdown approvals, search public text before building snippets or source passages, and omit private-only links from MCP backlink and link-health results.

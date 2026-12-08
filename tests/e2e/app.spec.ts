@@ -2151,3 +2151,132 @@ test('notebook Studio and audio drafts are not saved until accepted', async ({ p
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('audio')).toHaveCount(0);
 });
+
+test('private text never reaches the AI provider', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await configureMockAi(page);
+
+  // Add a custom prompt while Settings -> AI providers is already open.
+  await page.getByLabel('Prompt name').fill('Summarize briefly');
+  await page.getByLabel('Instruction', { exact: true }).fill('Summarize the text in one sentence.');
+  await page.getByRole('button', { name: 'Add prompt' }).click();
+  await expect(page.getByRole('list', { name: 'Custom prompts' })).toContainText('Summarize the text in one sentence.');
+
+  const mockOrigin = new URL(MOCK_URL).origin;
+  const marker = `SECRET-${Date.now()}`;
+  const clearRequests = async () => {
+    const res = await page.request.post(`${mockOrigin}/__requests/clear`);
+    expect(res.ok()).toBe(true);
+  };
+  const assertCleanRequests = async (expectedPublic: string) => {
+    const res = await page.request.get(`${mockOrigin}/__requests`);
+    expect(res.ok()).toBe(true);
+    const bodies = (await res.json()) as string[];
+    expect(bodies.length).toBeGreaterThan(0);
+    const joined = bodies.join('\n');
+    expect(joined).toContain(expectedPublic);
+    expect(joined).not.toContain(marker);
+    await clearRequests();
+  };
+  const flush = () =>
+    page.evaluate(async () => {
+      const modulePath = '/src/app/pendingWrites.ts';
+      const pending = await import(/* @vite-ignore */ modulePath);
+      await pending.flushAllWrites();
+    });
+
+  await clearRequests();
+
+  // Create a page containing public text, a nested private span, and a partly bold private marker.
+  await newPage(page, 'Cedarwood field log');
+  const note = editor(page);
+  await note.click();
+  await note.evaluate((element, secret) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData(
+      'text/html',
+      `<p>Public cedarwood botanical survey notes. &lt;private&gt;outer ${secret}-outer &lt;private&gt;inner ${secret}-inner&lt;/private&gt; tail ${secret}-tail&lt;/private&gt; &lt;pri<strong>vate&gt;</strong>${secret}-bold&lt;/private&gt; Closing public meadowland observations.</p>`,
+    );
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  }, marker);
+  await expect(note).toContainText(`${marker}-outer`);
+  await expect(note).toContainText(`${marker}-bold`);
+  await expect(note).toContainText('Closing public meadowland observations.');
+  await flush();
+
+  // 1. Inline AI action on a selection covering the private spans.
+  await note.click();
+  await note.press('Control+a');
+  await page.getByRole('button', { name: 'AI', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Improve writing' }).click();
+  const previewDlg = page.getByRole('dialog');
+  await expect(previewDlg).toContainText('Improved:', { timeout: 20_000 });
+  await expect(previewDlg.getByRole('button', { name: 'Retry' })).toBeVisible({ timeout: 20_000 });
+  await previewDlg.getByRole('button', { name: 'Discard' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await assertCleanRequests('Public cedarwood botanical survey notes.');
+
+  // 2. Custom prompt on a selection covering the private spans.
+  await note.click();
+  await note.press('Control+a');
+  await page.getByRole('button', { name: 'AI', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Summarize briefly' }).click();
+  await expect(previewDlg).toContainText('Improved:', { timeout: 20_000 });
+  await expect(previewDlg.getByRole('button', { name: 'Retry' })).toBeVisible({ timeout: 20_000 });
+  await previewDlg.getByRole('button', { name: 'Discard' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await assertCleanRequests('Public cedarwood botanical survey notes.');
+
+  // 3. AI title suggestion.
+  await page.getByRole('button', { name: 'Suggest title' }).click();
+  const titleSuggestion = page.getByRole('group', { name: 'Suggest title' });
+  await expect(titleSuggestion).toBeVisible({ timeout: 20_000 });
+  await titleSuggestion.getByRole('button', { name: 'Dismiss' }).click();
+  await assertCleanRequests('Public cedarwood botanical survey notes.');
+
+  // 4. AI tag suggestion (Ask AI).
+  await page.getByRole('button', { name: 'Suggest tags' }).click();
+  const tagSuggestions = page.getByRole('group', { name: 'Suggest tags' });
+  await expect(tagSuggestions.getByRole('button', { name: 'Ask AI' })).toBeVisible();
+  await tagSuggestions.getByRole('button', { name: 'Ask AI' }).click();
+  await expect(tagSuggestions.getByRole('button', { name: 'Add tag notes' })).toBeVisible({ timeout: 20_000 });
+  await assertCleanRequests('Public cedarwood botanical survey notes.');
+
+  // 5. Weekly digest.
+  await flush();
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await page.getByRole('button', { name: 'Weekly digest' }).click();
+  await expect(previewDlg).toContainText('Improved:', { timeout: 20_000 });
+  await expect(previewDlg.getByRole('button', { name: 'Retry' })).toBeVisible({ timeout: 20_000 });
+  await previewDlg.getByRole('button', { name: 'Discard' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await assertCleanRequests('Public cedarwood botanical survey notes.');
+
+  // 6. Ask across workspace retrieving the page.
+  await page.getByRole('button', { name: 'AI Notebooks' }).click();
+  const ask = page.getByRole('region', { name: 'Ask across your workspace' });
+  await ask.getByLabel('Question across notebooks and pages').fill('cedarwood botanical survey');
+  await ask.getByRole('button', { name: 'Ask AI', exact: true }).click();
+  await expect(ask.getByRole('button', { name: 'Cedarwood field log' })).toBeVisible({ timeout: 20_000 });
+  await assertCleanRequests('Public cedarwood botanical survey notes.');
+
+  // 7. Pasted text source containing a private span (embedding) followed by a Studio summary.
+  await page.getByRole('button', { name: 'New notebook' }).first().click();
+  await page.getByRole('button', { name: 'Paste text', exact: true }).click();
+  const pasteDialog = page.getByRole('dialog');
+  await pasteDialog.getByPlaceholder('Title').fill('Botanical transcript');
+  await pasteDialog
+    .getByPlaceholder('Paste text or a transcript here')
+    .fill(`Public alpine lichen observations. <private>nested ${marker}-src-outer <private>${marker}-src-inner</private></private> More public glacier findings.`);
+  await pasteDialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByLabel('Use Botanical transcript')).toBeEnabled({ timeout: 20_000 });
+  await assertCleanRequests('Public alpine lichen observations.');
+
+  await page.getByRole('button', { name: 'Summary', exact: true }).click();
+  const studioDialog = page.getByRole('dialog');
+  await expect(studioDialog.getByRole('button', { name: 'Save to notebook' })).toBeVisible({ timeout: 20_000 });
+  await studioDialog.getByRole('button', { name: 'Discard' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await assertCleanRequests('Public alpine lichen observations.');
+});
