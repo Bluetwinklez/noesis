@@ -36,6 +36,7 @@ import { pickFiles, saveFile } from '../../lib/platform';
 import { exportDocx, exportPdf } from './exportDocx';
 import { providerWithConsent, reportError } from '../../app/services';
 import { suggestTitle } from '../../ai/assistant';
+import { suggestNewTags } from '../../ai/assistant';
 import { registerFlusher } from '../../app/pendingWrites';
 import type { Page, PageMeta } from '../../core/types';
 import type { TagSuggestion } from '../../core/tag-suggestions';
@@ -249,7 +250,7 @@ export function PageView({ id }: { id: string }) {
             onUse={applySuggestedTitle}
           />
         )}
-        <TagRow pageId={id} />
+        <TagRow pageId={id} title={title} getEditorText={() => editorRef.current?.getText() ?? ''} />
         {page.kind === 'page' && <div className="mt-2"><Button size="sm" onClick={() => setTocOpen((open) => !open)}>{t('toc.title')}</Button>{tocOpen && readyEditor && <aside className="my-2 rounded-lg border border-line bg-elevated p-3 lg:float-right lg:ml-4 lg:w-52"><HeadingList editor={readyEditor} /></aside>}</div>}
         {page.kind === 'database' ? (
           <Suspense fallback={<Spinner />}>
@@ -640,14 +641,79 @@ export function TitleSuggestion({
   );
 }
 
-function TagRow({ pageId }: { pageId: string }) {
+const TAG_COLORS = ['blue', 'green', 'amber', 'violet', 'pink', 'teal', 'red'];
+
+function TagRow({ pageId, title, getEditorText }: { pageId: string; title: string; getEditorText: () => string }) {
   const t = useT();
   const version = useApp((s) => s.version);
   const bump = useApp((s) => s.bump);
+  const lang = useApp((s) => s.lang);
+  const hasAi = useApp((s) => s.ai.provider !== 'none');
   const { data: tags } = useAsync(() => repos().pages.pageTags(pageId), [pageId, version]);
   // null = not asked yet; suggestions belong to one page, so they are dropped when the page changes.
   const [suggested, setSuggested] = useState<TagSuggestion[] | null>(null);
-  useEffect(() => setSuggested(null), [pageId]);
+  const [aiSuggested, setAiSuggested] = useState<string[] | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const aiAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    aiAbortRef.current?.abort();
+    aiAbortRef.current = null;
+    setSuggested(null);
+    setAiSuggested(null);
+    setAiLoading(false);
+    return () => {
+      aiAbortRef.current?.abort();
+    };
+  }, [pageId]);
+
+  const lower = (s: string) => (lang === 'tr' ? s.toLocaleLowerCase('tr') : s.toLocaleLowerCase('en').replace(/\u0307/g, ''));
+
+  const addTagByName = async (name: string, color?: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    await repos().pages.addTag(pageId, clean, color ?? TAG_COLORS[clean.length % TAG_COLORS.length]).catch(reportError);
+    const key = lower(clean.replace(/^#/, ''));
+    setSuggested((list) => list?.filter((x) => lower(x.name) !== key) ?? null);
+    setAiSuggested((list) => list?.filter((x) => lower(x) !== key) ?? null);
+    bump();
+  };
+
+  const askAi = async () => {
+    aiAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    aiAbortRef.current = ctrl;
+    setAiLoading(true);
+    try {
+      const provider = await providerWithConsent();
+      const [page, wsTags, ownTags] = await Promise.all([
+        repos().pages.get(pageId),
+        repos().pages.listTags(wsId()),
+        repos().pages.pageTags(pageId),
+      ]);
+      const liveText = getEditorText().trim() || page?.content_text || '';
+      const liveTitle = title.trim() || page?.title || '';
+      const pageText = `${liveTitle}\n${liveText}`.trim();
+      const names = await suggestNewTags(
+        provider,
+        pageText,
+        wsTags.map((x) => x.name),
+        lang,
+        ctrl.signal,
+        ownTags.map((x) => x.name),
+      );
+      if (ctrl.signal.aborted) return;
+      const localKeys = new Set((suggested ?? []).map((x) => lower(x.name)));
+      setAiSuggested(names.filter((n) => !localKeys.has(lower(n))));
+    } catch (e) {
+      if (!ctrl.signal.aborted) reportError(e);
+    } finally {
+      if (aiAbortRef.current === ctrl) setAiLoading(false);
+    }
+  };
+
+  const hasAnyChip = (suggested?.length ?? 0) > 0 || (aiSuggested?.length ?? 0) > 0;
+
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1.5">
       {tags?.map((tag) => (
@@ -669,37 +735,58 @@ function TagRow({ pageId }: { pageId: string }) {
         onClick={async () => {
           const name = await promptDialog(t('page.addTag'));
           if (!name?.trim()) return;
-          const colors = ['blue', 'green', 'amber', 'violet', 'pink', 'teal', 'red'];
-          await repos().pages.addTag(pageId, name, colors[name.length % colors.length]).catch(reportError);
-          bump();
+          await addTagByName(name);
         }}
       >
         <TagIcon className="size-3" /> {t('page.addTag')}
       </button>
       <button
         className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-faint hover:bg-hover hover:text-muted"
-        onClick={async () => setSuggested(await repos().pages.suggestTags(pageId).catch((e) => (reportError(e), [])))}
+        onClick={async () => {
+          setAiSuggested(null);
+          setSuggested(await repos().pages.suggestTags(pageId).catch((e) => (reportError(e), [])));
+        }}
       >
         <Sparkles className="size-3" /> {t('page.suggestTags')}
       </button>
       {suggested !== null && (
         <div className="flex w-full flex-wrap items-center gap-1.5" role="group" aria-label={t('page.suggestTags')}>
-          {!suggested.length && <span className="text-xs text-muted">{t('page.suggestTags.none')}</span>}
+          {!hasAnyChip && !aiLoading && (
+            <span className="text-xs text-muted">{aiSuggested !== null ? t('page.suggestTags.aiNone') : t('page.suggestTags.none')}</span>
+          )}
           {suggested.map((tag) => (
             <button
               key={tag.id}
               title={t('page.suggestTags.hint')}
               aria-label={t('page.suggestTags.add', { name: tag.name })}
               className="flex items-center gap-1 rounded-full border border-dashed border-line px-2 py-0.5 text-xs text-muted hover:bg-hover"
-              onClick={async () => {
-                await repos().pages.addTag(pageId, tag.name, tag.color).catch(reportError);
-                setSuggested((list) => list?.filter((x) => x.id !== tag.id) ?? null);
-                bump();
-              }}
+              onClick={() => void addTagByName(tag.name, tag.color)}
             >
               <Plus className="size-3" /> #{tag.name}
             </button>
           ))}
+          {aiSuggested?.map((name) => (
+            <button
+              key={`ai:${name}`}
+              title={t('page.suggestTags.aiHint')}
+              aria-label={t('page.suggestTags.add', { name })}
+              className="flex items-center gap-1 rounded-full border border-dashed border-accent/50 px-2 py-0.5 text-xs text-accent hover:bg-hover"
+              onClick={() => void addTagByName(name)}
+            >
+              <Plus className="size-3" /> #{name}
+            </button>
+          ))}
+          {hasAi && (
+            <button
+              type="button"
+              disabled={aiLoading}
+              title={t('page.suggestTags.askAiHint')}
+              className="flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-xs text-accent hover:bg-hover disabled:opacity-50"
+              onClick={() => void askAi()}
+            >
+              <Sparkles className="size-3" /> {aiLoading ? t('ai.generating') : t('ai.ask')}
+            </button>
+          )}
         </div>
       )}
     </div>
