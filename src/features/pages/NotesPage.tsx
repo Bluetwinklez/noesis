@@ -87,7 +87,7 @@ export default function NotesPage() {
             <button key={p.id} onClick={() => navigate({ name: 'page', id: p.id })} className={cx('flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-hover', i > 0 && 'border-t border-line')}>
               <span>{p.icon ?? '📄'}</span>
               <span className="flex-1 truncate text-sm">{p.title || t('common.untitled')}</span>
-              {p.is_template ? <span className="text-xs text-accent">template</span> : null}
+              {p.is_template ? <span className="text-xs text-accent">{t('page.templateBadge')}</span> : null}
               <span className="text-xs text-faint">{relativeTime(p.updated_at, lang)}</span>
             </button>
           ))}

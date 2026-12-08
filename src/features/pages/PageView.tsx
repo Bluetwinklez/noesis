@@ -225,7 +225,8 @@ export function PageView({ id }: { id: string }) {
         <PageHeaderBar page={page} editorRef={editorRef} wordCount={wordCount} />
         <IconPicker page={page} />
         <textarea
-          aria-label="Page title"
+          data-page-title
+          aria-label={t('page.title')}
           value={title}
           placeholder={t('page.untitled')}
           rows={1}
@@ -267,7 +268,7 @@ export function PageView({ id }: { id: string }) {
               onReady={(e) => {
                 editorRef.current = e;
                 setReadyEditor(e);
-                if (!title && !initial) setTimeout(() => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Page title"]')?.focus(), 30);
+                if (!title && !initial) setTimeout(() => document.querySelector<HTMLTextAreaElement>('textarea[data-page-title]')?.focus(), 30);
               }}
             />
           </div>
@@ -326,7 +327,7 @@ function IconPicker({ page }: { page: Page }) {
   return (
     <div className={cx('group flex items-end gap-2', page.cover ? '-mt-10' : 'mt-6')}>
       {page.icon ? (
-        <button className="rounded-lg text-[56px] leading-none hover:bg-hover" onClick={(e) => setAnchor(e.currentTarget)} aria-label="Change icon">
+        <button className="rounded-lg text-[56px] leading-none hover:bg-hover" onClick={(e) => setAnchor(e.currentTarget)} aria-label={t('page.changeIcon')}>
           {page.icon}
         </button>
       ) : null}
@@ -376,7 +377,7 @@ function PageHeaderBar({ page, editorRef, wordCount }: { page: Page; editorRef: 
   const [historyOpen, setHistoryOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const html = () => editorRef.current?.getHTML() ?? '';
-  const name = page.title || 'Untitled';
+  const name = page.title || t('page.untitled');
   const items = (): MenuItem[] => [
     { label: page.is_favorite ? t('page.unfavorite') : t('page.favorite'), icon: <Star className="size-3.5" />, onSelect: () => void toggleFavorite(page.id, !!page.is_favorite) },
     { label: page.is_pinned ? t('page.unpin') : t('page.pin'), icon: <Pin className="size-3.5" />, onSelect: () => void togglePinned(page.id, !!page.is_pinned) },
@@ -472,7 +473,7 @@ function PageHeaderBar({ page, editorRef, wordCount }: { page: Page; editorRef: 
       <IconButton label={page.is_favorite ? t('page.unfavorite') : t('page.favorite')} onClick={() => void toggleFavorite(page.id, !!page.is_favorite)}>
         <Star className={cx('size-4', !!page.is_favorite && 'fill-amber-400 text-amber-400')} />
       </IconButton>
-      <MenuButton items={items} label="Page menu" align="end">
+      <MenuButton items={items} label={t('page.menu')} align="end">
         <MoreHorizontal className="size-4" />
       </MenuButton>
       <HistoryDialog open={historyOpen} onClose={() => setHistoryOpen(false)} page={page} editorRef={editorRef} />
@@ -720,7 +721,7 @@ function TagRow({ pageId, title, getEditorText }: { pageId: string; title: strin
         <Badge key={tag.id} color={tag.color}>
           #{tag.name}
           <button
-            aria-label={`Remove tag ${tag.name}`}
+            aria-label={t('page.removeTag', { name: tag.name })}
             onClick={async () => {
               await repos().pages.removeTag(pageId, tag.id);
               bump();

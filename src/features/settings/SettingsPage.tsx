@@ -307,7 +307,7 @@ export function Appearance() {
           {ACCENTS.map((h) => (
             <button
               key={h}
-              aria-label={`Accent hue ${h}`}
+              aria-label={t('settings.accentHue', { h })}
               onClick={() => void savePrefs({ accentHue: h })}
               className={cx('flex size-6 items-center justify-center rounded-full ring-offset-2 ring-offset-bg', prefs.accentHue === h && 'ring-2 ring-fg')}
               style={{ background: `hsl(${h} 75% 58%)` }}
@@ -565,13 +565,13 @@ function Capabilities() {
     <div>
       <div className="mb-1 text-xs text-muted">{t('settings.capabilities')}</div>
       <div className="flex flex-wrap gap-1.5">
-        {item(c.chat, 'Chat')}
-        {item(c.embeddings, 'Embeddings')}
-        {item(c.tts, 'Text-to-speech')}
-        {item(c.multiSpeakerTts, 'Multi-voice')}
-        {item(c.transcription, 'Transcription')}
-        {item(c.vision, 'Vision / OCR')}
-        {item(!p.isCloud, 'Local (no upload)')}
+        {item(c.chat, t('settings.cap.chat'))}
+        {item(c.embeddings, t('settings.cap.embeddings'))}
+        {item(c.tts, t('settings.cap.tts'))}
+        {item(c.multiSpeakerTts, t('settings.cap.multiVoice'))}
+        {item(c.transcription, t('settings.cap.transcription'))}
+        {item(c.vision, t('settings.cap.vision'))}
+        {item(!p.isCloud, t('settings.cap.local'))}
       </div>
     </div>
   );
@@ -965,7 +965,7 @@ function Notifications() {
       <Row label={t('settings.notifyReminders')}>
         <Switch checked={prefs.notifyReminders} onChange={(v) => void savePrefs({ notifyReminders: v })} />
       </Row>
-      <Button className="mt-4" onClick={() => void notify('Noesis', t('settings.testNotification')).then((ok) => !ok && useApp.getState().toast('Notifications are blocked by the system.', 'error'))}>
+      <Button className="mt-4" onClick={() => void notify('Noesis', t('settings.testNotification')).then((ok) => !ok && useApp.getState().toast(t('settings.notificationsBlocked'), 'error'))}>
         {t('settings.testNotification')}
       </Button>
     </section>

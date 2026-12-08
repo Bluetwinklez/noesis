@@ -6,6 +6,7 @@ import { useT } from '../../i18n';
 import { Button, Modal, cx } from '../ui';
 
 export function ToastHost() {
+  const tr = useT();
   const toasts = useApp((s) => s.toasts);
   const dismiss = useApp((s) => s.dismissToast);
   return (
@@ -38,7 +39,7 @@ export function ToastHost() {
               {t.action.label}
             </button>
           )}
-          <button aria-label="Dismiss" className="shrink-0 text-faint hover:text-fg" onClick={() => dismiss(t.id)}>
+          <button aria-label={tr('common.dismiss')} className="shrink-0 text-faint hover:text-fg" onClick={() => dismiss(t.id)}>
             <X className="size-3.5" />
           </button>
         </div>

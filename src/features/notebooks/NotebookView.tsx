@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { repos, useApp, wsId } from '../../app/state';
 import { INTERRUPTED_SOURCE_ERROR } from '../../app/recover-sources';
-import { useT, type MessageKey } from '../../i18n';
+import { t as tr, useT, type MessageKey } from '../../i18n';
 import { Button, confirmDialog, cx, EmptyState, IconButton, MenuButton, Modal, promptDialog, Spinner, Tabs, Textarea, useAsync, type MenuItem } from '../../components/ui';
 import { errorMessage, providerWithConsent, reportError } from '../../app/services';
 import { answerQuestion, noEvidenceMessage } from '../../ai/rag';
@@ -115,7 +115,7 @@ export default function NotebookView({ id }: { id: string }) {
             <h1 className="truncate font-display text-lg font-semibold">{nb.title}</h1>
             {nb.description && <p className="truncate text-xs text-muted">{nb.description}</p>}
           </div>
-          <MenuButton items={menu} label="Notebook menu" align="end">
+          <MenuButton items={menu} label={t('nb.menu')} align="end">
             <MoreHorizontal className="size-4" />
           </MenuButton>
         </div>
@@ -189,7 +189,7 @@ function SourcesPanel({ notebookId, sources }: { notebookId: string; sources: Nb
           <div key={s.id} className="group flex items-start gap-2 rounded-lg px-2 py-2 hover:bg-hover">
             <input
               type="checkbox"
-              aria-label={`Use ${s.title}`}
+              aria-label={t('nb.useSource', { title: s.title })}
               disabled={s.status !== 'ready'}
               checked={!!s.selected && s.status === 'ready'}
               onChange={async (e) => {
@@ -400,8 +400,7 @@ function MessageBubble({ m, notebookId, onSaved }: { m: ChatMessage; notebookId:
                 <span className="mt-0.5 flex size-[18px] shrink-0 items-center justify-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent">{c.n}</span>
                 <span className="min-w-0">
                   <span className="block truncate text-xs font-medium">
-                    {c.sourceTitle}
-                    {c.pageNumber ? ` · p. ${c.pageNumber}` : ''}
+                    {c.pageNumber ? t('nb.citationPage', { title: c.sourceTitle, n: c.pageNumber }) : c.sourceTitle}
                   </span>
                   <span className="line-clamp-2 text-xs text-muted">{c.excerpt}</span>
                 </span>
@@ -433,7 +432,7 @@ function MessageBubble({ m, notebookId, onSaved }: { m: ChatMessage; notebookId:
 
 async function saveAsPage(title: string, md: string, citations: Citation[]) {
   const refs = citations.length
-    ? `\n\n---\n\n**Sources**\n\n${citations.map((c) => `${c.n}. ${c.sourceTitle}${c.pageNumber ? `, p. ${c.pageNumber}` : ''} — “${c.excerpt.slice(0, 160)}”`).join('\n')}`
+    ? `\n\n---\n\n**${tr('nb.sources')}**\n\n${citations.map((c) => `${c.n}. ${c.pageNumber ? tr('nb.citationPage', { title: c.sourceTitle, n: c.pageNumber }) : c.sourceTitle} — “${c.excerpt.slice(0, 160)}”`).join('\n')}`
     : '';
   const page = await createPage(null, title.replace(/[#*\n]/g, '').trim());
   if (!page) return;
@@ -585,7 +584,7 @@ function NoteDialog({ note, onClose }: { note: NotebookNote; onClose: () => void
       open
       onClose={onClose}
       width={780}
-      title={editing ? <input className="w-full bg-transparent outline-none" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Note title" /> : title}
+      title={editing ? <input className="w-full bg-transparent outline-none" value={title} onChange={(e) => setTitle(e.target.value)} aria-label={t('nb.noteTitle')} /> : title}
       footer={
         <>
           <Button
@@ -623,7 +622,7 @@ function NoteDialog({ note, onClose }: { note: NotebookNote; onClose: () => void
       ) : note.kind === 'quiz' && Array.isArray(note.data.questions) ? (
         <Quiz questions={note.data.questions as QuizQuestion[]} />
       ) : editing ? (
-        <Textarea rows={18} value={body} onChange={(e) => setBody(e.target.value)} className="font-mono text-[13px]" aria-label="Note body (Markdown)" />
+        <Textarea rows={18} value={body} onChange={(e) => setBody(e.target.value)} className="font-mono text-[13px]" aria-label={t('nb.noteBody')} />
       ) : (
         <AnswerText text={body} citations={note.citations} onOpen={(c) => (onClose(), openCitation(c))} />
       )}
