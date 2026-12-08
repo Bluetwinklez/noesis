@@ -418,7 +418,7 @@ export function Sidebar() {
       <div
         role="separator"
         aria-orientation="vertical"
-        aria-label="Resize sidebar"
+        aria-label={t('nav.resizeSidebar')}
         onPointerDown={onResize}
         className="absolute -right-1 top-0 z-10 h-full w-2 cursor-col-resize hover:bg-accent/30"
       />

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { en } from '../../src/i18n/en';
 import { tr } from '../../src/i18n/tr';
+import { translate } from '../../src/i18n';
+import type { PipelineStage } from '../../src/core/types';
 
 /** Extract unique placeholder variable names from `{name}` and `{n|one|many}` tokens. */
 function placeholders(text: string): string[] {
@@ -29,5 +31,16 @@ describe('i18n en/tr parity', () => {
     for (const key of Object.keys(en) as (keyof typeof en)[]) {
       expect(placeholders(tr[key]), `placeholder mismatch for '${key}'`).toEqual(placeholders(en[key]));
     }
+  });
+
+  it('defines en and tr labels for every source pipeline stage', () => {
+    const stages: PipelineStage[] = ['import', 'validation', 'extraction', 'normalization', 'chunking', 'embedding', 'indexing', 'done'];
+    for (const stage of stages) {
+      const key = `src.stage.${stage}` as keyof typeof en;
+      expect(en[key]).toBe(stage);
+      expect(tr[key].trim().length).toBeGreaterThan(0);
+    }
+    expect(translate('en', 'src.pipelineStage', { stage: translate('en', 'src.stage.extraction') })).toBe('Pipeline stage extraction');
+    expect(translate('tr', 'src.pipelineStage', { stage: translate('tr', 'src.stage.extraction') })).toBe('İşlem aşaması: metin çıkarma');
   });
 });
