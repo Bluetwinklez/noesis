@@ -358,6 +358,10 @@ export function runAiOnSelection(editor: TEditor, action: AssistantAction, custo
   const { from, to } = editor.state.selection;
   const { text, hasPrivate } = publicSelection(editor.state.doc, from, to);
   if (!text.trim()) return;
+  // The preview returns focus to whatever had it when it opened. The menu item that started it is
+  // gone by then, so focus the editor first: otherwise focus falls to the page body and the
+  // editor's selection gets out of step with what is shown.
+  editor.view.focus();
   openAiPreview({
     action,
     label: custom ? custom.name : tr(`ai.${action}` as never),
