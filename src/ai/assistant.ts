@@ -1,10 +1,11 @@
 import type { Database } from '../core/db/driver';
+import { extractDoc, type DocNode } from '../core/doc';
 import type { AudioLine, Citation } from '../core/types';
 import { estimateTokens } from '../lib/util';
 import { resolveCitations, type RetrievedChunk } from './rag';
 import { AiError, type AiProvider } from './types';
 import { boundedStudioContext, prepareStudioContext, type SourceDoc, type StudioPreparation, type SourceCoverage } from './studio-context';
-import { stripPrivateText } from '../mcp/private';
+import { stripPrivate, stripPrivateText } from '../mcp/private';
 export type { SourceDoc } from './studio-context';
 
 export type AssistantAction =
@@ -110,9 +111,20 @@ export function cleanSuggestedTitle(raw: string): string {
   return line;
 }
 
-/** Suggests a short title for a page from its non-private plain text. */
-export async function suggestTitle(provider: AiProvider, text: string, lang: string, signal?: AbortSignal): Promise<string> {
-  const cleaned = stripPrivateText(text).trim();
+/**
+ * Extracts non-private plain text from a structured document for AI title suggestion.
+ * Privacy delimiters (`<private>` / `</private>`) are recognised only in authored
+ * text nodes, so atom nodes (such as a `pageMention` or `mention` labelled `</private>`)
+ * cannot open or close a private span; everything inside a private span is dropped.
+ */
+export function extractPublicTitleText(doc: DocNode | null | undefined): string {
+  if (!doc) return '';
+  return extractDoc(stripPrivate(doc)).text;
+}
+
+/** Suggests a short title for a page from its non-private plain text or structured document. */
+export async function suggestTitle(provider: AiProvider, input: string | DocNode, lang: string, signal?: AbortSignal): Promise<string> {
+  const cleaned = (typeof input === 'string' ? stripPrivateText(input) : extractPublicTitleText(input)).trim();
   if (!cleaned) throw new AiError('bad_request', 'Write some content first before suggesting a title.');
   const excerpt = cleaned.slice(0, TITLE_MAX_INPUT_CHARS);
   const system = [

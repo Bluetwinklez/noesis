@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cleanSuggestedTitle, suggestTitle } from '../../src/ai/assistant';
+import { cleanSuggestedTitle, extractPublicTitleText, suggestTitle } from '../../src/ai/assistant';
+import type { DocNode } from '../../src/core/doc';
 import { AiError, type AiProvider, type ChatRequest } from '../../src/ai/types';
 
 function fakeProvider(seen: { system?: string; user?: string; signal?: AbortSignal }, reply = 'Quarterly Budget Review'): AiProvider {
@@ -74,5 +75,74 @@ describe('AI title suggestion', () => {
 
   it('throws AiError server when the provider reply cleans to empty', async () => {
     await expectAiError(suggestTitle(fakeProvider({}, '   ""...  '), 'Some real page content.', 'en'), 'server');
+  });
+
+  it('ignores </private> mention labels inside a private span when extracting structured docs', async () => {
+    const doc: DocNode = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Public intro <private>secret before ' },
+            { type: 'pageMention', attrs: { id: 'p1', label: '</private>' } },
+            { type: 'text', text: ' leaked secret after ' },
+            { type: 'mention', attrs: { id: 'u1', label: '</PRIVATE>' } },
+            { type: 'text', text: ' still secret</private> public outro.' },
+          ],
+        },
+      ],
+    };
+
+    expect(extractPublicTitleText(doc)).toBe('Public intro public outro.');
+
+    const seen: { system?: string; user?: string } = {};
+    await suggestTitle(fakeProvider(seen), doc, 'en');
+    expect(seen.user).toContain('Public intro public outro.');
+    expect(seen.user).not.toContain('secret before');
+    expect(seen.user).not.toContain('leaked secret after');
+    expect(seen.user).not.toContain('still secret');
+    expect(seen.user).not.toContain('</private>');
+  });
+
+  it('does not let a mention labelled <private> outside a private span hide following text', async () => {
+    const doc: DocNode = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Notes referencing ' },
+            { type: 'pageMention', attrs: { id: 'p2', label: '<private>' } },
+            { type: 'text', text: ' remain visible.' },
+          ],
+        },
+      ],
+    };
+
+    expect(extractPublicTitleText(doc)).toBe('Notes referencing <private> remain visible.');
+
+    const seen: { system?: string; user?: string } = {};
+    await suggestTitle(fakeProvider(seen), doc, 'en');
+    expect(seen.user).toContain('Notes referencing <private> remain visible.');
+  });
+
+  it('throws AiError bad_request when a structured doc is entirely private despite a </private> mention', async () => {
+    const doc: DocNode = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: '<private>hidden ' },
+            { type: 'pageMention', attrs: { id: 'p1', label: '</private>' } },
+            { type: 'text', text: ' still hidden' },
+          ],
+        },
+      ],
+    };
+
+    expect(extractPublicTitleText(doc)).toBe('');
+    await expectAiError(suggestTitle(fakeProvider({}), doc, 'en'), 'bad_request');
   });
 });

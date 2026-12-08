@@ -65,6 +65,8 @@ export function PageView({ id }: { id: string }) {
   const [title, setTitle] = useState('');
   const [loadedNonce, setLoadedNonce] = useState(reloadNonce);
   const lastDbTitleRef = useRef<string | undefined>(undefined);
+  const activeIdRef = useRef(id);
+  activeIdRef.current = id;
   const editorRef = useRef<TEditor | null>(null);
   const lastSavedJsonRef = useRef<string | null | undefined>(undefined);
   const [wordCount, setWordCount] = useState(0);
@@ -99,6 +101,19 @@ export function PageView({ id }: { id: string }) {
         bump();
       }, 400),
     [id, bump],
+  );
+
+  const applySuggestedTitle = useCallback(
+    async (next: string) => {
+      saveTitle.cancel();
+      await repos().pages.updateMeta(id, { title: next });
+      if (activeIdRef.current === id) {
+        lastDbTitleRef.current = next;
+        setTitle(next);
+      }
+      bump();
+    },
+    [id, bump, saveTitle],
   );
 
   useEffect(() => {
@@ -229,11 +244,8 @@ export function PageView({ id }: { id: string }) {
         {page.kind === 'page' && !page.deleted_at && (
           <TitleSuggestion
             pageId={id}
-            getText={() => editorRef.current?.getText() ?? page.content_text}
-            onUse={(next) => {
-              setTitle(next);
-              saveTitle(next);
-            }}
+            getInput={() => (editorRef.current ? (editorRef.current.getJSON() as DocNode) : initial ?? page.content_text)}
+            onUse={applySuggestedTitle}
           />
         )}
         <TagRow pageId={id} />
@@ -524,27 +536,31 @@ function MoveDialog({ open, onClose, page }: { open: boolean; onClose: () => voi
   );
 }
 
-function TitleSuggestion({
+export function TitleSuggestion({
   pageId,
-  getText,
+  getInput,
   onUse,
 }: {
   pageId: string;
-  getText: () => string;
-  onUse: (title: string) => void;
+  getInput: () => DocNode | string;
+  onUse: (title: string) => Promise<void> | void;
 }) {
   const t = useT();
   const lang = useApp((s) => s.lang);
   const aiProvider = useApp((s) => s.ai.provider);
   const [suggestion, setSuggestion] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
   const ctrlRef = useRef<AbortController | null>(null);
+  const pageIdRef = useRef(pageId);
+  pageIdRef.current = pageId;
 
   useEffect(() => {
     ctrlRef.current?.abort();
     ctrlRef.current = null;
     setSuggestion(null);
     setBusy(false);
+    setSaving(false);
     return () => {
       ctrlRef.current?.abort();
     };
@@ -558,8 +574,9 @@ function TitleSuggestion({
     ctrlRef.current = ctrl;
     setBusy(true);
     try {
-      const provider = await providerWithConsent();
-      const next = await suggestTitle(provider, getText(), lang, ctrl.signal);
+      const provider = await providerWithConsent(ctrl.signal);
+      if (ctrl.signal.aborted) return;
+      const next = await suggestTitle(provider, getInput(), lang, ctrl.signal);
       if (!ctrl.signal.aborted) setSuggestion(next);
     } catch (e) {
       if (!ctrl.signal.aborted) reportError(e);
@@ -568,11 +585,28 @@ function TitleSuggestion({
     }
   };
 
+  const apply = async () => {
+    if (suggestion === null || saving) return;
+    const accepted = suggestion;
+    const activePageId = pageId;
+    setSaving(true);
+    try {
+      await onUse(accepted);
+      if (pageIdRef.current === activePageId) {
+        setSuggestion((cur) => (cur === accepted ? null : cur));
+      }
+    } catch (e) {
+      reportError(e);
+    } finally {
+      if (pageIdRef.current === activePageId) setSaving(false);
+    }
+  };
+
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1.5">
       <button
         type="button"
-        disabled={busy}
+        disabled={busy || saving}
         className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-faint hover:bg-hover hover:text-muted disabled:opacity-50"
         onClick={() => void run()}
       >
@@ -588,14 +622,12 @@ function TitleSuggestion({
           <Button
             size="sm"
             variant="primary"
-            onClick={() => {
-              onUse(suggestion);
-              setSuggestion(null);
-            }}
+            disabled={saving}
+            onClick={() => void apply()}
           >
             {t('page.suggestTitle.use')}
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => setSuggestion(null)}>
+          <Button size="sm" variant="ghost" disabled={saving} onClick={() => setSuggestion(null)}>
             {t('page.suggestTitle.dismiss')}
           </Button>
         </div>
