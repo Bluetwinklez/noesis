@@ -2212,10 +2212,23 @@ test('private text never reaches the AI provider', async ({ page }) => {
   await expect(note).toContainText('Closing public meadowland observations.');
   await flush();
 
+  // Select the whole body and open the selection toolbar's AI menu. ProseMirror can apply a click
+  // that came right after it wrote its own selection (e.g. when focus returns from a dialog) only
+  // after the select-all, which collapses the selection and hides the toolbar again; so the whole
+  // sequence is retried until the menu is open.
+  const openAiMenu = async () => {
+    const aiButton = page.getByRole('button', { name: 'AI', exact: true });
+    await expect(async () => {
+      await page.keyboard.press('Escape');
+      await note.click();
+      await note.press('Control+a');
+      await aiButton.click({ timeout: 2_000 });
+      await expect(page.getByRole('menuitem', { name: 'Improve writing' })).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
+  };
+
   // 1. Inline AI action on a selection covering the private spans.
-  await note.click();
-  await note.press('Control+a');
-  await page.getByRole('button', { name: 'AI', exact: true }).click();
+  await openAiMenu();
   await page.getByRole('menuitem', { name: 'Improve writing' }).click();
   const previewDlg = page.getByRole('dialog');
   await expect(previewDlg).toContainText('Improved:', { timeout: 20_000 });
@@ -2225,9 +2238,7 @@ test('private text never reaches the AI provider', async ({ page }) => {
   await assertCleanRequests('Public cedarwood botanical survey notes.');
 
   // 2. Custom prompt on a selection covering the private spans.
-  await note.click();
-  await note.press('Control+a');
-  await page.getByRole('button', { name: 'AI', exact: true }).click();
+  await openAiMenu();
   await page.getByRole('menuitem', { name: 'Summarize briefly' }).click();
   await expect(previewDlg).toContainText('Improved:', { timeout: 20_000 });
   await expect(previewDlg.getByRole('button', { name: 'Retry' })).toBeVisible({ timeout: 20_000 });
