@@ -392,7 +392,7 @@ function PageHeaderBar({ page, editorRef, wordCount }: { page: Page; editorRef: 
           action: 'summarize',
           label: t('ai.summarize'),
           original: e.getText(),
-          onInsert: (md) => e.chain().focus('end').insertContent(markdownToHtml(`## Summary\n\n${md}`)).run(),
+          onInsert: (md) => e.chain().focus('end').insertContent(markdownToHtml(`## ${t('nb.studio.summary')}\n\n${md}`)).run(),
         });
       },
     },

@@ -109,7 +109,7 @@ export function Onboarding() {
             </div>
             <div className="mt-4 flex justify-center gap-2">
               {[252, 220, 160, 30, 0, 330].map((h) => (
-                <button key={h} aria-label={`Accent ${h}`} onClick={() => void savePrefs({ accentHue: h })} className={cx('size-7 rounded-full', prefs.accentHue === h && 'ring-2 ring-fg ring-offset-2 ring-offset-elevated')} style={{ background: `hsl(${h} 75% 58%)` }} />
+                <button key={h} aria-label={t('onb.accentHue', { h })} onClick={() => void savePrefs({ accentHue: h })} className={cx('size-7 rounded-full', prefs.accentHue === h && 'ring-2 ring-fg ring-offset-2 ring-offset-elevated')} style={{ background: `hsl(${h} 75% 58%)` }} />
               ))}
             </div>
             <Button variant="primary" className="mt-8 w-full" onClick={next}>
@@ -175,7 +175,7 @@ export function Onboarding() {
                 [<Kbd key="a">/</Kbd>, t('shortcut.slash')],
                 [<Kbd key="b">@</Kbd>, t('editor.slash.mention')],
                 [<Kbd key="c">Ctrl K</Kbd>, t('shortcut.palette')],
-                [<span key="d" className="text-accent">⋮⋮</span>, t('editor.block.turnInto') + ' / drag'],
+                [<span key="d" className="text-accent">⋮⋮</span>, `${t('editor.block.turnInto')} / ${t('onb.drag')}`],
                 [<Sparkles key="e" className="size-4 text-accent" />, t('ai.actions') + ' — ' + t('ai.previewHint')],
               ].map(([k, label], i) => (
                 <li key={i} className="flex items-center gap-3">

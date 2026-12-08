@@ -408,8 +408,8 @@ export function AiSettings({ compact }: { compact?: boolean }) {
             { value: 'openai', label: 'OpenAI' },
             { value: 'gemini', label: 'Google Gemini' },
             { value: 'anthropic', label: 'Anthropic Claude' },
-            { value: 'ollama', label: 'Ollama (local)' },
-            { value: 'custom', label: 'OpenAI-compatible (LM Studio, vLLM, …)' },
+            { value: 'ollama', label: t('settings.provider.ollama') },
+            { value: 'custom', label: t('settings.provider.custom') },
           ]}
         />
       </label>
@@ -678,7 +678,7 @@ function Storage() {
   };
   return (
     <section>
-      <Row label={t('settings.dataLocation')} hint={info?.dbPath ?? (storageKind === 'wasm' ? 'Browser storage (IndexedDB) — preview mode' : '')}>
+      <Row label={t('settings.dataLocation')} hint={info?.dbPath ?? (storageKind === 'wasm' ? t('settings.storageBrowserPreview') : '')}>
         {isTauri() && (
           <Button size="sm" icon={<FolderOpen className="size-3.5" />} onClick={() => void revealDataDir()}>
             {t('settings.openFolder')}
@@ -686,7 +686,7 @@ function Storage() {
         )}
       </Row>
       {info && (
-        <Row label={t('settings.storageMode')} hint={`SQLite ${formatBytes(info.dbBytes)} · attachments ${formatBytes(info.attachmentsBytes)}`}>
+        <Row label={t('settings.storageMode')} hint={t('settings.storageUsage', { db: formatBytes(info.dbBytes), attachments: formatBytes(info.attachmentsBytes) })}>
           <DbIcon className="size-4 text-muted" />
         </Row>
       )}
@@ -1028,13 +1028,18 @@ function Diagnostics() {
   return (
     <section className="space-y-3">
       <div className="text-sm text-muted">
-        Storage: {storageKind} · schema v{LATEST_VERSION} · {navigator.userAgent.includes('Edg') ? 'WebView2/Edge' : 'browser'} · {navigator.onLine ? 'online' : 'offline'}
+        {t('settings.diag.summary', {
+          storage: storageKind ?? '',
+          version: LATEST_VERSION,
+          env: navigator.userAgent.includes('Edg') ? 'WebView2/Edge' : t('settings.diag.browser'),
+          status: navigator.onLine ? t('settings.diag.online') : t('settings.diag.offline'),
+        })}
       </div>
       <div className="flex flex-wrap gap-2">
         <Button
           onClick={async () => {
             const r = await integrityCheck(repos().db);
-            log(r.ok ? t('settings.integrityOk') : `Integrity problems: ${r.messages.join('; ')}`);
+            log(r.ok ? t('settings.integrityOk') : t('settings.integrityProblems', { messages: r.messages.join('; ') }));
           }}
         >
           {t('settings.integrity')}
@@ -1071,7 +1076,7 @@ function Diagnostics() {
             log(counts.map((c) => `${c.n}=${c.c}`).join(' '));
           }}
         >
-          Stats
+          {t('settings.diag.stats')}
         </Button>
       </div>
       <pre className="min-h-24 whitespace-pre-wrap rounded-lg bg-inset p-3 font-mono text-xs">{out.join('\n')}</pre>

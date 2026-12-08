@@ -162,7 +162,7 @@ function ViewToolbar({ view, props, reload, onDeleted }: { view: DbView; props: 
       )}
       {(view.type === 'calendar' || view.type === 'timeline') && (
         <Select
-          ariaLabel={view.type === 'timeline' ? t('db.timeline.start') : 'Date property'}
+          ariaLabel={view.type === 'timeline' ? t('db.timeline.start') : t('db.dateProperty')}
           value={cfg.dateProperty ?? ''}
           onChange={(v) => void save({ ...cfg, dateProperty: v || undefined })}
           className="h-7 text-xs"
@@ -179,7 +179,7 @@ function ViewToolbar({ view, props, reload, onDeleted }: { view: DbView; props: 
         />
       )}
       <MenuButton
-        label="View options"
+        label={t('db.viewOptions')}
         align="end"
         items={[
           {
@@ -216,14 +216,14 @@ function ViewToolbar({ view, props, reload, onDeleted }: { view: DbView; props: 
           {(cfg.filters ?? []).map((f, i) => (
             <div key={i} className="flex items-center gap-1.5">
               <Select
-                ariaLabel="Property"
+                ariaLabel={t('db.property')}
                 value={f.propertyId}
                 className="h-8 w-32 text-xs"
                 onChange={(v) => void save({ ...cfg, filters: cfg.filters!.map((x, j) => (j === i ? { ...x, propertyId: v } : x)) })}
                 options={props.map((p) => ({ value: p.id, label: p.name }))}
               />
               <Select
-                ariaLabel="Operator"
+                ariaLabel={t('db.operator')}
                 value={f.op}
                 className="h-8 w-36 text-xs"
                 onChange={(v) => void save({ ...cfg, filters: cfg.filters!.map((x, j) => (j === i ? { ...x, op: v } : x)) })}
@@ -251,14 +251,14 @@ function ViewToolbar({ view, props, reload, onDeleted }: { view: DbView; props: 
           {(cfg.sorts ?? []).map((s, i) => (
             <div key={i} className="flex items-center gap-1.5">
               <Select
-                ariaLabel="Property"
+                ariaLabel={t('db.property')}
                 value={s.propertyId}
                 className="h-8 flex-1 text-xs"
                 onChange={(v) => void save({ ...cfg, sorts: cfg.sorts!.map((x, j) => (j === i ? { ...x, propertyId: v } : x)) })}
                 options={props.map((p) => ({ value: p.id, label: p.name }))}
               />
               <Select
-                ariaLabel="Direction"
+                ariaLabel={t('db.direction')}
                 value={s.direction}
                 className="h-8 text-xs"
                 onChange={(v) => void save({ ...cfg, sorts: cfg.sorts!.map((x, j) => (j === i ? { ...x, direction: v } : x)) })}
@@ -482,7 +482,7 @@ function PropertyHeader({ prop, ctx }: { prop: DbProperty; ctx: Ctx }) {
     ...(prop.type === 'formula'
       ? [
           {
-            label: 'Formula…',
+            label: t('db.formula.configure'),
             icon: <Sigma className="size-3.5" />,
             onSelect: () => setOpen(true),
           },
@@ -515,7 +515,7 @@ function PropertyHeader({ prop, ctx }: { prop: DbProperty; ctx: Ctx }) {
     <div className="flex items-center gap-1.5 px-2 text-xs font-medium text-muted">
       <span className="text-faint">{TYPE_ICON[prop.type]}</span>
       <span className="flex-1 truncate">{prop.name}</span>
-      <MenuButton items={items} label={`${prop.name} options`} className="size-5 opacity-0 group-hover/th:opacity-100">
+      <MenuButton items={items} label={t('db.propertyOptions', { name: prop.name })} className="size-5 opacity-0 group-hover/th:opacity-100">
         <MoreHorizontal className="size-3.5" />
       </MenuButton>
       {prop.type === 'rollup' ? (
@@ -662,7 +662,7 @@ function RowMenu({ row, ctx }: { row: DbRow; ctx: Ctx }) {
   const t = useT();
   return (
     <MenuButton
-      label="Row actions"
+      label={t('db.rowActions')}
       className="size-6 opacity-0 group-hover/row:opacity-100"
       items={[
         {
@@ -846,11 +846,11 @@ function CalendarView({ ctx, rows, view, addRow }: { ctx: Ctx; rows: DbRow[]; vi
   return (
     <div>
       <div className="mb-2 flex items-center gap-2">
-        <IconButton label="Previous month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>
+        <IconButton label={t('daily.previousMonth')} onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>
           <ChevronLeft className="size-4" />
         </IconButton>
         <div className="w-40 text-center text-sm font-semibold">{month.toLocaleDateString(lang, { month: 'long', year: 'numeric' })}</div>
-        <IconButton label="Next month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}>
+        <IconButton label={t('daily.nextMonth')} onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}>
           <ChevronRight className="size-4" />
         </IconButton>
         <Button size="sm" variant="ghost" onClick={() => setMonth(new Date(new Date().getFullYear(), new Date().getMonth(), 1))}>
@@ -880,7 +880,7 @@ function CalendarView({ ctx, rows, view, addRow }: { ctx: Ctx; rows: DbRow[]; vi
             >
               <div className="flex items-center justify-between">
                 <span className={cx('flex size-5 items-center justify-center rounded-full', key === today && 'bg-accent text-white')}>{d.getDate()}</span>
-                <button className="opacity-0 group-hover/day:opacity-100" aria-label="Add" onClick={() => addRow({ [dateProp.id]: key })}>
+                <button className="opacity-0 group-hover/day:opacity-100" aria-label={t('common.add')} onClick={() => addRow({ [dateProp.id]: key })}>
                   <Plus className="size-3" />
                 </button>
               </div>
@@ -940,13 +940,13 @@ function TimelineView({ ctx, rows, view }: { ctx: Ctx; rows: DbRow[]; view: DbVi
   return (
     <div>
       <div className="mb-2 flex items-center gap-2">
-        <IconButton label="Previous" onClick={() => setFrom(new Date(from.getFullYear(), from.getMonth(), from.getDate() - 28))}>
+        <IconButton label={t('db.timeline.previous')} onClick={() => setFrom(new Date(from.getFullYear(), from.getMonth(), from.getDate() - 28))}>
           <ChevronLeft className="size-4" />
         </IconButton>
         <div className="min-w-48 text-center text-sm font-semibold">
           {days[0].toLocaleDateString(lang, { day: 'numeric', month: 'short' })} – {days[DAYS - 1].toLocaleDateString(lang, { day: 'numeric', month: 'short', year: 'numeric' })}
         </div>
-        <IconButton label="Next" onClick={() => setFrom(new Date(from.getFullYear(), from.getMonth(), from.getDate() + 28))}>
+        <IconButton label={t('db.timeline.next')} onClick={() => setFrom(new Date(from.getFullYear(), from.getMonth(), from.getDate() + 28))}>
           <ChevronRight className="size-4" />
         </IconButton>
         {undated > 0 && <span className="ml-auto text-xs text-faint">{t('db.timeline.undated', { n: undated })}</span>}

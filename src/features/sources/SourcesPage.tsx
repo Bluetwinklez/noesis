@@ -41,7 +41,7 @@ export function StatusBadge({ s }: { s: Pick<Source, 'status' | 'stage'> }) {
     );
   return (
     <Badge color="blue">
-      <Loader2 className="size-3 animate-spin" /> {s.status === 'pending' ? t('src.status.pending') : s.stage}
+      <Loader2 className="size-3 animate-spin" /> {s.status === 'pending' ? t('src.status.pending') : t(`src.stage.${s.stage}` as MessageKey)}
     </Badge>
   );
 }
@@ -151,16 +151,17 @@ export function AddSourceButtons({ onAdded }: { onAdded?: (ids: string[]) => voi
 }
 
 function Pipeline({ s }: { s: Source }) {
+  const t = useT();
   const stages = ['validation', 'extraction', 'normalization', 'chunking', 'embedding', 'indexing'] as const;
   const cur = stageIndex(s.stage);
   return (
-    <div className="flex items-center gap-1" aria-label={`Pipeline stage ${s.stage}`}>
+    <div className="flex items-center gap-1" aria-label={t('src.pipelineStage', { stage: t(`src.stage.${s.stage}` as MessageKey) })}>
       {stages.map((st) => {
         const i = stageIndex(st);
         const done = s.status === 'ready' || i < cur;
         const failed = s.status === 'error' && i === cur;
         return (
-          <div key={st} title={st} className={cx('h-1.5 flex-1 rounded-full', failed ? 'bg-danger' : done ? 'bg-success' : i === cur && s.status === 'processing' ? 'bg-accent animate-pulse' : 'bg-active')} />
+          <div key={st} title={t(`src.stage.${st}` as MessageKey)} className={cx('h-1.5 flex-1 rounded-full', failed ? 'bg-danger' : done ? 'bg-success' : i === cur && s.status === 'processing' ? 'bg-accent animate-pulse' : 'bg-active')} />
         );
       })}
     </div>
