@@ -2153,7 +2153,6 @@ test('notebook Studio and audio drafts are not saved until accepted', async ({ p
 });
 
 test('private text never reaches the AI provider', async ({ page }) => {
-test('accessibility: labelled dialogs, flashcard flip state, status announcements and keyboard navigation', async ({ page }) => {
   await freshApp(page);
   await onboard(page);
   await configureMockAi(page);
@@ -2180,13 +2179,6 @@ test('accessibility: labelled dialogs, flashcard flip state, status announcement
     expect(joined).not.toContain(marker);
     await clearRequests();
   };
-  // Custom prompts in Settings -> AI providers.
-  await page.getByLabel('Prompt name').fill('Make it a haiku');
-  await page.getByLabel('Instruction').fill('Rewrite as a haiku.');
-  await page.getByRole('button', { name: 'Add prompt', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Remove prompt Make it a haiku', exact: true })).toBeVisible();
-
-  // PageView: TitleSuggestion, TagRow suggestions and LinkSuggestions.
   const flush = () =>
     page.evaluate(async () => {
       const modulePath = '/src/app/pendingWrites.ts';
@@ -2287,6 +2279,8 @@ test('accessibility: labelled dialogs, flashcard flip state, status announcement
   await studioDialog.getByRole('button', { name: 'Discard' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await assertCleanRequests('Public alpine lichen observations.');
+});
+
 test('Make flashcards from a page saves a draft to a notebook and feeds the Home study queue', async ({ page }) => {
   await freshApp(page);
   await onboard(page);
@@ -2313,6 +2307,26 @@ test('Make flashcards from a page saves a draft to a notebook and feeds the Home
 
   await page.getByRole('button', { name: 'Home', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Flashcards due: 2' })).toBeVisible();
+});
+
+test('accessibility: labelled dialogs, flashcard flip state, status announcements and keyboard navigation', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await configureMockAi(page);
+
+  // Custom prompts in Settings -> AI providers.
+  await page.getByLabel('Prompt name').fill('Make it a haiku');
+  await page.getByLabel('Instruction').fill('Rewrite as a haiku.');
+  await page.getByRole('button', { name: 'Add prompt', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Remove prompt Make it a haiku', exact: true })).toBeVisible();
+
+  // PageView: TitleSuggestion, TagRow suggestions and LinkSuggestions.
+  const flush = () =>
+    page.evaluate(async () => {
+      const modulePath = '/src/app/pendingWrites.ts';
+      const pending = await import(/* @vite-ignore */ modulePath);
+      await pending.flushAllWrites();
+    });
   await newPage(page, 'Solar System');
   await editor(page).fill('Reference page.');
   await flush();
