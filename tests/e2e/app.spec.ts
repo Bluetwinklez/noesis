@@ -2153,6 +2153,7 @@ test('notebook Studio and audio drafts are not saved until accepted', async ({ p
 });
 
 test('private text never reaches the AI provider', async ({ page }) => {
+test('accessibility: labelled dialogs, flashcard flip state, status announcements and keyboard navigation', async ({ page }) => {
   await freshApp(page);
   await onboard(page);
   await configureMockAi(page);
@@ -2179,6 +2180,13 @@ test('private text never reaches the AI provider', async ({ page }) => {
     expect(joined).not.toContain(marker);
     await clearRequests();
   };
+  // Custom prompts in Settings -> AI providers.
+  await page.getByLabel('Prompt name').fill('Make it a haiku');
+  await page.getByLabel('Instruction').fill('Rewrite as a haiku.');
+  await page.getByRole('button', { name: 'Add prompt', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Remove prompt Make it a haiku', exact: true })).toBeVisible();
+
+  // PageView: TitleSuggestion, TagRow suggestions and LinkSuggestions.
   const flush = () =>
     page.evaluate(async () => {
       const modulePath = '/src/app/pendingWrites.ts';
@@ -2305,4 +2313,75 @@ test('Make flashcards from a page saves a draft to a notebook and feeds the Home
 
   await page.getByRole('button', { name: 'Home', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Flashcards due: 2' })).toBeVisible();
+  await newPage(page, 'Solar System');
+  await editor(page).fill('Reference page.');
+  await flush();
+  await newPage(page, 'Astronomy Notes');
+  await editor(page).fill('Studying the Solar System planets and orbits.');
+  await flush();
+
+  await page.getByRole('button', { name: 'Suggest title', exact: true }).click();
+  const titleGroup = page.getByRole('group', { name: 'Suggest title' });
+  await expect(titleGroup.getByRole('status')).toBeVisible({ timeout: 20_000 });
+  await titleGroup.getByRole('button', { name: 'Dismiss', exact: true }).click();
+
+  await page.getByRole('button', { name: 'Suggest tags', exact: true }).click();
+  const tagGroup = page.getByRole('group', { name: 'Suggest tags' });
+  await expect(tagGroup).toHaveAttribute('aria-live', 'polite');
+  await expect(tagGroup.getByRole('status')).toContainText('No matching tags yet');
+  await tagGroup.getByRole('button', { name: 'Ask AI', exact: true }).click();
+  await expect(tagGroup.getByRole('button', { name: /^Add tag / }).first()).toBeVisible({ timeout: 20_000 });
+
+  const linkRegion = page.getByRole('region', { name: 'Link suggestions' });
+  await linkRegion.getByRole('button', { name: 'Link suggestions', exact: true }).click();
+  await expect(linkRegion.getByRole('button', { name: 'Link Solar System', exact: true })).toBeVisible();
+
+  // Notebook StudioDraftDialog, Flashcards browse/study flip state, and AudioStudio review modal.
+  await page.getByRole('button', { name: 'AI Notebooks' }).click();
+  await page.getByRole('button', { name: 'New notebook' }).first().click();
+  await importFixture(page, 'Import files', 'sample.pdf');
+  await expect(page.getByLabel('Use Photosynthesis Field Notes')).toBeEnabled({ timeout: 20_000 });
+
+  await page.getByRole('button', { name: 'Flashcards', exact: true }).click();
+  const draftDialog = page.getByRole('dialog', { name: 'Flashcards' });
+  await expect(draftDialog).toBeVisible({ timeout: 30_000 });
+  await expect(draftDialog.getByRole('button', { name: 'Previous card', exact: true })).toBeDisabled();
+  await expect(draftDialog.getByRole('button', { name: 'Next card', exact: true })).toBeEnabled();
+  const browseFlip = draftDialog.getByRole('button', { name: 'Click to flip', exact: true });
+  await expect(browseFlip).toHaveAttribute('aria-pressed', 'false');
+  await browseFlip.click();
+  await expect(browseFlip).toHaveAttribute('aria-pressed', 'true');
+  await expect(draftDialog.getByRole('status').filter({ hasText: 'Showing back' })).toHaveCount(1);
+
+  await draftDialog.getByRole('tab', { name: 'Study (2 due)' }).click();
+  const studyFlip = draftDialog.getByRole('button', { name: 'Click to flip', exact: true });
+  await expect(studyFlip).toHaveAttribute('aria-pressed', 'false');
+  await studyFlip.click();
+  await expect(studyFlip).toHaveAttribute('aria-pressed', 'true');
+
+  await draftDialog.getByRole('button', { name: 'Save to notebook', exact: true }).click();
+  await expect(draftDialog.getByRole('button', { name: 'Save to notebook' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await page.getByRole('tab', { name: 'Studio', exact: true }).click();
+  await expect(page.getByLabel('Focus (optional)')).toBeVisible();
+  await page.getByRole('button', { name: 'Generate audio overview', exact: true }).click();
+  const audioDialog = page.getByRole('dialog', { name: 'Review audio script' });
+  await expect(audioDialog).toBeVisible({ timeout: 20_000 });
+  await expect(audioDialog.getByRole('region', { name: 'Transcript' })).toHaveAttribute('tabindex', '0');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // Home: Weekly digest button is outside the section heading; StudyDialog is labelled and returns focus on Escape.
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Recently edited', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Weekly digest', exact: true })).toBeVisible();
+  const dueCard = page.getByRole('button', { name: 'Flashcards due: 2', exact: true });
+  await dueCard.click();
+  const homeStudyDialog = page.getByRole('dialog', { name: 'Study flashcards' });
+  await expect(homeStudyDialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(dueCard).toBeFocused();
 });

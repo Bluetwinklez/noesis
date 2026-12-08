@@ -200,7 +200,7 @@ export function AudioStudio({ notebookId, selected, loadDocs }: { notebookId: st
   return (
     <div className="rounded-xl border border-line bg-elevated p-3">
       <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
-        <Headphones className="size-4 text-accent" /> {t('audio.title')}
+        <Headphones className="size-4 text-accent" aria-hidden="true" /> {t('audio.title')}
       </div>
       <div className="grid grid-cols-2 gap-2">
         <Select
@@ -234,11 +234,11 @@ export function AudioStudio({ notebookId, selected, loadDocs }: { notebookId: st
             { value: 'tr', label: 'Türkçe' },
           ]}
         />
-        <Input className="h-8 text-xs" placeholder={t('audio.focus')} value={focus} onChange={(e) => setFocus(e.target.value)} />
+        <Input className="h-8 text-xs" aria-label={t('audio.focus')} placeholder={t('audio.focus')} value={focus} onChange={(e) => setFocus(e.target.value)} />
       </div>
       {ttsAvailable && !ttsAvailable.tts && (
         <p className="mt-2 flex gap-1.5 text-[11px] text-muted">
-          <Info className="mt-0.5 size-3 shrink-0" /> {format === 'dialogue' ? t('audio.dialogueUnsupported') : t('audio.noTts')}
+          <Info className="mt-0.5 size-3 shrink-0" aria-hidden="true" /> {format === 'dialogue' ? t('audio.dialogueUnsupported') : t('audio.noTts')}
         </p>
       )}
       <div className="mt-2 flex gap-2">
@@ -288,7 +288,12 @@ export function AudioStudio({ notebookId, selected, loadDocs }: { notebookId: st
           <div className="mb-2 text-[11px] text-faint">
             {t('audio.scriptStats', { lines: draft.script.length, chars: draftChars })}
           </div>
-          <div className="max-h-[50vh] space-y-2 overflow-y-auto rounded-lg border border-line bg-inset p-3 text-sm">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label={t('audio.transcript')}
+            className="max-h-[50vh] space-y-2 overflow-y-auto rounded-lg border border-line bg-inset p-3 text-sm"
+          >
             {draft.script.map((l, i) => (
               <p key={i}>
                 {draft.format === 'dialogue' && <b className="text-accent">{l.speaker === '1' ? 'B' : 'A'}: </b>}
@@ -400,7 +405,13 @@ function AudioPlayer({ o }: { o: AudioOverview }) {
       <div className="mt-1 flex items-center gap-1">
         <span className="text-[11px] text-faint">{t('audio.speed')}</span>
         {SPEEDS.map((s) => (
-          <button key={s} onClick={() => setSpeed(s)} className={cx('rounded px-1.5 text-[11px]', s === speed ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-hover')}>
+          <button
+            type="button"
+            key={s}
+            aria-pressed={s === speed}
+            onClick={() => setSpeed(s)}
+            className={cx('rounded px-1.5 text-[11px]', s === speed ? 'bg-accent-soft font-semibold text-accent' : 'text-muted hover:bg-hover')}
+          >
             {s}×
           </button>
         ))}
@@ -417,7 +428,7 @@ function AudioPlayer({ o }: { o: AudioOverview }) {
             <Download className="size-3.5" />
           </IconButton>
         )}
-        <button className="text-[11px] text-accent hover:underline" onClick={() => setShowScript((v) => !v)}>
+        <button type="button" aria-expanded={showScript} className="text-[11px] text-accent hover:underline" onClick={() => setShowScript((v) => !v)}>
           {t('audio.transcript')}
         </button>
       </div>

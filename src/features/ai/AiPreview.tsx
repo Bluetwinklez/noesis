@@ -174,8 +174,8 @@ export function AiPreviewHost() {
           <div className="mb-1 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-faint">
             {t('ai.suggestion')} {state === 'running' && <Spinner className="size-3" />}
           </div>
-          <div className="max-h-[46vh] min-h-24 overflow-y-auto rounded-lg border border-accent/30 bg-accent-soft/40 p-3 text-sm">
-            {state === 'error' ? <div className="text-danger">{error}</div> : out ? <Markdown text={out} /> : <span className="text-faint">{t('ai.generating')}</span>}
+          <div aria-live="polite" className="max-h-[46vh] min-h-24 overflow-y-auto rounded-lg border border-accent/30 bg-accent-soft/40 p-3 text-sm">
+            {state === 'error' ? <div role="alert" className="text-danger">{error}</div> : out ? <Markdown text={out} /> : <span role="status" className="text-faint">{t('ai.generating')}</span>}
           </div>
         </div>
       </div>
