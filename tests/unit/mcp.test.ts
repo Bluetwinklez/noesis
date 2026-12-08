@@ -99,6 +99,72 @@ describe('MCP server', () => {
     expect((await handleMcp({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'rm_rf' } }, ctx))!.error!.code).toBe(-32602);
   });
 
+  it('redacts titles in mutation results, task lists, and source and notebook results', async () => {
+    const workspaceId = ctx.workspaceId;
+    const privateTitle = 'Visible <private>hidden title</private>';
+    const created = (await call('create_page', { title: privateTitle })).json();
+    expect(created.title).toBe('Visible');
+    expect((await s.pages.get(created.id))?.title).toBe(privateTitle);
+    expect((await call('move_page', { page_id: created.id })).json().title).toBe('Visible');
+    expect((await call('update_page', { page_id: created.id, markdown: 'Body' })).json().title).toBe('Visible');
+    const renamed = (await call('rename_page', { page_id: created.id, title: '<private>hidden title' })).json();
+    expect(renamed).toMatchObject({ old_title: 'Visible', title: 'Untitled' });
+    expect((await call('trash_page', { page_id: created.id })).json().title).toBe('Untitled');
+    expect((await call('restore_page', { page_id: created.id })).json().title).toBe('Untitled');
+    expect((await call('clip_web_page', { title: privateTitle, url: 'https://example.test' })).json().title).toBe('Visible');
+    expect((await call('create_task', { title: privateTitle })).json().title).toBe('Visible');
+    expect((await call('list_tasks')).json()[0].title).toBe('Visible');
+
+    const source = await s.sources.create({ workspaceId, title: privateTitle, kind: 'txt', origin: '' });
+    await s.notebooks.create(workspaceId, '<private>hidden title</private>');
+    await s.sources.replaceChunks(source.id, [{ text: 'Tidal evidence', pageNumber: 1, charStart: 0, charEnd: 14, embedding: null }], null);
+    await s.db.run("UPDATE sources SET status = 'ready' WHERE id = ?", [source.id]);
+    const listed = (await call('list_sources')).json();
+    expect(listed.sources[0].title).toBe('Visible');
+    expect(listed.notebooks[0].title).toBe('Untitled');
+    expect((await call('search_sources', { query: 'tidal' })).json().passages[0].source_title).toBe('Visible');
+  });
+
+  it('checks live permissions after approval and again after a safety snapshot', async () => {
+    const target = await s.pages.create({ workspaceId: ctx.workspaceId, title: 'Original' });
+    const source = await s.pages.create({ workspaceId: ctx.workspaceId, title: 'Source' });
+    const permissions = { ...DEFAULT_MCP_PERMISSIONS };
+    ctx.permissions = () => permissions;
+    ctx.approve = async () => {
+      permissions.modify = false;
+      return true;
+    };
+    expect((await call('rename_page', { page_id: target.id, title: 'Rejected' })).text).toBe(DISABLED_CAPABILITY_ERROR);
+    expect((await s.pages.get(target.id))?.title).toBe('Original');
+
+    permissions.modify = true;
+    ctx.approve = async () => true;
+    ctx.beforeDestructive = async () => { permissions.trash = false; };
+    expect((await call('merge_pages', { target_id: target.id, source_ids: [source.id] })).text).toBe(DISABLED_CAPABILITY_ERROR);
+    expect((await s.pages.get(source.id))?.deleted_at).toBeNull();
+  });
+
+  it('requires a fresh trash approval when children are swapped without changing the count', async () => {
+    const workspaceId = ctx.workspaceId;
+    const root = await s.pages.create({ workspaceId, title: 'Parent' });
+    const oldChild = await s.pages.create({ workspaceId, parentId: root.id, title: 'Original child' });
+    const other = await s.pages.create({ workspaceId, title: 'New child' });
+    ctx.approve = async () => true;
+    ctx.beforeDestructive = async () => {
+      await s.pages.move(oldChild.id, null);
+      await s.pages.move(other.id, root.id);
+    };
+    const declined = await call('trash_page', { page_id: root.id });
+    expect(declined.isError).toBe(true);
+    expect(declined.text).toMatch(/fresh approval/);
+    for (const { id } of [root, oldChild, other]) expect((await s.pages.get(id))?.deleted_at).toBeNull();
+
+    delete ctx.beforeDestructive;
+    expect((await call('trash_page', { page_id: root.id })).json().subpages_trashed).toBe(1);
+    expect((await s.pages.get(oldChild.id))?.deleted_at).toBeNull();
+    expect((await s.pages.get(other.id))?.deleted_at).not.toBeNull();
+  });
+
   it('creates, searches and reads pages as Markdown', async () => {
     const created = (await call('create_page', { title: 'Tide notes', markdown: '# Tides\n\nThe **moon** drives spring tides.\n\n- neap\n- spring' })).json();
     expect(notices[0]).toMatch(/Test Client created the page “Tide notes”/);
@@ -1043,6 +1109,8 @@ describe('MCP server', () => {
     const blockedTrash = await call('trash_page', { page_id: p2.id });
     expect(blockedTrash.isError).toBe(true);
     expect(blockedTrash.text).toBe(DISABLED_CAPABILITY_ERROR);
+    expect((await call('merge_pages', { target_id: p1.id, source_ids: [p2.id] })).text).toBe(DISABLED_CAPABILITY_ERROR);
+    expect(toolList(perms).find((tool) => tool.name === 'merge_pages')?.description).toMatch(/^\[Disabled/);
     expect(approvals).toHaveLength(0);
     expect((await s.pages.get(p2.id))!.deleted_at).toBeNull();
 
@@ -1064,7 +1132,7 @@ describe('MCP server', () => {
     const tools = (listRes!.result as { tools: { name: string; description: string }[] }).tools;
     expect(tools).toHaveLength(baseline.length);
 
-    const disabledNames = new Set(['create_page', 'create_task', 'clip_web_page', 'restore_page', 'trash_page']);
+    const disabledNames = new Set(['create_page', 'create_task', 'clip_web_page', 'restore_page', 'trash_page', 'merge_pages']);
     for (const tool of tools) {
       const base = baseline.find((b) => b.name === tool.name)!;
       if (disabledNames.has(tool.name)) {
@@ -1180,31 +1248,31 @@ describe('MCP server', () => {
     ]);
   });
 
-  it('wires SafetySnapshotThrottle through beforeDestructive so only the first destructive call per client window snapshots', async () => {
+  it('keeps the first safety snapshot when different clients change the same database', async () => {
     const folder = await s.pages.create({ workspaceId: ctx.workspaceId, title: 'Archive Folder' });
     const p1 = await s.pages.create({ workspaceId: ctx.workspaceId, title: 'Working Draft' });
     await s.pages.saveContent(p1.id, docFromParagraphs(['Initial draft']));
 
     let now = 1_700_000_000_000;
-    const snapshots: string[] = [];
+    const snapshots: unknown[] = [];
     const throttle = new SafetySnapshotThrottle({
       now: () => now,
-      takeSnapshot: async (client) => {
-        snapshots.push(client);
+      takeSnapshot: async (db) => {
+        snapshots.push(db);
       },
     });
-    ctx.beforeDestructive = async ({ client }) => {
-      await throttle.maybeSnapshot(client);
+    ctx.beforeDestructive = async () => {
+      await throttle.maybeSnapshot(s.db);
     };
 
     ctx.client = 'Claude';
     expect((await call('update_page', { page_id: p1.id, markdown: 'Draft v2' })).isError).toBe(false);
     now += 5 * 60_000;
     expect((await call('move_page', { page_id: p1.id, parent_id: folder.id })).isError).toBe(false);
-    expect(snapshots).toEqual(['Claude']);
+    expect(snapshots).toEqual([s.db]);
 
     ctx.client = 'Cursor';
     expect((await call('trash_page', { page_id: p1.id })).isError).toBe(false);
-    expect(snapshots).toEqual(['Claude', 'Cursor']);
+    expect(snapshots).toEqual([s.db]);
   });
 });

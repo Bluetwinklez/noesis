@@ -5,6 +5,7 @@ import { savePrefs } from '../app/services';
 import { runBeforeAiBackup } from '../app/maintenance';
 import { flushPageWrites } from '../app/pendingWrites';
 import { SafetySnapshotThrottle } from './safety-snapshot';
+import type { Database } from '../core/db/driver';
 import type { ApprovalRequest, McpContext } from './server';
 
 /**
@@ -70,26 +71,37 @@ export function notifyAgentWrite(client: string, message: string): void {
 
 const safetySnapshots = new SafetySnapshotThrottle({
   isEnabled: () => useApp.getState().prefs.backupBeforeAi,
-  takeSnapshot: async () => {
-    await runBeforeAiBackup();
+  takeSnapshot: async (db: Database) => {
+    await runBeforeAiBackup({ db, recordTimestamp: true });
   },
 });
+
+let generation = 0;
+let running = false;
+let lifecycle: Promise<unknown> = Promise.resolve();
 
 /** Builds the live in-app MCP context, wiring approvals, notifications and open-editor refresh hooks. */
 export function createMcpContext(client: string): McpContext {
   const { repos, workspaceId } = useApp.getState();
   if (!repos || !workspaceId) throw new Error('Noesis is still starting.');
+  const requestGeneration = generation;
+  const isEnabled = () => {
+    const state = useApp.getState();
+    return requestGeneration === generation && state.repos === repos && state.workspaceId === workspaceId
+      && (!isTauri() || (running && state.prefs.mcpEnabled));
+  };
   return {
     repos,
     workspaceId,
     client,
-    approve: requestApproval,
+    approve: (req) => isEnabled() ? requestApproval(req) : Promise.resolve(false),
     notify: (m) => notifyAgentWrite(client, m),
     beforePageReplace: (pageId) => flushPageWrites(pageId),
     afterPageReplace: (pageId) => useApp.getState().markPageReplaced(pageId),
     permissions: () => useApp.getState().prefs.mcpPermissions,
-    beforeDestructive: async ({ client: who }) => {
-      await safetySnapshots.maybeSnapshot(who);
+    isEnabled,
+    beforeDestructive: async () => {
+      await safetySnapshots.maybeSnapshot(repos.db);
     },
   };
 }
@@ -103,6 +115,7 @@ async function listen() {
     let body = '';
     try {
       const ctx = createMcpContext(payload.client);
+      if (!ctx.isEnabled?.()) throw new Error('The MCP connection is disabled.');
       // Loaded on first use: the MCP server pulls in the editor schema and search.
       const { handleMcp } = await import('./server');
       const res = await handleMcp(JSON.parse(payload.message), ctx);
@@ -122,12 +135,29 @@ async function listen() {
 }
 
 export async function startMcp(): Promise<McpStatus> {
-  await listen();
-  return invoke<McpStatus>('mcp_start');
+  const startGeneration = generation;
+  const start = lifecycle.catch(() => undefined).then(async () => {
+    await listen();
+    if (startGeneration !== generation) throw new Error('MCP start was cancelled.');
+    running = true;
+    try {
+      return await invoke<McpStatus>('mcp_start');
+    } catch (error) {
+      running = false;
+      throw error;
+    }
+  });
+  lifecycle = start;
+  return start;
 }
 
 export async function stopMcp(): Promise<void> {
-  await invoke('mcp_stop');
+  generation++;
+  running = false;
+  for (const approval of useMcpApprovals.getState().queue) approval.resolve(false);
+  const stop = lifecycle.catch(() => undefined).then(() => invoke<void>('mcp_stop'));
+  lifecycle = stop;
+  await stop;
 }
 
 export async function mcpStatus(): Promise<McpStatus | null> {
@@ -135,9 +165,12 @@ export async function mcpStatus(): Promise<McpStatus | null> {
 }
 
 export async function setMcpEnabled(enabled: boolean): Promise<McpStatus | null> {
-  await savePrefs({ mcpEnabled: enabled });
-  if (enabled) return startMcp();
-  await stopMcp();
+  const saved = savePrefs({ mcpEnabled: enabled });
+  if (enabled) {
+    await saved;
+    return startMcp();
+  }
+  await Promise.all([saved, stopMcp()]);
   return mcpStatus();
 }
 
