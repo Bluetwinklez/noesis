@@ -67,10 +67,11 @@ export function HomePage() {
       {data && data.studyQueue.counts.due > 0 && (
         <div className="mb-8">
           <button
+            type="button"
             onClick={() => setStudyOpen(true)}
             className="flex items-center gap-3 rounded-xl border border-line bg-elevated px-4 py-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-line-strong hover:shadow-soft"
           >
-            <span className="flex size-9 items-center justify-center rounded-lg bg-accent-soft text-accent">
+            <span className="flex size-9 items-center justify-center rounded-lg bg-accent-soft text-accent" aria-hidden="true">
               <Layers className="size-4" />
             </span>
             <span className="text-sm font-medium">{t('home.flashcardsDue', { n: data.studyQueue.counts.due })}</span>
@@ -103,16 +104,19 @@ export function HomePage() {
 
       <div className="grid gap-8 md:grid-cols-2">
         <section>
-          <h2 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-faint">
-            <FileText className="size-3.5" /> {t('home.edited')}
+          <div className="mb-3 flex items-center gap-2">
+            <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-faint">
+              <FileText className="size-3.5" aria-hidden="true" /> {t('home.edited')}
+            </h2>
             <button
+              type="button"
               onClick={() => void openWeeklyDigest().catch(reportError)}
               title={t('home.digest.hint')}
               className="ml-auto flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium normal-case tracking-normal text-accent hover:bg-hover"
             >
-              <Sparkles className="size-3" /> {t('home.digest')}
+              <Sparkles className="size-3" aria-hidden="true" /> {t('home.digest')}
             </button>
-          </h2>
+          </div>
           <div className="rounded-xl border border-line bg-elevated">
             {data?.edited.length === 0 && <p className="p-4 text-sm text-muted">{t('home.empty')}</p>}
             {data?.edited.map((p, i) => (
@@ -141,7 +145,10 @@ export function HomePage() {
                   <button key={task.id} onClick={() => navigate({ name: 'tasks' })} className={cx('flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-hover', i > 0 && 'border-t border-line')}>
                     <CheckSquare className="size-4 text-muted" />
                     <span className="flex-1 truncate text-sm">{task.title}</span>
-                    <span className={cx('text-xs', overdue ? 'text-danger' : 'text-faint')}>{new Date(task.due_at!).toLocaleDateString(lang)}</span>
+                    <span className={cx('text-xs', overdue ? 'font-medium text-danger' : 'text-faint')}>
+                      {overdue ? `${t('task.overdue')} · ` : ''}
+                      {new Date(task.due_at!).toLocaleDateString(lang)}
+                    </span>
                   </button>
                 );
               })}

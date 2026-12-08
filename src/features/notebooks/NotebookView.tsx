@@ -805,21 +805,28 @@ function Flashcards({ note, cards }: { note?: NotebookNote; cards: Flashcard[] }
       ) : (
         <>
           {card && (
-            <button
-              onClick={() => setFlipped((f) => !f)}
-              className="flex min-h-56 w-full max-w-lg items-center justify-center rounded-2xl border border-line bg-gradient-to-br from-accent-soft to-elevated p-8 text-center text-lg shadow-soft"
-              aria-label={t('nb.flip')}
-            >
-              {flipped ? <Markdown text={card.back} /> : <span className="font-semibold">{card.front}</span>}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setFlipped((f) => !f)}
+                className="flex min-h-56 w-full max-w-lg items-center justify-center rounded-2xl border border-line bg-gradient-to-br from-accent-soft to-elevated p-8 text-center text-lg shadow-soft"
+                aria-label={t('nb.flip')}
+                aria-pressed={flipped}
+              >
+                {flipped ? <Markdown text={card.back} /> : <span className="font-semibold">{card.front}</span>}
+              </button>
+              <span className="sr-only" role="status">
+                {t(flipped ? 'nb.cardSide.back' : 'nb.cardSide.front')}
+              </span>
+            </>
           )}
           <div className="flex items-center gap-3 text-sm text-muted">
-            <Button size="sm" disabled={i === 0} onClick={() => (setI(i - 1), setFlipped(false))}>
-              ←
+            <Button type="button" size="sm" disabled={i === 0} aria-label={t('nb.prevCard')} onClick={() => (setI(i - 1), setFlipped(false))}>
+              <span aria-hidden="true">←</span>
             </Button>
             {t('nb.cardOf', { i: i + 1, n: cards.length })} · {t('nb.flip')}
-            <Button size="sm" disabled={i === cards.length - 1} onClick={() => (setI(i + 1), setFlipped(false))}>
-              →
+            <Button type="button" size="sm" disabled={i === cards.length - 1} aria-label={t('nb.nextCard')} onClick={() => (setI(i + 1), setFlipped(false))}>
+              <span aria-hidden="true">→</span>
             </Button>
           </div>
         </>
@@ -850,7 +857,19 @@ function Quiz({ questions }: { questions: QuizQuestion[] }) {
                 )}
               >
                 <input type="radio" name={`q${i}`} checked={answers[i] === j} onChange={() => setAnswers({ ...answers, [i]: j })} disabled={checked} className="accent-[var(--accent)]" />
-                {o}
+                <span className="flex-1">{o}</span>
+                {checked && j === q.answer && (
+                  <span className="text-xs font-semibold text-success">
+                    <span aria-hidden="true">✓ </span>
+                    {t('nb.quiz.correct')}
+                  </span>
+                )}
+                {checked && answers[i] === j && j !== q.answer && (
+                  <span className="text-xs font-semibold text-danger">
+                    <span aria-hidden="true">✕ </span>
+                    {t('nb.quiz.incorrect')}
+                  </span>
+                )}
               </label>
             ))}
           </div>
@@ -861,7 +880,7 @@ function Quiz({ questions }: { questions: QuizQuestion[] }) {
         <Button variant="primary" onClick={() => setChecked(true)} disabled={checked}>
           {t('nb.checkAnswers')}
         </Button>
-        {checked && <span className="text-sm font-semibold">{t('nb.quizScore', { s: score, n: questions.length })}</span>}
+        {checked && <span role="status" className="text-sm font-semibold">{t('nb.quizScore', { s: score, n: questions.length })}</span>}
         {checked && (
           <Button variant="ghost" onClick={() => (setAnswers({}), setChecked(false))}>
             {t('common.retry')}

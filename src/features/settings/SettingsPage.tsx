@@ -534,11 +534,12 @@ function CustomPrompts() {
                 <div className="mt-0.5 whitespace-pre-wrap break-words text-xs text-muted">{p.instruction}</div>
               </div>
               <Button
+                type="button"
                 size="sm"
                 aria-label={t('settings.customPrompts.remove', { name: p.name })}
                 onClick={() => void savePrefs({ aiCustomPrompts: prompts.filter((x) => x.id !== p.id) }).catch(reportError)}
               >
-                <Trash2 className="size-3.5" />
+                <Trash2 className="size-3.5" aria-hidden="true" />
               </Button>
             </li>
           ))}
@@ -559,10 +560,10 @@ function CustomPrompts() {
         />
       </label>
       <div className="flex items-center gap-3">
-        <Button disabled={!draft || full} onClick={() => void add().catch(reportError)}>
-          <Plus className="size-3.5" /> {t('settings.customPrompts.add')}
+        <Button type="button" disabled={!draft || full} onClick={() => void add().catch(reportError)}>
+          <Plus className="size-3.5" aria-hidden="true" /> {t('settings.customPrompts.add')}
         </Button>
-        {full && <span className="text-xs text-muted">{t('settings.customPrompts.limit', { n: MAX_CUSTOM_PROMPTS })}</span>}
+        {full && <span role="status" className="text-xs text-muted">{t('settings.customPrompts.limit', { n: MAX_CUSTOM_PROMPTS })}</span>}
       </div>
     </div>
   );

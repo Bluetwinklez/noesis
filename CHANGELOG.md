@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Improve accessibility across recent UI components (`Modal`, `SettingsPage`, `PageView`, `NotebookView`, `FlashcardStudy`, `HomePage`, `MediaConsent`, `AudioStudio`, `AiPreview`): wire `aria-labelledby` and disabled-safe focus trapping in `Modal`; announce dynamic suggestion results, prompt limits, flashcard sides (`aria-pressed` + status), study counts and AI preview errors; add accessible names for flashcard browse navigation and the audio focus input; make the audio script review region keyboard-scrollable; move the Home weekly digest button out of the section heading; and pair colour cues with icons/text for AI tag chips, quiz feedback, playback speed and overdue dates.
 - Redact private spans before embedding source text, keep original media on-device unless its cloud provider is authorised, and require review before indexing cloud-extracted text.
 - Redact private text from workspace and notebook answers, standalone AI questions, Studio outputs, and audio overviews. Use whole public documents for retrieval and condensation, and fence source evidence within the prompt budget.
 - Preserve private spans through page merges and MCP Markdown approvals, search public text before building snippets or source passages, and omit private-only links from MCP backlink and link-health results.
