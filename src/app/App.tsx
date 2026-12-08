@@ -129,7 +129,7 @@ export function App() {
         <Suspense fallback={null}>
           <Onboarding />
         </Suspense>
-        <DialogHost labels={{ ok: 'OK', cancel: t('common.cancel') }} />
+        <DialogHost labels={{ ok: t('common.ok'), cancel: t('common.cancel') }} />
       </>
     );
 
@@ -157,7 +157,7 @@ export function App() {
       <QuickCapture />
       <ConsentModal />
       <AiPreviewHost />
-      <DialogHost labels={{ ok: 'OK', cancel: t('common.cancel') }} />
+      <DialogHost labels={{ ok: t('common.ok'), cancel: t('common.cancel') }} />
     </div>
   );
 }

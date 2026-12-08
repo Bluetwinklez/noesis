@@ -163,7 +163,7 @@ function PageRow({
       >
         {dropMode === 'before' && <div className="absolute inset-x-1 -top-px h-0.5 rounded bg-accent" />}
         <button
-          aria-label={open ? 'Collapse' : 'Expand'}
+          aria-label={open ? t('nav.collapseItem') : t('nav.expandItem')}
           className="flex size-5 shrink-0 items-center justify-center rounded text-faint hover:bg-active"
           onClick={(e) => {
             e.stopPropagation();
@@ -177,7 +177,7 @@ function PageRow({
         </span>
         <span className="flex-1 truncate">{node.title || t('common.untitled')}</span>
         <span className="hidden items-center group-hover:flex" onClick={(e) => e.stopPropagation()}>
-          <MenuButton items={menu} label="Page actions" className="size-5">
+          <MenuButton items={menu} label={t('page.actions')} className="size-5">
             <MoreHorizontal className="size-3.5" />
           </MenuButton>
           <IconButton
@@ -334,7 +334,7 @@ export function Sidebar() {
   const is = (n: Route['name']) => route.name === n;
 
   return (
-    <aside className="relative flex shrink-0 flex-col border-r border-line bg-sidebar" style={{ width }} aria-label="Sidebar">
+    <aside className="relative flex shrink-0 flex-col border-r border-line bg-sidebar" style={{ width }} aria-label={t('nav.sidebar')}>
       <div className="flex items-center gap-1 px-2 pt-2">
         <WorkspaceSwitcher />
         <IconButton label={`${t('nav.collapse')} (Ctrl+\\)`} onClick={() => void savePrefs({ sidebarCollapsed: true })}>

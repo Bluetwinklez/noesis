@@ -1,5 +1,6 @@
 import { repos, useApp, wsId } from '../app/state';
 import { reportError } from '../app/services';
+import { t } from '../i18n';
 import type { DocNode } from '../core/doc';
 import { ensureDailyNote } from './daily-notes/daily';
 
@@ -15,7 +16,7 @@ export async function createPage(parentId: string | null = null, title = '', con
   }
 }
 
-export async function createDatabase(parentId: string | null = null, title = 'Untitled database') {
+export async function createDatabase(parentId: string | null = null, title = t('db.untitled')) {
   try {
     const page = await repos().databases.createDatabase(wsId(), title, parentId);
     useApp.getState().bump();
@@ -62,8 +63,8 @@ export async function trashPage(id: string) {
     const st = useApp.getState();
     st.bump();
     if (st.route.name === 'page' && st.route.id === id) st.navigate({ name: 'home' }, { replace: true });
-    st.toast('Moved to trash', 'info', {
-      label: 'Undo',
+    st.toast(t('page.movedToTrash'), 'info', {
+      label: t('shortcut.undo'),
       run: async () => {
         await repos().pages.restore(id);
         useApp.getState().bump();

@@ -34,7 +34,7 @@ function Breadcrumbs() {
   const { data: nb } = useAsync(async () => (route.name === 'notebook' ? repos().notebooks.get(route.id) : undefined), [route, version]);
   if (route.name === 'page') {
     return (
-      <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-0.5 text-[13.5px]">
+      <nav aria-label={t('nav.breadcrumb')} className="flex min-w-0 items-center gap-0.5 text-[13.5px]">
         {(chain ?? []).map((p, i, arr) => (
           <span key={p.id} className="flex min-w-0 items-center gap-0.5">
             {i > 0 && <ChevronRight className="size-3.5 shrink-0 text-faint" />}
@@ -51,7 +51,7 @@ function Breadcrumbs() {
     );
   }
   return (
-    <nav aria-label="Breadcrumb" className="flex items-center gap-0.5 text-[13.5px]">
+    <nav aria-label={t('nav.breadcrumb')} className="flex items-center gap-0.5 text-[13.5px]">
       <button onClick={() => route.name === 'notebook' && navigate({ name: 'notebooks' })} className={`rounded px-1.5 py-0.5 ${route.name === 'notebook' ? 'text-muted hover:bg-hover' : 'text-fg'}`}>
         {t(SECTION_LABEL[route.name] ?? 'nav.home')}
       </button>
@@ -125,7 +125,7 @@ export function TopBar() {
       <AgentActivityIndicator />
       {!online && (
         <span className="ml-2 flex items-center gap-1.5 rounded-md bg-warning/12 px-2 py-1 text-xs text-warning" title={t('common.offline')}>
-          <CloudOff className="size-3.5" /> Offline
+          <CloudOff className="size-3.5" /> {t('common.offlineShort')}
         </span>
       )}
       <IconButton label={t('cmd.toggleTheme')} onClick={() => void savePrefs({ theme: dark ? 'light' : 'dark' })}>

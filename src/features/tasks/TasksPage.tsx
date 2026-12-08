@@ -83,13 +83,13 @@ export default function TasksPage() {
       <>
         <div className={cx('group flex items-center gap-2 border-t border-line px-3 py-2 first:border-t-0 hover:bg-hover/60')} style={{ paddingLeft: 12 + depth * 24 }}>
           {subs.length ? (
-            <button aria-label="Toggle subtasks" onClick={() => setOpen(!open)} className="text-faint">
+            <button aria-label={t('task.toggleSubtasks')} onClick={() => setOpen(!open)} className="text-faint">
               {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
             </button>
           ) : (
             <span className="w-3.5" />
           )}
-          <input type="checkbox" aria-label={`Complete ${task.title}`} checked={task.status === 'done'} onChange={() => void toggle(task)} className="size-4 accent-[var(--accent)]" />
+          <input type="checkbox" aria-label={t('task.complete', { title: task.title })} checked={task.status === 'done'} onChange={() => void toggle(task)} className="size-4 accent-[var(--accent)]" />
           <button onClick={() => setEditing(task)} className={cx('min-w-0 flex-1 truncate text-left text-sm', task.status === 'done' && 'text-faint line-through')}>
             {task.title}
           </button>
@@ -292,10 +292,10 @@ function TaskDialog({ task, onClose, pages, allTasks }: { task: Task; onClose: (
       }
     >
       <div className="space-y-3">
-        <Input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} aria-label="Title" className="text-base font-medium" />
+        <Input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} aria-label={t('src.pasteTitle')} className="text-base font-medium" />
         <div className="grid grid-cols-2 gap-3 text-sm">
           <label className="space-y-1">
-            <span className="text-xs text-muted">Status</span>
+            <span className="text-xs text-muted">{t('task.status')}</span>
             <Select value={draft.status} onChange={(v) => setDraft({ ...draft, status: v })} className="w-full" options={STATUSES.map((s) => ({ value: s, label: t(`task.status.${s}` as MessageKey) }))} />
           </label>
           <label className="space-y-1">
@@ -335,7 +335,7 @@ function TaskDialog({ task, onClose, pages, allTasks }: { task: Task; onClose: (
         <Textarea rows={3} placeholder={t('task.notes')} value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} />
         {task.source_page_id && (
           <button className="flex items-center gap-1 text-xs text-accent hover:underline" onClick={() => (onClose(), useApp.getState().navigate({ name: 'page', id: task.source_page_id! }))}>
-            <FileText className="size-3" /> source page
+            <FileText className="size-3" /> {t('task.sourcePage')}
           </button>
         )}
         <div>
