@@ -1,4 +1,5 @@
 import { suggestTags, TAG_TEXT_LIMIT, type TagSuggestion } from '../tag-suggestions';
+import { suggestLinks, type LinkCandidate, type LinkSuggestion } from '../link-suggestions';
 import type { Database, Executor } from '../db/driver';
 import { extractDoc, type DocNode } from '../doc';
 import { rewriteDocPageLinks } from '../duplicates';
@@ -742,6 +743,33 @@ ${page.content_text}`,
       tagged.map((row) => ({ tagId: row.tag_id, text: `${row.title}
 ${row.content_text}` })),
       own,
+      limit,
+    );
+  }
+
+  /**
+   * Local "unlinked mentions" link suggestions for a page: other live, non-template pages in the
+   * same workspace whose title appears in this page's text and is not yet linked in `page_links`.
+   */
+  async suggestLinks(pageId: string, limit = 8): Promise<LinkSuggestion[]> {
+    const page = await this.db.get<Pick<Page, 'workspace_id' | 'content_text'>>(
+      'SELECT workspace_id, content_text FROM pages WHERE id = ? AND deleted_at IS NULL',
+      [pageId],
+    );
+    if (!page || !page.content_text.trim()) return [];
+    const linked = await this.db.all<{ target_id: string }>(
+      'SELECT target_id FROM page_links WHERE source_id = ?',
+      [pageId],
+    );
+    const candidates = await this.db.all<LinkCandidate>(
+      `SELECT id, title FROM pages
+        WHERE workspace_id = ? AND deleted_at IS NULL AND archived_at IS NULL AND is_template = 0 AND id != ?`,
+      [page.workspace_id, pageId],
+    );
+    return suggestLinks(
+      page.content_text,
+      [pageId, ...linked.map((row) => row.target_id)],
+      candidates,
       limit,
     );
   }

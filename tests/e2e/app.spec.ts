@@ -1764,3 +1764,45 @@ test('tag suggestions come from similar tagged pages, offline, and are added onl
   await expect(page.getByRole('button', { name: 'Remove tag cooking' })).toBeVisible();
   await expect(suggestions.getByRole('button', { name: 'Add tag cooking' })).toHaveCount(0);
 });
+
+test('link suggestions find unlinked mentions offline and replace the first occurrence with a page link', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  const flush = () =>
+    page.evaluate(async () => {
+      const modulePath = '/src/app/pendingWrites.ts';
+      const pending = await import(/* @vite-ignore */ modulePath);
+      await pending.flushAllWrites();
+    });
+
+  await newPage(page, 'İstanbul');
+  await editor(page).fill('Notes about the city.');
+  await flush();
+
+  await newPage(page, 'Lisbon');
+  await editor(page).fill('Notes about Lisbon.');
+  await flush();
+
+  await newPage(page, 'Travel plan');
+  await editor(page).fill('Start in istanbul and visit istanbul museums next week.');
+  await flush();
+
+  const suggestions = page.getByRole('region', { name: 'Link suggestions' });
+  await expect(suggestions).toBeVisible();
+  await expect(suggestions.getByText('İstanbul')).toBeVisible();
+  await expect(suggestions.getByText('2 mentions')).toBeVisible();
+  await expect(suggestions.getByText('Lisbon')).toHaveCount(0);
+
+  await suggestions.getByRole('button', { name: 'Link İstanbul' }).click();
+  const mention = editor(page).locator('[data-type="page-mention"]');
+  await expect(mention).toHaveCount(1);
+  await expect(mention).toContainText('İstanbul');
+  await expect(editor(page)).toContainText('and visit istanbul museums next week.');
+  await expect(suggestions).toHaveCount(0);
+
+  await flush();
+  await page.getByRole('treeitem', { name: /İstanbul/ }).click();
+  const backlinksHeading = page.getByRole('heading', { name: 'Backlinks · 1' });
+  await expect(backlinksHeading).toBeVisible();
+  await expect(backlinksHeading.locator('..').getByRole('button', { name: /Travel plan/ })).toBeVisible();
+});

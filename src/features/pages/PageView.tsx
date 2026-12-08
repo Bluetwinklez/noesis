@@ -38,6 +38,7 @@ import { reportError } from '../../app/services';
 import { registerFlusher } from '../../app/pendingWrites';
 import type { Page, PageMeta } from '../../core/types';
 import type { TagSuggestion } from '../../core/tag-suggestions';
+import { findMentionRanges, type LinkSuggestion } from '../../core/link-suggestions';
 import { localHashEmbed, cosine } from '../../search/vectors';
 import { openAiPreview } from '../ai/AiPreview';
 import { HeadingList } from '../../editor/table-of-contents';
@@ -69,6 +70,7 @@ export function PageView({ id }: { id: string }) {
   const [wordCount, setWordCount] = useState(0);
   const [tocOpen, setTocOpen] = useState(false);
   const [readyEditor, setReadyEditor] = useState<TEditor | null>(null);
+  const [savedTick, setSavedTick] = useState(0);
 
   const saveContent = useMemo(
     () =>
@@ -79,6 +81,7 @@ export function PageView({ id }: { id: string }) {
             await repos().pages.saveContent(id, doc);
             lastSavedJsonRef.current = JSON.stringify(doc);
             useSaveStatus.setState({ status: 'saved' });
+            setSavedTick((n) => n + 1);
             return;
           } catch (e) {
             useSaveStatus.setState({ status: 'error' });
@@ -249,6 +252,7 @@ export function PageView({ id }: { id: string }) {
         )}
         <SubPages pageId={id} />
         <Backlinks pageId={id} />
+        <LinkSuggestions page={page} editorRef={editorRef} savedTick={savedTick} />
         <RelatedNotes page={page} />
       </div>
     </div>
@@ -624,6 +628,128 @@ function Backlinks({ pageId }: { pageId: string }) {
   const { data } = useAsync(() => repos().pages.backlinks(pageId), [pageId, version]);
   if (!data?.length) return null;
   return <PageLinkList title={`${t('page.backlinks')} · ${data.length}`} pages={data} extra={<Link2 className="size-3.5" />} />;
+}
+
+const WORD_BEFORE = /[\p{L}\p{N}]$/u;
+const WORD_AFTER = /^[\p{L}\p{N}\p{M}]/u;
+
+/** Replaces the first unlinked whole-word occurrence of `title` in the editor with a `pageMention` node. */
+function replaceFirstUnlinkedMention(editor: TEditor, pageId: string, title: string): boolean {
+  const mentionType = editor.state.schema.nodes.pageMention;
+  if (!mentionType) return false;
+  const found: { from: number; to: number }[] = [];
+  const { doc } = editor.state;
+  doc.descendants((node, pos, parent) => {
+    if (found.length) return false;
+    if (node.type.name === 'codeBlock' || node.type.spec.code) return false;
+    if (!node.isText || !node.text) return true;
+    if (node.marks.some((m) => m.type.name === 'link' || m.type.name === 'code')) return false;
+    if (!parent || !parent.inlineContent || parent.type.spec.code) return false;
+    if (!parent.type.contentMatch.matchType(mentionType)) return false;
+
+    for (const r of findMentionRanges(node.text, title)) {
+      const absFrom = pos + r.from;
+      const absTo = pos + r.to;
+      if (r.from === 0 && absFrom > 0) {
+        const before = doc.textBetween(Math.max(0, absFrom - 2), absFrom, '\n', '\uFFFC');
+        if (WORD_BEFORE.test(before)) continue;
+      }
+      if (r.to === node.text.length && absTo < doc.content.size) {
+        const after = doc.textBetween(absTo, Math.min(doc.content.size, absTo + 2), '\n', '\uFFFC');
+        if (WORD_AFTER.test(after)) continue;
+      }
+      found.push({ from: absFrom, to: absTo });
+      return false;
+    }
+    return true;
+  });
+  const targetRange = found[0];
+  if (!targetRange) return false;
+  return editor
+    .chain()
+    .focus()
+    .insertContentAt(targetRange, { type: 'pageMention', attrs: { id: pageId, label: title } })
+    .run();
+}
+
+/** Local, offline unlinked-mention suggestions; clicking "Link" turns the first mention into a page link. */
+function LinkSuggestions({
+  page,
+  editorRef,
+  savedTick,
+}: {
+  page: Page;
+  editorRef: React.RefObject<TEditor | null>;
+  savedTick: number;
+}) {
+  const t = useT();
+  const version = useApp((s) => s.version);
+  const navigate = useApp((s) => s.navigate);
+  const [items, setItems] = useState<LinkSuggestion[]>([]);
+
+  useEffect(() => {
+    if (page.kind !== 'page' || page.deleted_at) {
+      setItems([]);
+      return;
+    }
+    let alive = true;
+    void repos()
+      .pages.suggestLinks(page.id)
+      .then((list) => {
+        if (alive) setItems(list);
+      })
+      .catch(reportError);
+    return () => {
+      alive = false;
+    };
+  }, [page.id, page.kind, page.deleted_at, version, savedTick]);
+
+  if (page.kind !== 'page' || page.deleted_at || !items.length) return null;
+
+  const linkOne = (suggestion: LinkSuggestion) => {
+    const editor = editorRef.current;
+    if (!editor || !editor.isEditable) return;
+    const replaced = replaceFirstUnlinkedMention(editor, suggestion.id, suggestion.title);
+    if (!replaced) {
+      editor
+        .chain()
+        .focus()
+        .insertContent([
+          { type: 'pageMention', attrs: { id: suggestion.id, label: suggestion.title } },
+          { type: 'text', text: ' ' },
+        ])
+        .run();
+    }
+    setItems((cur) => cur.filter((x) => x.id !== suggestion.id));
+  };
+
+  return (
+    <section className="mt-10 border-t border-line pt-4" aria-label={t('page.linkSuggestions')}>
+      <h2 className="mb-2 flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-faint">
+        <span>
+          {t('page.linkSuggestions')} · {items.length}
+        </span>
+        <Link2 className="size-3.5" />
+      </h2>
+      <div className="space-y-1">
+        {items.map((it) => (
+          <div key={it.id} className="flex items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-hover">
+            <button
+              className="flex min-w-0 flex-1 items-center gap-2 text-left hover:underline"
+              onClick={() => navigate({ name: 'page', id: it.id })}
+            >
+              <FileText className="size-4 shrink-0 text-muted" />
+              <span className="truncate">{it.title}</span>
+            </button>
+            <span className="text-xs text-faint">{t('page.linkSuggestions.count', { n: it.count })}</span>
+            <Button size="sm" onClick={() => linkOne(it)} aria-label={t('page.linkSuggestions.linkPage', { title: it.title })}>
+              {t('page.linkSuggestions.link')}
+            </Button>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
 }
 
 /** Local, offline similarity suggestions; links are only stored after approval. */
