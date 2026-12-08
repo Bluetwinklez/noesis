@@ -427,6 +427,7 @@ export default function GraphPage() {
                   .filter((l) => l.count > 0)}
                 selectedId={selected?.id ?? null}
                 label={t('graph.title')}
+                legendLabel={t('graph.legend', { label: t('graph.title') })}
                 onSelect={(n) => setSelected(n as SimNode | null)}
               />
             </Suspense>

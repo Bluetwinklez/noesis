@@ -1,10 +1,13 @@
-import { BookOpen, CheckSquare, Database, FilePlus, FileText, Library, Clock, CalendarClock, Sparkles } from 'lucide-react';
+import { useState } from 'react';
+import { BookOpen, CheckSquare, Database, FilePlus, FileText, Layers, Library, Clock, CalendarClock, Sparkles } from 'lucide-react';
 import { repos, useApp, wsId } from '../../app/state';
 import { useT } from '../../i18n';
 import { cx, useAsync } from '../../components/ui';
 import { createDatabase, createNotebook, createPage } from '../actions';
 import { relativeTime } from '../../lib/util';
 import { reportError } from '../../app/services';
+import { buildStudyQueue } from '../../core/study-queue';
+import { StudyDialog } from '../notebooks/FlashcardStudy';
 import { openWeeklyDigest } from './weekly-digest';
 
 function QuickAction({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
@@ -25,19 +28,22 @@ export function HomePage() {
   const version = useApp((s) => s.version);
   const navigate = useApp((s) => s.navigate);
   const ws = wsId();
+  const [studyOpen, setStudyOpen] = useState(false);
   const { data } = useAsync(async () => {
     const r = repos();
-    const [recent, edited, tasks, notebooks] = await Promise.all([
+    const [recent, edited, tasks, notebooks, flashcardNotes] = await Promise.all([
       r.pages.listRecentVisited(ws, 6),
       r.pages.listRecentlyEdited(ws, 8),
       r.tasks.list(ws),
       r.notebooks.list(ws),
+      r.notebooks.flashcardNotes(ws),
     ]);
     const due = tasks
       .filter((x) => x.status !== 'done' && x.status !== 'cancelled' && x.due_at)
       .sort((a, b) => a.due_at! - b.due_at!)
       .slice(0, 6);
-    return { recent, edited, due, notebooks: notebooks.slice(0, 4) };
+    const studyQueue = buildStudyQueue(flashcardNotes, Date.now());
+    return { recent, edited, due, notebooks: notebooks.slice(0, 4), flashcardNotes, studyQueue };
   }, [ws, version]);
 
   const h = new Date().getHours();
@@ -57,6 +63,20 @@ export function HomePage() {
         <QuickAction icon={<Library className="size-4" />} label={t('home.quick.import')} onClick={() => navigate({ name: 'sources' })} />
         <QuickAction icon={<Database className="size-4" />} label={t('home.quick.database')} onClick={() => void createDatabase()} />
       </div>
+
+      {data && data.studyQueue.counts.due > 0 && (
+        <div className="mb-8">
+          <button
+            onClick={() => setStudyOpen(true)}
+            className="flex items-center gap-3 rounded-xl border border-line bg-elevated px-4 py-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-line-strong hover:shadow-soft"
+          >
+            <span className="flex size-9 items-center justify-center rounded-lg bg-accent-soft text-accent">
+              <Layers className="size-4" />
+            </span>
+            <span className="text-sm font-medium">{t('home.flashcardsDue', { n: data.studyQueue.counts.due })}</span>
+          </button>
+        </div>
+      )}
 
       {data && data.recent.length > 0 && (
         <section className="mb-10">
@@ -143,6 +163,8 @@ export function HomePage() {
           </section>
         </div>
       </div>
+
+      {studyOpen && data && <StudyDialog initialNotes={data.flashcardNotes} onClose={() => setStudyOpen(false)} />}
     </div>
   );
 }

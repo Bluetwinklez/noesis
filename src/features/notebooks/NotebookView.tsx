@@ -36,7 +36,8 @@ import { StudioCoverage } from './StudioCoverage';
 import { EvidenceAnswer as AnswerText } from './EvidenceAnswer';
 import type { SourceCoverage, StudioPreparation } from '../../ai/studio-context';
 import { createPage } from '../actions';
-import { daysUntil, dueCards, nextDueAt, normalizeReviews, reviewCard, type ReviewGrade, type ReviewMap } from '../../core/spaced-repetition';
+import { dueCards, nextDueAt, normalizeReviews, reviewCard, type ReviewGrade, type ReviewMap } from '../../core/spaced-repetition';
+import { FlashcardStudyCard } from './FlashcardStudy';
 
 type NbSource = Source & { selected: number };
 
@@ -630,13 +631,6 @@ function NoteDialog({ note, onClose }: { note: NotebookNote; onClose: () => void
   );
 }
 
-const GRADES: { grade: ReviewGrade; label: MessageKey; variant: 'ghost' | 'secondary' | 'primary' }[] = [
-  { grade: 'again', label: 'nb.review.again', variant: 'ghost' },
-  { grade: 'hard', label: 'nb.review.hard', variant: 'secondary' },
-  { grade: 'good', label: 'nb.review.good', variant: 'primary' },
-  { grade: 'easy', label: 'nb.review.easy', variant: 'secondary' },
-];
-
 function Flashcards({ note, cards }: { note: NotebookNote; cards: Flashcard[] }) {
   const t = useT();
   const bump = useApp((s) => s.bump);
@@ -676,47 +670,37 @@ function Flashcards({ note, cards }: { note: NotebookNote; cards: Flashcard[] })
           { value: 'study', label: t('nb.review.study', { n: queue.length }) },
         ]}
       />
-      {card ? (
-        <button
-          onClick={() => setFlipped((f) => !f)}
-          className="flex min-h-56 w-full max-w-lg items-center justify-center rounded-2xl border border-line bg-gradient-to-br from-accent-soft to-elevated p-8 text-center text-lg shadow-soft"
-          aria-label={t('nb.flip')}
-        >
-          {flipped ? <Markdown text={card.back} /> : <span className="font-semibold">{card.front}</span>}
-        </button>
-      ) : (
-        <div role="status" className="flex min-h-56 w-full max-w-lg flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-line p-8 text-center">
-          <div className="text-sm font-medium">{t('nb.review.done')}</div>
-          {next !== null && <div className="text-xs text-muted">{t('nb.review.next', { date: new Date(next).toLocaleDateString() })}</div>}
-        </div>
-      )}
       {studying ? (
-        card &&
-        (flipped ? (
-          <div role="group" aria-label={t('nb.review.rate')} className="flex flex-wrap items-center justify-center gap-2">
-            {GRADES.map((g) => {
-              const due = reviewCard(reviews[String(index)], g.grade, now).due;
-              return (
-                <Button key={g.grade} size="sm" variant={g.variant} onClick={() => void grade(g.grade).catch(reportError)}>
-                  {t(g.label)}
-                  <span className="ml-1 text-xs opacity-70">{g.grade === 'again' ? t('nb.review.soon') : t('nb.review.days', { n: daysUntil(due, now) })}</span>
-                </Button>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="text-sm text-muted">{t('nb.review.hint')}</div>
-        ))
+        <FlashcardStudyCard
+          card={card}
+          review={index === undefined ? undefined : reviews[String(index)]}
+          now={now}
+          flipped={flipped}
+          onFlip={() => setFlipped((f) => !f)}
+          onGrade={(g) => void grade(g).catch(reportError)}
+          nextDueAt={next}
+        />
       ) : (
-        <div className="flex items-center gap-3 text-sm text-muted">
-          <Button size="sm" disabled={i === 0} onClick={() => (setI(i - 1), setFlipped(false))}>
-            ←
-          </Button>
-          {t('nb.cardOf', { i: i + 1, n: cards.length })} · {t('nb.flip')}
-          <Button size="sm" disabled={i === cards.length - 1} onClick={() => (setI(i + 1), setFlipped(false))}>
-            →
-          </Button>
-        </div>
+        <>
+          {card && (
+            <button
+              onClick={() => setFlipped((f) => !f)}
+              className="flex min-h-56 w-full max-w-lg items-center justify-center rounded-2xl border border-line bg-gradient-to-br from-accent-soft to-elevated p-8 text-center text-lg shadow-soft"
+              aria-label={t('nb.flip')}
+            >
+              {flipped ? <Markdown text={card.back} /> : <span className="font-semibold">{card.front}</span>}
+            </button>
+          )}
+          <div className="flex items-center gap-3 text-sm text-muted">
+            <Button size="sm" disabled={i === 0} onClick={() => (setI(i - 1), setFlipped(false))}>
+              ←
+            </Button>
+            {t('nb.cardOf', { i: i + 1, n: cards.length })} · {t('nb.flip')}
+            <Button size="sm" disabled={i === cards.length - 1} onClick={() => (setI(i + 1), setFlipped(false))}>
+              →
+            </Button>
+          </div>
+        </>
       )}
     </div>
   );

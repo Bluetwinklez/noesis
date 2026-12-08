@@ -125,7 +125,7 @@ export default function SearchPage({ initial }: { initial?: string }) {
                     <span className="truncate text-sm font-medium">{h.title || t('common.untitled')}</span>
                     <span className="text-[11px] text-faint">
                       {t(`search.kind.${h.kind}` as MessageKey)}
-                      {h.pageNumber ? ` · p. ${h.pageNumber}` : ''}
+                      {h.pageNumber ? ` · ${t('search.pageNumber', { n: h.pageNumber })}` : ''}
                     </span>
                   </span>
                   <span className="line-clamp-2 text-[13px] text-muted">

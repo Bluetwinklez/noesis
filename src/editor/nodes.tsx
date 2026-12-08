@@ -9,6 +9,7 @@ import { openExternal, blobStore } from '../lib/platform';
 import { formatBytes, safeFileName } from '../lib/util';
 import { saveFile } from '../lib/platform';
 import { repos, useApp } from '../app/state';
+import { translate, useT } from '../i18n';
 import { cx } from '../components/ui';
 
 // ---------------- Callout ----------------
@@ -23,13 +24,14 @@ const TONE_STYLE: Record<string, string> = {
 const TONE_EMOJI: Record<string, string> = { info: '💡', success: '✅', warning: '⚠️', danger: '🚫', note: '📝' };
 
 function CalloutView({ node, updateAttributes, editor }: NodeViewProps) {
+  const t = useT();
   const tone = String(node.attrs.tone ?? 'info');
   return (
     <NodeViewWrapper className={cx('my-2 flex gap-3 rounded-lg border px-4 py-3', TONE_STYLE[tone])} data-type="callout">
       <button
         contentEditable={false}
         className="h-7 shrink-0 select-none text-[18px] leading-7"
-        title="Change style"
+        title={t('editor.callout.changeStyle')}
         disabled={!editor.isEditable}
         onClick={() => {
           const next = CALLOUT_TONES[(CALLOUT_TONES.indexOf(tone as never) + 1) % CALLOUT_TONES.length];
@@ -84,14 +86,15 @@ function MentionView({ node }: NodeViewProps) {
   const [title, setTitle] = useState<string>(String(node.attrs.label ?? ''));
   const [missing, setMissing] = useState(false);
   const version = useApp((s) => s.version);
+  const lang = useApp((s) => s.lang);
   useEffect(() => {
     void repos()
       .pages.get(id)
       .then((p) => {
         setMissing(!p || !!p.deleted_at);
-        if (p) setTitle((p.icon ? p.icon + ' ' : '') + (p.title || 'Untitled'));
+        if (p) setTitle((p.icon ? p.icon + ' ' : '') + (p.title || translate(lang, 'common.untitled')));
       });
-  }, [id, version]);
+  }, [id, version, lang]);
   return (
     <NodeViewWrapper
       as="span"
@@ -189,10 +192,11 @@ export const Bookmark = Node.create({
 
 // ---------------- File attachment ----------------
 function FileView({ node, selected }: NodeViewProps) {
+  const t = useT();
   const { attachmentId, name, size } = node.attrs as { attachmentId: string; name: string; size: number };
   const download = async () => {
     const att = await repos().attachments.get(attachmentId);
-    if (!att) return useApp.getState().toast('Attachment is missing', 'error');
+    if (!att) return useApp.getState().toast(t('editor.attachmentMissing'), 'error');
     await saveFile(att.file_name, await blobStore.get(att.storage_key));
   };
   return (
@@ -203,7 +207,7 @@ function FileView({ node, selected }: NodeViewProps) {
           <div className="truncate text-sm font-medium">{name}</div>
           <div className="text-xs text-faint">{formatBytes(size)}</div>
         </div>
-        <button className="rounded-md p-1.5 text-muted hover:bg-hover" onClick={() => void download()} aria-label="Download">
+        <button className="rounded-md p-1.5 text-muted hover:bg-hover" onClick={() => void download()} aria-label={t('common.download')}>
           <Download className="size-4" />
         </button>
       </div>

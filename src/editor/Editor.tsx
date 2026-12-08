@@ -90,7 +90,7 @@ async function insertFile(editor: TEditor) {
   const files = await pickFiles('*', true);
   for (const f of files) {
     if (f.bytes.byteLength > 200 * 1024 * 1024) {
-      useApp.getState().toast(`${f.name}: file exceeds 200 MB`, 'error');
+      useApp.getState().toast(tr('editor.fileTooLarge', { name: f.name }), 'error');
       continue;
     }
     const att = await storeFile(f);
@@ -269,7 +269,7 @@ export function NoteEditor({ pageId, initialContent, onChange, onReady, editable
       content: initialContent ?? { type: 'doc', content: [{ type: 'paragraph' }] },
       editable,
       editorProps: {
-        attributes: { class: 'noesis-editor', spellcheck: 'true', 'aria-label': 'Page content' },
+        attributes: { class: 'noesis-editor', spellcheck: 'true', 'aria-label': tr('editor.content') },
         handleClickOn: (_view, _pos, _node, _nodePos, event) => {
           const a = (event.target as HTMLElement).closest('a');
           if (a && (event.ctrlKey || event.metaKey || !editable)) {
@@ -330,9 +330,13 @@ export function NoteEditor({ pageId, initialContent, onChange, onReady, editable
 
   // Settings → Editor → Spell check (the browser's own checker).
   const spellcheck = useApp((s) => s.prefs.spellcheck);
+  const lang = useApp((s) => s.lang);
   useEffect(() => {
     editor?.view.dom.setAttribute('spellcheck', spellcheck ? 'true' : 'false');
   }, [editor, spellcheck]);
+  useEffect(() => {
+    editor?.view.dom.setAttribute('aria-label', tr('editor.content'));
+  }, [editor, lang]);
 
   if (!editor) return null;
   return (
@@ -404,9 +408,9 @@ function FormatBubble({ editor }: { editor: TEditor }) {
         {btn(editor.isActive('bold'), `${t('shortcut.bold')} (Ctrl+B)`, <Bold className="size-4" />, () => editor.chain().focus().toggleBold().run())}
         {btn(editor.isActive('italic'), `${t('shortcut.italic')} (Ctrl+I)`, <Italic className="size-4" />, () => editor.chain().focus().toggleItalic().run())}
         {btn(editor.isActive('underline'), `${t('shortcut.underline')} (Ctrl+U)`, <UnderlineIcon className="size-4" />, () => editor.chain().focus().toggleUnderline().run())}
-        {btn(editor.isActive('strike'), 'Strikethrough', <Strikethrough className="size-4" />, () => editor.chain().focus().toggleStrike().run())}
+        {btn(editor.isActive('strike'), t('shortcut.strike'), <Strikethrough className="size-4" />, () => editor.chain().focus().toggleStrike().run())}
         {btn(editor.isActive('code'), `${t('shortcut.code')} (Ctrl+E)`, <Code className="size-4" />, () => editor.chain().focus().toggleCode().run())}
-        {btn(editor.isActive('highlight'), 'Highlight', <Highlighter className="size-4" />, () => editor.chain().focus().toggleHighlight().run())}
+        {btn(editor.isActive('highlight'), t('shortcut.highlight'), <Highlighter className="size-4" />, () => editor.chain().focus().toggleHighlight().run())}
         {btn(editor.isActive('link'), `${t('shortcut.link')} (Ctrl+K)`, <Link2 className="size-4" />, () => {
           const prev = String(editor.getAttributes('link').href ?? '');
           void promptDialog(t('editor.link.prompt'), prev || 'https://').then((url) => {
@@ -487,8 +491,8 @@ function BlockHandle({ editor, pageId }: { editor: TEditor; pageId: string }) {
       <DragHandle editor={editor} onNodeChange={({ node, pos }) => setCurrent(node ? { node, pos } : null)}>
         <button
           className="drag-handle -ml-1"
-          aria-label="Drag to move, click for block menu"
-          title="Drag to move · Click for menu"
+          aria-label={t('editor.block.handleAria')}
+          title={t('editor.block.handleTitle')}
           onClick={(e) => setMenuAnchor(e.currentTarget)}
         >
           <GripVertical className="size-4" />

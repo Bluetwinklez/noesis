@@ -32,6 +32,7 @@ interface Props {
   legend: { kind: NodeKind; label: string; count: number }[];
   selectedId: string | null;
   label: string;
+  legendLabel: string;
   onSelect: (node: GraphNode | null) => void;
 }
 
@@ -113,7 +114,7 @@ function starfield(): Points {
 }
 
 /** WebGL view of the same graph. Loaded on demand: three.js is only fetched when 3D is turned on. */
-export default function Graph3D({ nodes, edges, colors, legend, selectedId, label, onSelect }: Props) {
+export default function Graph3D({ nodes, edges, colors, legend, selectedId, label, legendLabel, onSelect }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const graphRef = useRef<ForceGraph3DInstance<Node3D, Link3D> | null>(null);
   const partsRef = useRef(new Map<string, Parts>());
@@ -256,7 +257,7 @@ export default function Graph3D({ nodes, edges, colors, legend, selectedId, labe
     >
       <div ref={wrapRef} role="img" aria-label={label} data-testid="graph-3d" className="h-full w-full cursor-grab" />
       <ul
-        aria-label={`${label}: legend`}
+        aria-label={legendLabel}
         className="pointer-events-none absolute bottom-4 left-4 space-y-1 rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-xs text-slate-200 backdrop-blur"
       >
         {legend.map((l) => (

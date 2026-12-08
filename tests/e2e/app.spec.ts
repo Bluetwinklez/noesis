@@ -1922,3 +1922,42 @@ test('AI tag suggestions propose new tags when a provider is configured and add 
   await expect(page.getByRole('button', { name: 'Remove tag stargazing' })).toHaveCount(0);
   await expect(suggestions.getByRole('button', { name: 'Add tag stargazing' })).toBeVisible();
 });
+
+test('Home shows due flashcards across notebooks, studies them and persists progress', async ({ page }) => {
+  const db = await freshApp(page);
+  await onboard(page);
+  await configureMockAi(page);
+
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Flashcards due:/ })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'AI Notebooks' }).click();
+  await page.getByRole('button', { name: 'New notebook' }).first().click();
+  await importFixture(page, 'Import files', 'sample.pdf');
+  await expect(page.getByLabel('Use Photosynthesis Field Notes')).toBeEnabled({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Flashcards', exact: true }).click();
+  const noteDialog = page.getByRole('dialog');
+  await expect(noteDialog.getByRole('tab', { name: 'Study (2 due)' })).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  const dueCard = page.getByRole('button', { name: 'Flashcards due: 2' });
+  await expect(dueCard).toBeVisible();
+  await dueCard.click();
+
+  const studyDialog = page.getByRole('dialog');
+  await expect(studyDialog).toContainText('Untitled notebook');
+  await expect(studyDialog).toContainText('2 due');
+  await expect(studyDialog.getByRole('group', { name: 'How well did you remember?' })).toHaveCount(0);
+  await studyDialog.getByRole('button', { name: 'Click to flip' }).click();
+  await studyDialog.getByRole('button', { name: /^Good/ }).click();
+  await expect(studyDialog).toContainText('1 due');
+  await page.keyboard.press('Escape');
+
+  await expect(page.getByRole('button', { name: 'Flashcards due: 1' })).toBeVisible();
+
+  // The browser database flushes on a ~700 ms timer before reload.
+  await page.waitForTimeout(800);
+  await page.goto(`/?db=${db}`);
+  await expect(page.getByRole('button', { name: 'Flashcards due: 1' })).toBeVisible();
+});
