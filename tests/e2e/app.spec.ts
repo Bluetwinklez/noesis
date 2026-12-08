@@ -245,6 +245,46 @@ test('import a PDF, inspect extracted text and find it in search', async ({ page
   await expect(results).toContainText('Document passage');
 });
 
+test('source audio asks before upload and waits for text approval', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  let uploads = 0;
+  await page.route('https://speech.example.test/v1/audio/transcriptions', async (route) => {
+    uploads++;
+    await route.fulfill({ json: { text: 'Transcript from the mock provider.' }, headers: { 'access-control-allow-origin': '*' } });
+  });
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'AI providers' }).click();
+  await page.getByLabel('Provider').selectOption('custom');
+  await page.getByLabel('Server URL').fill('https://speech.example.test/v1');
+  await page.getByLabel('Transcription model').fill('mock-speech');
+  await page.getByRole('switch', { name: 'Allow sending content to this provider without asking each time' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Sources', exact: true }).click();
+
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Import files', exact: true }).click();
+  await (await chooser).setFiles({ name: 'interview.wav', mimeType: 'audio/wav', buffer: Buffer.from([1, 2, 3]) });
+  const dialog = page.getByRole('dialog').filter({ hasText: 'Send original media to OpenAI-compatible server?' });
+  await expect(dialog).toContainText('interview.wav');
+  expect(uploads).toBe(0);
+  await dialog.getByRole('button', { name: 'Keep local' }).click();
+  await expect(page.getByText(/The original file was kept on this device/)).toBeVisible();
+  expect(uploads).toBe(0);
+
+  await page.getByRole('button', { name: 'Source actions' }).click();
+  await page.getByText('Reprocess', { exact: true }).click();
+  await dialog.getByRole('button', { name: 'Send to OpenAI-compatible server' }).click();
+  await expect(page.getByText('Awaiting text approval')).toBeVisible();
+  await page.getByRole('button', { name: /interview/ }).click();
+  const preview = page.getByLabel('Extracted text');
+  await expect(preview).toContainText('Transcript from the mock provider.');
+  await expect(preview).toContainText('Text extracted by OpenAI-compatible server');
+  await preview.getByRole('button', { name: 'Approve and index' }).click();
+  await expect(preview.getByText('Ready', { exact: true })).toBeVisible();
+  expect(uploads).toBe(1);
+});
+
 test('startup flags interrupted source processing and the existing reprocess action recovers it', async ({ page }) => {
   await freshApp(page);
   await onboard(page);

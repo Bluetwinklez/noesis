@@ -102,7 +102,8 @@ export function extractMarkdown(bytes: Uint8Array): ExtractResult {
 
 /** Sanitises untrusted HTML and returns readable text (scripts/styles removed). */
 export function htmlToText(html: string): { text: string; title?: string } {
-  const clean = DOMPurify.sanitize(html, {
+  // Keep privacy delimiters as text through HTML sanitisation and extraction.
+  const clean = DOMPurify.sanitize(html.replace(/<\/?private>/gi, (marker) => `&lt;${marker.slice(1)}`), {
     WHOLE_DOCUMENT: true,
     FORBID_TAGS: ['script', 'style', 'noscript', 'iframe', 'object', 'embed', 'svg', 'form'],
     RETURN_DOM: true,

@@ -91,6 +91,7 @@ export interface Prefs {
   notifyReminders: boolean;
   /** Provider ids with standing permission to receive content. */
   cloudConsents: string[];
+  mediaCloudConsents: string[];
   onboarded: boolean;
   lastBackupAt: number | null;
   /** Check GitHub for new builds on start and every few hours (desktop only). */
@@ -136,6 +137,7 @@ export const DEFAULT_PREFS: Prefs = {
   trashRetentionDays: 0,
   notifyReminders: true,
   cloudConsents: [],
+  mediaCloudConsents: [],
   onboarded: false,
   lastBackupAt: null,
   checkUpdates: true,

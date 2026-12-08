@@ -1,3 +1,5 @@
+import { redactPlainText } from '../core/privacy';
+
 export interface PageText {
   pageNumber: number | null;
   text: string;
@@ -13,6 +15,58 @@ export interface Chunk {
 export interface ChunkOptions {
   targetChars?: number;
   overlapChars?: number;
+}
+
+/** Keep private passages searchable locally, with their original citation offsets. */
+export function chunkSourcePages(pages: PageText[]) {
+  const fullText = pages.map((page) => page.text).join('\n\n');
+  const publicText = redactPlainText(fullText);
+  if (fullText === publicText) {
+    const { chunks } = chunkPages(pages);
+    return { fullText, chunks: chunks.map((chunk) => ({ ...chunk, public: true })) };
+  }
+
+  // Find the original offsets of private spans, including those that cross pages.
+  // The redacted document cannot be used for local search or citation offsets.
+  const privateSpans: { start: number; end: number }[] = [];
+  let depth = 0;
+  let start = 0;
+  for (const marker of fullText.matchAll(/<\/?private>/gi)) {
+    if (!depth) start = marker.index;
+    depth += marker[0][1] === '/' ? -1 : 1;
+    if (depth <= 0) {
+      privateSpans.push({ start, end: marker.index + marker[0].length });
+      depth = 0;
+    }
+  }
+  if (depth) privateSpans.push({ start, end: fullText.length });
+
+  const chunks: (Chunk & { public: boolean })[] = [];
+  let pageStart = 0;
+  let spanIndex = 0;
+  for (const { text, pageNumber } of pages) {
+    const pageEnd = pageStart + text.length;
+    const add = (from: number, to: number, isPublic: boolean) => {
+      if (to <= from) return;
+      const slice = fullText.slice(from, to);
+      const { chunks: parts } = chunkPages([{ pageNumber, text: isPublic ? redactPlainText(slice) : slice }]);
+      for (const part of parts) {
+        chunks.push({ ...part, charStart: from + part.charStart, charEnd: from + part.charEnd, public: isPublic });
+      }
+    };
+    let cursor = pageStart;
+    for (; spanIndex < privateSpans.length; spanIndex++) {
+      const span = privateSpans[spanIndex];
+      if (span.start >= pageEnd) break;
+      add(cursor, span.start, true);
+      add(Math.max(cursor, span.start), Math.min(pageEnd, span.end), false);
+      cursor = Math.min(pageEnd, span.end);
+      if (span.end > pageEnd) break;
+    }
+    add(cursor, pageEnd, true);
+    pageStart = pageEnd + 2;
+  }
+  return { fullText, chunks };
 }
 
 /** Normalises whitespace while keeping paragraph breaks. */
