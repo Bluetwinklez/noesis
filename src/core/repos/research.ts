@@ -161,6 +161,24 @@ export class NotebookRepo {
     }));
   }
 
+  async flashcardNotes(workspaceId: string): Promise<(NotebookNote & { notebook_title: string })[]> {
+    const rows = await this.db.all<
+      Omit<NotebookNote, 'data' | 'citations'> & { data_json: string; citations_json: string; notebook_title: string }
+    >(
+      `SELECT nn.*, n.title AS notebook_title
+       FROM notebook_notes nn
+       JOIN notebooks n ON n.id = nn.notebook_id
+       WHERE n.workspace_id = ? AND nn.kind = 'flashcards'
+       ORDER BY nn.created_at DESC`,
+      [workspaceId],
+    );
+    return rows.map(({ data_json, citations_json, ...r }) => ({
+      ...r,
+      data: parseJson(data_json, {}),
+      citations: parseJson<Citation[]>(citations_json, []),
+    }));
+  }
+
   async addNote(
     notebookId: string,
     kind: NotebookNoteKind,

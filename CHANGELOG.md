@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a workspace-wide flashcard study queue (`src/core/study-queue.ts`, `NotebookRepo.flashcardNotes`, `src/features/notebooks/FlashcardStudy.tsx`, "Flashcards due: N" card on Home): collects due flashcards across all notebooks (overdue cards oldest-first, then up to 20 new cards per session), shares the flip and Again / Hard / Good / Easy review flow with notebook flashcard sets, shows each card's notebook and set name, and saves reviews back to each note's `data.reviews`.
+
 - Add local "unlinked mentions" link suggestions (`src/core/link-suggestions.ts`, `PageRepo.suggestLinks`, "Link suggestions" in the page backlinks area): finds other live, non-template workspace pages whose title appears as a whole word (case-insensitive, Turkish-aware) in the open page's text without being linked yet, preferring longer titles. Runs on the device with no AI provider; clicking "Link" replaces the first unlinked occurrence in the editor with a `pageMention` link.
 
 - Add AI title suggestion for pages (`suggestTitle` and `cleanSuggestedTitle` in `src/ai/assistant.ts`, "Suggest title" near the page title in `src/features/pages/PageView.tsx`). Shown only when an AI provider is configured, it strips `<private>...</private>` spans, sends up to 4,000 characters fenced as data, cleans the reply to a single line (max 80 characters, no quotes, markdown or trailing punctuation), and updates the page title only when the user clicks "Use" (with "Dismiss" to discard).
