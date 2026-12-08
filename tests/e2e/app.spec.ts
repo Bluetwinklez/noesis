@@ -294,6 +294,7 @@ test('source-grounded notebook answer with navigable citations', async ({ page }
   await page.getByRole('tab', { name: 'Studio' }).click();
   await page.getByRole('button', { name: 'Summary' }).click();
   await expect(page.getByRole('dialog')).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('dialog').getByRole('button', { name: 'Save to notebook' }).click();
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByLabel('Note body (Markdown)').fill('Edited summary text');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -314,6 +315,8 @@ test('Studio condenses a long source and preserves its coverage note after reloa
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('status', { name: 'Source coverage' })).toContainText(/Long source condensed in \d+ parts/, { timeout: 30000 });
   await expect(dialog).toContainText('Citations open the original sources');
+  await dialog.getByRole('button', { name: 'Save to notebook' }).click();
+  await expect(dialog.getByRole('button', { name: 'Save to notebook' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.goto(`/?db=${db}`);
   await page.getByRole('button', { name: 'AI Notebooks' }).click();
@@ -333,7 +336,9 @@ test('flashcards can be studied with spaced repetition and the schedule survives
   await expect(page.getByLabel('Use Photosynthesis Field Notes')).toBeEnabled({ timeout: 20_000 });
   await page.getByRole('button', { name: 'Flashcards', exact: true }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('tab', { name: 'Study (2 due)' }).click({ timeout: 30_000 });
+  await dialog.getByRole('button', { name: 'Save to notebook' }).click({ timeout: 30_000 });
+  await expect(dialog.getByRole('button', { name: 'Save to notebook' })).toHaveCount(0);
+  await dialog.getByRole('tab', { name: 'Study (2 due)' }).click();
   await expect(dialog.getByRole('group', { name: 'How well did you remember?' })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Click to flip' }).click();
   await dialog.getByRole('button', { name: /^Good/ }).click();
@@ -633,6 +638,10 @@ test('audio overview with a TTS-capable provider', async ({ page }) => {
   await page.getByRole('button', { name: 'AI Notebooks' }).click();
   await page.getByRole('button', { name: /Beekeeping research/ }).click();
   await page.getByRole('button', { name: 'Generate audio overview' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText(/Welcome\./, { timeout: 20_000 });
+  await expect(page.locator('audio')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Create audio' }).click();
   await expect(page.locator('audio')).toHaveCount(1, { timeout: 20_000 });
   await page.getByRole('button', { name: 'Transcript' }).click();
   await expect(page.getByText(/Welcome\./)).toBeVisible();
@@ -1997,6 +2006,8 @@ test('Home shows due flashcards across notebooks, studies them and persists prog
   await page.getByRole('button', { name: 'Flashcards', exact: true }).click();
   const noteDialog = page.getByRole('dialog');
   await expect(noteDialog.getByRole('tab', { name: 'Study (2 due)' })).toBeVisible({ timeout: 30_000 });
+  await noteDialog.getByRole('button', { name: 'Save to notebook' }).click();
+  await expect(noteDialog.getByRole('button', { name: 'Save to notebook' })).toHaveCount(0);
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'Home', exact: true }).click();
@@ -2019,4 +2030,29 @@ test('Home shows due flashcards across notebooks, studies them and persists prog
   await page.waitForTimeout(800);
   await page.goto(`/?db=${db}`);
   await expect(page.getByRole('button', { name: 'Flashcards due: 1' })).toBeVisible();
+});
+
+test('notebook Studio and audio drafts are not saved until accepted', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page, { sample: true });
+  await configureMockAi(page);
+  await page.getByRole('button', { name: 'AI Notebooks' }).click();
+  await page.getByRole('button', { name: /Beekeeping research/ }).click();
+
+  await page.getByRole('button', { name: 'Summary', exact: true }).click();
+  const studioDialog = page.getByRole('dialog');
+  await expect(studioDialog.getByRole('button', { name: 'Save to notebook' })).toBeVisible({ timeout: 20_000 });
+  await studioDialog.getByRole('button', { name: 'Discard' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Notes', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Summary/ })).toHaveCount(0);
+
+  await page.getByRole('tab', { name: 'Studio', exact: true }).click();
+  await page.getByRole('button', { name: 'Generate audio overview' }).click();
+  const audioDialog = page.getByRole('dialog');
+  await expect(audioDialog.getByRole('button', { name: 'Create audio' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('audio')).toHaveCount(0);
+  await audioDialog.getByRole('button', { name: 'Discard' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('audio')).toHaveCount(0);
 });
