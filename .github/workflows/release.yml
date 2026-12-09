@@ -116,6 +116,10 @@ jobs:
         run: |
           New-Item -ItemType Directory out | Out-Null
           Get-ChildItem src-tauri/target/release/bundle -Recurse -Include *.exe,*.msi,*.sig | Copy-Item -Destination out
+          # Lantern installs the MSI under the name its signed catalog pins: noesis-<version>-windows-x64.msi.
+          $msi = @(Get-ChildItem out -Filter *_x64_en-US.msi)
+          if ($msi.Count -ne 1) { throw "expected one x64 MSI, found $($msi.Count)" }
+          Copy-Item $msi[0].FullName ("out/noesis-{0}-windows-x64.msi" -f $env:RELEASE_TAG.TrimStart('v'))
           Compress-Archive -Path extensions/web-clipper/* -DestinationPath out/noesis-web-clipper.zip
           Get-ChildItem out -Exclude *.sig | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name } | Set-Content out/SHA256SUMS.txt
           if ($env:HAS_UPDATER_KEY -eq 'true') {
