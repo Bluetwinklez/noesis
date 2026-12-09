@@ -18,6 +18,7 @@ import {
   Newspaper,
   Save,
   Library,
+  Network,
   X,
 } from 'lucide-react';
 import { repos, useApp, wsId } from '../../app/state';
@@ -39,6 +40,7 @@ import type { SourceCoverage, StudioPreparation } from '../../ai/studio-context'
 import { createPage } from '../actions';
 import { dueCards, nextDueAt, normalizeReviews, reviewCard, type ReviewGrade, type ReviewMap } from '../../core/spaced-repetition';
 import { FlashcardStudyCard } from './FlashcardStudy';
+import { MindMap } from './MindMap';
 
 type NbSource = Source & { selected: number };
 
@@ -500,6 +502,7 @@ const STUDIO: { kind: StudioKind | 'flashcards' | 'quiz'; icon: React.ReactNode;
   { kind: 'timeline', icon: <Clock className="size-4" />, label: 'nb.studio.timeline' },
   { kind: 'briefing', icon: <Newspaper className="size-4" />, label: 'nb.studio.briefing' },
   { kind: 'comparison', icon: <GitCompare className="size-4" />, label: 'nb.studio.comparison' },
+  { kind: 'mind_map', icon: <Network className="size-4" />, label: 'nb.studio.mind_map' },
   { kind: 'flashcards', icon: <Layers className="size-4" />, label: 'nb.studio.flashcards' },
   { kind: 'quiz', icon: <ListChecks className="size-4" />, label: 'nb.studio.quiz' },
 ];
@@ -737,6 +740,8 @@ export function StudioDraftDialog({
         <Flashcards cards={draft.data.cards as Flashcard[]} />
       ) : draft.kind === 'quiz' && Array.isArray(draft.data.questions) ? (
         <Quiz questions={draft.data.questions as QuizQuestion[]} />
+      ) : draft.kind === 'mind_map' ? (
+        <MindMap markdown={draft.content_md} title={draft.title} citations={draft.citations} onOpenCitation={(c) => (onDiscard(), openCitation(c))} />
       ) : (
         <AnswerText text={draft.content_md} citations={draft.citations} onOpen={(c) => (onDiscard(), openCitation(c))} />
       )}
@@ -797,6 +802,8 @@ function NoteDialog({ note, onClose }: { note: NotebookNote; onClose: () => void
         <Flashcards note={note} cards={note.data.cards as Flashcard[]} />
       ) : note.kind === 'quiz' && Array.isArray(note.data.questions) ? (
         <Quiz questions={note.data.questions as QuizQuestion[]} />
+      ) : note.kind === 'mind_map' && !editing ? (
+        <MindMap markdown={body} title={title} citations={note.citations} onOpenCitation={(c) => (onClose(), openCitation(c))} />
       ) : editing ? (
         <Textarea rows={18} value={body} onChange={(e) => setBody(e.target.value)} className="font-mono text-[13px]" aria-label={t('nb.noteBody')} />
       ) : (

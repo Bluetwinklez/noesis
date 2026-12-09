@@ -175,7 +175,7 @@ const STUDIO_SYSTEM = (lang: string) =>
     `Write in ${langName(lang)}.`,
   ].join('\n');
 
-export type StudioKind = 'summary' | 'study_guide' | 'faq' | 'timeline' | 'briefing' | 'comparison';
+export type StudioKind = 'summary' | 'study_guide' | 'faq' | 'timeline' | 'briefing' | 'comparison' | 'mind_map';
 
 const STUDIO_TASKS: Record<StudioKind, string> = {
   summary: 'Write a structured summary (overview paragraph, key points as bullets, conclusion).',
@@ -186,6 +186,8 @@ const STUDIO_TASKS: Record<StudioKind, string> = {
   briefing: 'Write a briefing document: executive summary, main themes, notable quotes (exact, short), and open questions.',
   comparison:
     'Compare the sources: a Markdown table of similarities and differences across main dimensions, then where they agree, disagree, and gaps.',
+  mind_map:
+    'Create a mind map as a nested Markdown bullet list and nothing else. The first bullet (no indentation) is the central topic. Under it, 3-7 main branches, each with 2-5 sub-points; at most 4 levels, indented by two spaces per level. Every item is a short phrase (at most 8 words). Put a citation like [1] at the end of the deepest items.',
 };
 
 export async function generateStudioDoc(

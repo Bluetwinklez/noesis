@@ -271,7 +271,8 @@ export type NotebookNoteKind =
   | 'faq'
   | 'timeline'
   | 'comparison'
-  | 'briefing';
+  | 'briefing'
+  | 'mind_map';
 
 export interface NotebookNote {
   id: string;
