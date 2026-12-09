@@ -10,6 +10,11 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### Notebook mind maps (unreleased)
+
+- Studio → **Mind map** asks the provider for a nested Markdown outline (`mind_map` in `src/ai/assistant.ts`), parsed and laid out by `src/core/mind-map.ts` (`parseOutline`, `layoutMindMap`, `outlineToMarkdown`) and drawn as SVG by `src/features/notebooks/MindMap.tsx`.
+- Branches fold and unfold (click, Enter or Space), Expand all / Collapse all, citation badges open the cited passage, Save as SVG. Saved notes keep the outline as Markdown and can be edited as text.
+- Tests: `tests/unit/mind-map.test.ts`, e2e `Studio draws a mind map of the sources that folds, cites and is kept in the notebook` (mock provider).
 ### Page embeds (unreleased)
 
 - `src/editor/page-embed.tsx`: `pageEmbed` block (slash command **Embed page**). An empty embed shows a page picker; a filled one renders the source page read-only with Open / Change / Delete. Embeds inside an embedded page show as links, so cycles cannot recurse; a page embedding itself shows a notice.

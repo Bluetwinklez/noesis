@@ -41,6 +41,13 @@ function answerFor(messages, json) {
     return JSON.stringify({});
   }
   if (/Reply with the single word: OK/.test(text)) return 'OK';
+  if (/Create a mind map/.test(text)) return `- Field report
+  - Excavation
+    - Artefacts catalogued [1]
+    - Site in Izmir [1]
+  - Findings
+    - ${(sentence ?? 'Key finding').slice(0, 40)} [1]
+`;
   if (sentence) return `According to the selected sources, ${sentence.charAt(0).toLowerCase()}${sentence.slice(1)} [1] This is also mentioned elsewhere [9].`;
   if (/<content>/.test(text)) {
     const body = text.match(/<content>\n([\s\S]*?)\n<\/content>/)?.[1] ?? '';

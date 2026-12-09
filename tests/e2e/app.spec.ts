@@ -2454,6 +2454,36 @@ test('sync between PCs: set up an encrypted folder, sync, pause and leave', asyn
   await expect(page.getByTestId('sync-folder')).toHaveText('No folder chosen');
 });
 
+test('Studio draws a mind map of the sources that folds, cites and is kept in the notebook', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await configureMockAi(page);
+  await page.getByRole('button', { name: 'AI Notebooks' }).click();
+  await page.getByRole('button', { name: 'New notebook' }).first().click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Import files', exact: true }).first().click();
+  await (await chooser).setFiles({ name: 'Dig notes.txt', mimeType: 'text/plain', buffer: Buffer.from('The excavation in Izmir recovered many ancient artefacts from the old harbour.') });
+  await expect(page.getByLabel('Use Dig notes')).toBeEnabled({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Mind map', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const map = dialog.getByRole('img', { name: 'Mind map: Field report' });
+  await expect(map).toBeVisible({ timeout: 20000 });
+  await expect(map.getByRole('button', { name: 'Excavation' })).toBeVisible();
+  await expect(map.locator('[data-node="Site in Izmir"]')).toHaveCount(1);
+  await map.getByRole('button', { name: 'Excavation' }).click();
+  await expect(map.locator('[data-node="Site in Izmir"]')).toHaveCount(0);
+  await expect(map).toContainText('(+2)');
+  await dialog.getByRole('button', { name: 'Expand all' }).click();
+  await expect(map.locator('[data-node="Site in Izmir"]')).toHaveCount(1);
+  await expect(map.getByRole('button', { name: 'Open source 1' }).first()).toBeVisible();
+  await dialog.getByRole('button', { name: 'Save to notebook' }).click();
+  await expect(dialog.getByRole('button', { name: 'Save to notebook' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: 'Notes', exact: true }).click();
+  await page.getByRole('button', { name: /Mind map/ }).last().click();
+  await expect(page.getByRole('dialog').getByRole('img', { name: 'Mind map: Field report' })).toBeVisible();
+});
+
 test('a page embed shows another page live, survives a restart and opens the source', async ({ page }) => {
   const db = await freshApp(page);
   await onboard(page);
