@@ -28,7 +28,15 @@ Security scanning, immutable action references and an English audit were added. 
 - `src/core/sync/engine.ts`: `enableSync` (first-time snapshot of existing rows), `disableSync`, `resetSync`, `exportBatch` / `markExported`, `applyBatches` (causal delivery via `after`/`seen`, duplicate batches ignored, per-field LWW by HLC, logged conflict copies for page bodies, tombstones, orphan rescue, move-loop repair, tag merge into the older tag, daily-note merge, schema gate, derived text/links/search rebuilt for what changed via `refreshSearchIndexFor`). `restoreBackup` resets sync state.
 - Review fixes: per-entry `values_json` ops, `paused` mode, in-flight export, snapshot at clock 0, SET NULL rescue, trashed-parent pass, monotonic tombstones, tag tombstone re-keying, re-add guard, deterministic conflict copies, select-option union, narrower `touchedSources`, input validation (`docs/architecture/sync-review-2026-12-07.md`).
 - `tests/unit/sync.test.ts` (25 tests): schema coverage of every table, convergence, offline edit conflicts, deletes, orphan rescue, move loops, tags, daily notes, derived data and search, out-of-order delivery, duplicates, schema gate, restore, and a randomized three-PC test with batches delivered in random order (300 seeds passed locally, including database cell and select-option edits).
-- Not yet: folder transport, attachments, source chunking for `touchedSources`, settings sync, UI, compaction (a batch's `seen` must stay satisfiable when old batches are removed).
+- Not yet: attachments, settings sync, compaction (a batch's `seen` must stay satisfiable when old batches are removed).
+
+### Sync, phase 1 part 2: shared folder (unreleased)
+
+- `src/core/sync/folder.ts`: folder layout (`workspace.json`, `devices/<id>/ops-<after>-<seqTo>.bin`, `ack.bin`), AES-GCM encryption with a PBKDF2-SHA256 key from the sync passphrase and the path as additional data, push/pull rounds, skip-and-retry for unreadable files, identity-clash check.
+- `src-tauri/src/syncfolder.rs` + `sync_folder_*` commands: folder chosen only in the native dialog, strict relative paths, atomic writes, 64 MB file cap.
+- `src/app/sync.ts` and Settings → Sync between PCs: setup with a backup first, passphrase in the credential store, rounds every two minutes and on focus, pause/resume/leave, status, conflicts; sources changed elsewhere are re-chunked with local vectors.
+- Tests: `tests/unit/sync-folder.test.ts` (6), Rust `syncfolder` tests (3), e2e `sync between PCs`.
+- Not yet tested: a real OneDrive folder on two PCs (Files On-Demand placeholders, slow uploads).
 
 ### Pre-update backup (unreleased)
 
@@ -293,7 +301,7 @@ Security scanning, immutable action references and an English audit were added. 
 | i18n English + Turkish | done | |
 | Backup/restore, integrity check, independent corrupt-DB recovery | done | Includes separate "before AI changes" safety snapshots (newest 5, 30-minute per-client cooldown before destructive MCP writes) and "before update" backups taken before migrations whenever the app version or schema changes (newest 5, `src/app/maintenance.ts`, `src/core/store.ts`, `src/core/backup.ts`), restorable from Settings → Storage |
 | Keyring secret storage | done | Linux/Windows backends compiled; Windows Credential Manager not verified on a real Windows host in this session |
-| Cloud sync | in-progress | Sync core phase 1 part 1 (schema v11 change log in `src/core/db/migrations.ts`, merge engine in `src/core/sync/engine.ts`, 25 unit tests in `tests/unit/sync.test.ts`) done; shared-folder transport, attachments, settings sync and UI pending; owner chose a shared cloud folder (Option A, `docs/architecture/sync-design.md`) |
+| Cloud sync | in-progress | Sync core phase 1 part 1 (schema v11 change log in `src/core/db/migrations.ts`, merge engine in `src/core/sync/engine.ts`, 25 unit tests in `tests/unit/sync.test.ts`) done; shared-folder transport, encryption and settings panel done (`src/core/sync/folder.ts`, `src/app/sync.ts`); attachments, settings sync, compaction and a two-PC OneDrive test pending; owner chose a shared cloud folder (Option A, `docs/architecture/sync-design.md`) |
 | Quick capture (global shortcut, tray) | done | `Ctrl+Shift+Space` system-wide; notes go to an Inbox page |
 | Close to tray (desktop) | done in code, not verified interactively | Closing the window hides it (Settings → General, default on); tray left click, tray "Open" and a second launch show it again; "Quit" exits for real. Hide/show must be checked on a Windows desktop (CI cannot) |
 | Web clipper (browser extension) | done | `extensions/web-clipper`, MV3; developer-mode install; not in stores |

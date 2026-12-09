@@ -3,6 +3,7 @@ mod files;
 mod mcp;
 mod net;
 mod recovery;
+mod syncfolder;
 
 use rusqlite::Connection;
 use serde::Serialize;
@@ -315,6 +316,66 @@ async fn fetch_public_url(url: String) -> Result<tauri::ipc::Response, String> {
     Ok(tauri::ipc::Response::new(pack_binary(&page, &page.bytes)))
 }
 
+// ------------------------------------------------------------ sync folder
+
+fn sync_root(state: &AppState) -> Result<std::path::PathBuf, String> {
+    syncfolder::load_root(&state.data_dir).ok_or_else(|| "No sync folder is chosen.".to_string())
+}
+
+/// Shows the native folder dialog; the chosen folder gets a `Noesis Sync` subfolder that holds
+/// everything. The path never comes from the WebView. Returns None when the user cancels.
+#[tauri::command]
+async fn sync_folder_choose(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let Some(chosen) = app.dialog().file().blocking_pick_folder() else { return Ok(None) };
+    let base = chosen.into_path().map_err(|e| e.to_string())?;
+    if !base.is_absolute() || !base.is_dir() {
+        return Err("the chosen folder is not available".into());
+    }
+    let root = base.join(syncfolder::SUBFOLDER);
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    syncfolder::save_root(&state.data_dir, &root)?;
+    Ok(Some(root.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+fn sync_folder_get(state: State<'_, AppState>) -> Option<String> {
+    syncfolder::load_root(&state.data_dir).map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Forgets the folder on this PC; the files in it stay.
+#[tauri::command]
+fn sync_folder_forget(state: State<'_, AppState>) -> Result<(), String> {
+    syncfolder::clear_root(&state.data_dir)
+}
+
+#[tauri::command]
+async fn sync_folder_list(state: State<'_, AppState>, dir: String) -> Result<Vec<String>, String> {
+    syncfolder::list(&sync_root(&state)?, &dir)
+}
+
+#[derive(Serialize)]
+struct SyncReadMeta {
+    found: bool,
+}
+
+#[tauri::command]
+async fn sync_folder_read(state: State<'_, AppState>, path: String) -> Result<tauri::ipc::Response, String> {
+    let data = syncfolder::read(&sync_root(&state)?, &path)?;
+    Ok(tauri::ipc::Response::new(pack_binary(&SyncReadMeta { found: data.is_some() }, data.as_deref().unwrap_or_default())))
+}
+
+#[derive(serde::Deserialize)]
+struct SyncWriteMeta {
+    path: String,
+}
+
+#[tauri::command]
+async fn sync_folder_write(state: State<'_, AppState>, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let (SyncWriteMeta { path }, bytes) = split_binary::<SyncWriteMeta>(raw_body(&request)?)?;
+    syncfolder::write(&sync_root(&state)?, &path, bytes)
+}
+
 // ------------------------------------------------------------ AI connections (MCP)
 
 #[derive(Default)]
@@ -590,6 +651,12 @@ pub fn run() {
             backup_read,
             attachment_delete,
             export_save,
+            sync_folder_choose,
+            sync_folder_get,
+            sync_folder_forget,
+            sync_folder_list,
+            sync_folder_read,
+            sync_folder_write,
             fetch_public_url,
             mcp_start,
             mcp_stop,

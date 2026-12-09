@@ -1,8 +1,9 @@
 # Sync between PCs — design for review
 
-Status: **approach chosen by the owner (2026-12-07): Option A, shared cloud folder.** Nothing here is
-implemented yet. Today the only way to move data between PCs is Settings → Export everything / Import,
-or a backup restore, both of which replace or duplicate data instead of merging it.
+Status: **approach chosen by the owner (2026-12-07): Option A, shared cloud folder.** Implemented:
+the change log and merge engine (`src/core/sync/engine.ts`) and the encrypted shared-folder transport
+with its settings panel (`src/core/sync/folder.ts`, `src/app/sync.ts`, Settings → Sync between PCs).
+Not yet: attachments (blobs), settings sync, compaction/snapshots, and a real two-PC OneDrive test.
 
 ## Goal and non-goals
 

@@ -247,3 +247,54 @@ export async function revealDataDir() {
   const { revealItemInDir } = await import('@tauri-apps/plugin-opener');
   await revealItemInDir(info.dbPath);
 }
+
+// ---------------- shared sync folder ----------------
+/** The browser preview keeps its "sync folder" in memory for the session (tests and demos only). */
+const previewSyncFiles = new Map<string, Uint8Array>();
+let previewSyncRoot: string | null = null;
+
+export interface SyncFolderFiles {
+  list(dir: string): Promise<string[]>;
+  read(path: string): Promise<Uint8Array | null>;
+  write(path: string, bytes: Uint8Array): Promise<void>;
+}
+
+/**
+ * The folder is picked in the native dialog and remembered by the Rust core; page script can
+ * only name entries inside its `Noesis Sync` subfolder.
+ */
+export const syncFolder = {
+  async choose(): Promise<string | null> {
+    if (isTauri()) return tauriInvoke<string | null>('sync_folder_choose');
+    previewSyncRoot = 'memory://Noesis Sync';
+    return previewSyncRoot;
+  },
+  async current(): Promise<string | null> {
+    if (isTauri()) return tauriInvoke<string | null>('sync_folder_get');
+    return previewSyncRoot;
+  },
+  async forget(): Promise<void> {
+    if (isTauri()) return tauriInvoke('sync_folder_forget');
+    previewSyncRoot = null;
+  },
+  files: {
+    async list(dir: string): Promise<string[]> {
+      if (isTauri()) return tauriInvoke<string[]>('sync_folder_list', { dir });
+      const prefix = dir ? `${dir}/` : '';
+      const names = new Set<string>();
+      for (const p of previewSyncFiles.keys()) if (p.startsWith(prefix)) names.add(p.slice(prefix.length).split('/')[0]);
+      return [...names];
+    },
+    async read(path: string): Promise<Uint8Array | null> {
+      if (isTauri()) {
+        const { meta, payload } = unpackBinary<{ found: boolean }>(await tauriInvoke<ArrayBuffer>('sync_folder_read', { path }));
+        return meta.found ? payload.slice() : null;
+      }
+      return previewSyncFiles.get(path)?.slice() ?? null;
+    },
+    async write(path: string, bytes: Uint8Array): Promise<void> {
+      if (isTauri()) return tauriInvoke('sync_folder_write', packBinary({ path }, bytes));
+      previewSyncFiles.set(path, bytes.slice());
+    },
+  } satisfies SyncFolderFiles,
+};
