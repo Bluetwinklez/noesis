@@ -76,6 +76,8 @@ export interface ApplyResult {
   duplicates: number;
   /** Pages whose content or metadata changed. */
   touchedPages: string[];
+  /** Pages whose body changed or that are new here: open editors of these must reload. */
+  changedBodies: string[];
   /** Sources added or changed by another PC: their text must be chunked and embedded on this PC. */
   touchedSources: string[];
   /** How far the newest merged change is ahead of this PC's clock, in ms (0 when not ahead). */
@@ -349,7 +351,7 @@ export async function applyBatches(db: Database, batches: unknown[], opts: { now
     if (list.some((b) => b.device === me && b.seqTo > sent)) {
       throw new Error('Another PC uses the same sync identity as this one (a copied Noesis folder?). Reset sync on one of them.');
     }
-    const res: ApplyResult = { batches: 0, applied: 0, skipped: [], conflicts: [], waiting: [], duplicates: 0, touchedPages: [], touchedSources: [], clockAheadMs: 0 };
+    const res: ApplyResult = { batches: 0, applied: 0, skipped: [], conflicts: [], waiting: [], duplicates: 0, touchedPages: [], changedBodies: [], touchedSources: [], clockAheadMs: 0 };
 
     // Pick the batches that can be merged now, in an order that respects their dependencies.
     const peers = new Map(
@@ -499,6 +501,7 @@ async function cleanUp(tx: Executor, touched: Touched, res: ApplyResult, me: str
     notes: rows('notebook_notes'),
   });
   res.touchedPages = [...rows('pages')];
+  res.changedBodies = [...touched.bodies];
   res.touchedSources = [];
   for (const id of touched.sources) if (await tx.get('SELECT 1 AS x FROM sources WHERE id = ?', [id])) res.touchedSources.push(id);
 }

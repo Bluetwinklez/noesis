@@ -2417,3 +2417,39 @@ test('accessibility: labelled dialogs, flashcard flip state, status announcement
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(dueCard).toBeFocused();
 });
+
+test('sync between PCs: set up an encrypted folder, sync, pause and leave', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await newPage(page, 'Synced note');
+  await page.waitForTimeout(600);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Sync between PCs' }).click();
+  const turnOn = page.getByRole('button', { name: 'Turn on sync' });
+  await expect(turnOn).toBeDisabled();
+  await page.getByRole('button', { name: 'Choose folder' }).click();
+  await expect(page.getByTestId('sync-folder')).toContainText('Noesis Sync');
+  await page.getByLabel('Name of this PC').fill('Desk');
+  await page.getByLabel('Sync passphrase', { exact: true }).fill('correct horse battery');
+  await page.getByLabel('Repeat the passphrase').fill('correct horse');
+  await expect(page.getByText('The passphrases do not match.')).toBeVisible();
+  await expect(turnOn).toBeDisabled();
+  await page.getByLabel('Repeat the passphrase').fill('correct horse battery');
+  await turnOn.click();
+  await expect(page.getByText('On', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Desk')).toBeVisible();
+  const pending = page.locator('dt', { hasText: 'Changes waiting to be sent' }).locator('xpath=following-sibling::dd[1]');
+  await expect(pending).toHaveText('0');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await expect(page.getByText('Paused', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sync now' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Resume' }).click();
+  await expect(page.getByText('On', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Stop syncing on this PC' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /Stop syncing|Confirm|OK/ }).click();
+  await expect(page.getByRole('button', { name: 'Turn on sync' })).toBeVisible();
+  await expect(page.getByTestId('sync-folder')).toHaveText('No folder chosen');
+});

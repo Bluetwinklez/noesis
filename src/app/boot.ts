@@ -73,6 +73,7 @@ async function initializeApp(): Promise<void> {
   window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => applyTheme(useApp.getState().prefs));
   startReminderLoop();
   startMaintenance();
+  void import('./sync').then(({ startSyncLoop }) => startSyncLoop());
   startUpdateLoop();
   startMcpIfEnabled();
   // Dev-only handle for debugging and e2e diagnostics.
