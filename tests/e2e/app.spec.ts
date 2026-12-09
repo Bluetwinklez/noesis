@@ -2482,6 +2482,8 @@ test('Studio draws a mind map of the sources that folds, cites and is kept in th
   await page.getByRole('tab', { name: 'Notes', exact: true }).click();
   await page.getByRole('button', { name: /Mind map/ }).last().click();
   await expect(page.getByRole('dialog').getByRole('img', { name: 'Mind map: Field report' })).toBeVisible();
+});
+
 test('a page embed shows another page live, survives a restart and opens the source', async ({ page }) => {
   const db = await freshApp(page);
   await onboard(page);
