@@ -19,6 +19,7 @@ const BLOCK_TYPES = new Set([
   'callout',
   'detailsSummary',
   'blockMath',
+  'pageEmbed',
 ]);
 
 export const PAGE_LINK_PREFIX = 'noesis://page/';
@@ -38,6 +39,10 @@ export function extractDoc(doc: DocNode | null | undefined): DocExtract {
         const href = m.type === 'link' ? String(m.attrs?.href ?? '') : '';
         if (href.startsWith(PAGE_LINK_PREFIX)) links.add(href.slice(PAGE_LINK_PREFIX.length));
       }
+    }
+    if (node.type === 'pageEmbed' && node.attrs?.id) {
+      links.add(String(node.attrs.id));
+      parts.push(String(node.attrs.label ?? ''));
     }
     if (node.type === 'pageMention' && node.attrs?.id) {
       links.add(String(node.attrs.id));

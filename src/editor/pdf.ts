@@ -109,6 +109,8 @@ async function block(n: DocNode, load: ImageLoader): Promise<Content | null> {
       return { stack: await blocks(n.content, load) };
     case 'detailsSummary':
       return { text: runs(n.content), bold: true, margin: [0, 0, 0, 4] };
+    case 'pageEmbed':
+      return { text: `↪ ${String(n.attrs?.label || 'page')}`, color: '#5B5BD6', margin: [0, 0, 0, 6] };
     case 'bookmark':
     case 'fileAttachment': {
       const url = String(n.attrs?.url ?? '');

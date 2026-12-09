@@ -9,6 +9,7 @@ import Highlight from '@tiptap/extension-highlight';
 import { Bookmark, Callout, FileAttachment, PageMention } from './nodes';
 import type { DocNode } from '../core/doc';
 import { TableOfContents } from './table-of-contents';
+import { PageEmbed } from './page-embed';
 
 /** Schema-only extension set for converting documents outside a live editor. */
 const EXTENSIONS = [
@@ -27,6 +28,7 @@ const EXTENSIONS = [
   Bookmark,
   FileAttachment,
   TableOfContents,
+  PageEmbed,
 ];
 
 export function docToHtml(doc: DocNode): string {

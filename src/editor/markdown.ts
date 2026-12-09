@@ -139,6 +139,18 @@ function turndown(): TurndownService {
     filter: (n) => (n as HTMLElement).getAttribute?.('data-type') === 'page-mention',
     replacement: (content, n) => `[${content}](${PAGE_LINK_PREFIX}${(n as HTMLElement).getAttribute('data-id')})`,
   });
+  td.addRule('pageEmbed', {
+    filter: (n) => (n as HTMLElement).getAttribute?.('data-type') === 'page-embed',
+    replacement: (_content, n) => {
+      const id = (n as HTMLElement).getAttribute('data-id');
+      const label = (n as HTMLElement).textContent?.trim() || 'page';
+      return id ? `
+
+![[${label}]](${PAGE_LINK_PREFIX}${id})
+
+` : '';
+    },
+  });
   td.addRule('bookmark', {
     filter: (n) => (n as HTMLElement).getAttribute?.('data-type') === 'bookmark',
     replacement: (content, n) => `\n[${content || (n as HTMLElement).getAttribute('data-url')}](${(n as HTMLElement).getAttribute('data-url')})\n`,

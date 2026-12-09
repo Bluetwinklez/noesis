@@ -174,7 +174,7 @@ export function rewriteDocPageLinks(
     }
 
     let nextAttrs = node.attrs;
-    if (node.type === 'pageMention' && typeof node.attrs?.id === 'string') {
+    if ((node.type === 'pageMention' || node.type === 'pageEmbed') && typeof node.attrs?.id === 'string') {
       const oldId = node.attrs.id;
       const newId = idMap.get(oldId);
       if (newId && newId !== oldId) {

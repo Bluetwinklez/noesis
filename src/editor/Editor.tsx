@@ -49,6 +49,7 @@ import {
   ListTodo,
   ListTree,
   FilePlus,
+  Layers,
 } from 'lucide-react';
 import { Bookmark, Callout, createSuggestionExtension, FileAttachment, imageNodeView, PageMention, type SuggestItem } from './nodes';
 import { cx, MenuList, Popover, promptDialog, type MenuItem } from '../components/ui';
@@ -63,6 +64,7 @@ import { reportError } from '../app/services';
 import type { DocNode } from '../core/doc';
 import { publicSelection } from '../core/privacy';
 import { TableOfContents } from './table-of-contents';
+import { PageEmbed } from './page-embed';
 
 const lowlight = createLowlight(common);
 
@@ -143,6 +145,7 @@ function slashItems(pageId: string): (q: string) => SuggestItem[] {
         void promptDialog(tr('editor.math.prompt'), 'x^2').then((latex) => latex && e.chain().focus().insertInlineMath({ latex }).run());
       }),
       i('mention', tr('editor.slash.mention'), <FileText className="size-4" />, 'link page mention bağlantı sayfa', (e, r) => e.chain().focus().deleteRange(r).insertContent('@').run()),
+      i('embed', tr('editor.slash.embed'), <Layers className="size-4" />, 'embed transclude synced page gömülü sayfa yerleştir', (e, r) => e.chain().focus().deleteRange(r).setPageEmbed().run()),
       i('subpage', tr('editor.slash.subpage'), <FilePlus className="size-4" />, 'subpage child page alt sayfa', (e, r) => {
         e.chain().focus().deleteRange(r).run();
         void repos()
@@ -258,6 +261,7 @@ export function NoteEditor({ pageId, initialContent, onChange, onReady, editable
       Bookmark,
       FileAttachment,
       TableOfContents,
+      PageEmbed.configure({ hostPageId: pageId }),
       createSuggestionExtension('slashCommand', '/', slashItems(pageId), tr('editor.slash.empty')),
       createSuggestionExtension('pageMentionSuggest', '@', (q) => mentionItems(q, pageId), tr('editor.slash.empty')),
       createSuggestionExtension('wikiLinkSuggest', '[[', (q) => mentionItems(q, pageId), tr('editor.slash.empty')),
