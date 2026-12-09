@@ -10,6 +10,11 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### Text diagrams (unreleased)
+
+- `src/editor/diagram.tsx`: `diagram` block (slash command **Diagram**) holding Mermaid text, rendered to SVG with `securityLevel: 'strict'`; Mermaid is loaded on first use as a separate chunk. Inline editor with live preview and parser errors; follows dark mode.
+- Stored as `<pre data-type="diagram"><code class="language-mermaid">`, so Markdown export writes a ```mermaid fence and Markdown/Obsidian imports with such fences become diagrams. Diagram text is searchable; PDF and Word exports show the source as code.
+- Tests: `tests/unit/diagram.test.ts`, e2e `a diagram block renders Mermaid text, shows errors and survives a restart`.
 ### Notebook mind maps (unreleased)
 
 - Studio → **Mind map** asks the provider for a nested Markdown outline (`mind_map` in `src/ai/assistant.ts`), parsed and laid out by `src/core/mind-map.ts` (`parseOutline`, `layoutMindMap`, `outlineToMarkdown`) and drawn as SVG by `src/features/notebooks/MindMap.tsx`.

@@ -16,6 +16,7 @@ import { translate, useT } from '../i18n';
 import { cx, Input } from '../components/ui';
 import { Bookmark, Callout, FileAttachment, imageNodeView, PageMention } from './nodes';
 import { TableOfContents } from './table-of-contents';
+import { Diagram } from './diagram';
 
 /**
  * A block that shows another page's content live inside the current page (a
@@ -128,6 +129,7 @@ const READ_ONLY_EXTENSIONS = () => [
   FileAttachment,
   TableOfContents,
   NestedPageEmbed,
+  Diagram,
 ];
 
 function EmbeddedContent({ content }: { content: DocNode }) {

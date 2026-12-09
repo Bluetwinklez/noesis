@@ -2509,3 +2509,30 @@ test('a page embed shows another page live, survives a restart and opens the sou
   await editor(page).locator('[data-type="page-embed"]').getByRole('button', { name: 'Open' }).click();
   await expect(page.getByLabel('Page title')).toHaveValue('Embedded source');
 });
+
+test('a diagram block renders Mermaid text, shows errors and survives a restart', async ({ page }) => {
+  const db = await freshApp(page);
+  await onboard(page);
+  await newPage(page, 'Process');
+  await editor(page).click();
+  await page.keyboard.type('/diagram');
+  await page.keyboard.press('Enter');
+  const block = editor(page).locator('[data-type="diagram"]');
+  await expect(block.getByRole('img', { name: 'Diagram' }).locator('svg')).toBeVisible({ timeout: 20000 });
+  await expect(block).toContainText('Review');
+
+  await block.getByRole('button', { name: 'Edit' }).click();
+  await block.getByLabel('Diagram source (Mermaid)').fill('flowchart TD\n  Alpha --> Beta');
+  await expect(block.getByRole('img', { name: 'Diagram' })).toContainText('Beta');
+  await block.getByLabel('Diagram source (Mermaid)').fill('flowchart TD\n  Alpha --> ');
+  await expect(block.getByRole('alert')).toContainText('error');
+  await block.getByLabel('Diagram source (Mermaid)').fill('flowchart TD\n  Alpha --> Gamma');
+  await block.getByRole('button', { name: 'Done' }).click();
+  await expect(block.getByRole('img', { name: 'Diagram' })).toContainText('Gamma');
+  await expect(page.getByText('Saved')).toBeVisible();
+
+  await page.waitForTimeout(600);
+  await page.goto(`/?db=${db}`);
+  await page.getByRole('treeitem', { name: /Process/ }).click();
+  await expect(editor(page).locator('[data-type="diagram"]').getByRole('img', { name: 'Diagram' })).toContainText('Gamma', { timeout: 20000 });
+});
