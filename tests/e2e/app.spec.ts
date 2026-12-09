@@ -2671,3 +2671,21 @@ test('a page is presented as slides split by headings, with keyboard navigation'
   await page.keyboard.press('Escape');
   await expect(show).toHaveCount(0);
 });
+
+test('the local graph shows linked pages around the current page and opens them', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await newPage(page, 'Leaf page');
+  await newPage(page, 'Hub page');
+  await editor(page).click();
+  await page.keyboard.type('See @Leaf');
+  await page.keyboard.press('Enter');
+  await expect(editor(page).locator('[data-type="page-mention"]')).toContainText('Leaf page');
+  await expect(page.getByText('Saved')).toBeVisible();
+  const section = page.getByRole('region', { name: 'Local graph' });
+  await section.getByRole('button', { name: 'Local graph' }).click();
+  const graph = section.getByRole('img', { name: 'Local graph' });
+  await expect(graph.getByRole('link', { name: /Leaf page/ })).toBeVisible();
+  await graph.getByRole('link', { name: /Leaf page/ }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Leaf page');
+});

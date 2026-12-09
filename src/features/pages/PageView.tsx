@@ -35,6 +35,7 @@ import { debounce, relativeTime } from '../../lib/util';
 import { useSaveStatus } from '../../components/shell/TopBar';
 import { createPage, toggleFavorite, togglePinned, trashPage } from '../actions';
 import { Presentation } from './Presentation';
+import { LocalGraph } from '../graph/LocalGraph';
 import { htmlToMarkdown, markdownToHtml, printHtml, standaloneHtml } from '../../editor/markdown';
 import { FootnoteList, withFootnotes } from '../../editor/footnote';
 import { pickFiles, saveFile } from '../../lib/platform';
@@ -284,6 +285,7 @@ export function PageView({ id }: { id: string }) {
         )}
         <SubPages pageId={id} />
         <Backlinks pageId={id} />
+        <LocalGraph pageId={id} />
         {page.kind === 'page' && !page.deleted_at && (
           <LinkSuggestions key={`${id}:${loadedNonce}`} pageId={id} editor={readyEditor} />
         )}
