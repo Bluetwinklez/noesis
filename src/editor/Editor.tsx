@@ -51,6 +51,7 @@ import {
   FilePlus,
   Layers,
   Workflow,
+  Superscript,
 } from 'lucide-react';
 import { Bookmark, Callout, createSuggestionExtension, FileAttachment, imageNodeView, PageMention, type SuggestItem } from './nodes';
 import { cx, MenuList, Popover, promptDialog, type MenuItem } from '../components/ui';
@@ -67,6 +68,7 @@ import { publicSelection } from '../core/privacy';
 import { TableOfContents } from './table-of-contents';
 import { PageEmbed } from './page-embed';
 import { Diagram } from './diagram';
+import { Footnote } from './footnote';
 
 const lowlight = createLowlight(common);
 
@@ -122,6 +124,7 @@ function slashItems(pageId: string): (q: string) => SuggestItem[] {
       i('callout', tr('editor.slash.callout'), <Lightbulb className="size-4" />, 'callout note info bilgi', (e, r) => e.chain().focus().deleteRange(r).setCallout('info').run()),
       i('code', tr('editor.slash.code'), <Code2 className="size-4" />, 'code block snippet kod', (e, r) => e.chain().focus().deleteRange(r).toggleCodeBlock().run()),
       i('diagram', tr('editor.slash.diagram'), <Workflow className="size-4" />, 'diagram mermaid flowchart chart sequence gantt diyagram akış şeması', (e, r) => e.chain().focus().deleteRange(r).setDiagram().run()),
+      i('footnote', tr('editor.slash.footnote'), <Superscript className="size-4" />, 'footnote note reference dipnot', (e, r) => e.chain().focus().deleteRange(r).insertFootnote().run()),
       i('hr', tr('editor.slash.divider'), <Minus className="size-4" />, 'divider hr line ayırıcı', (e, r) => e.chain().focus().deleteRange(r).setHorizontalRule().run()),
       i('table', tr('editor.slash.table'), <TableIcon className="size-4" />, 'table grid tablo', (e, r) => e.chain().focus().deleteRange(r).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()),
       i('toggle', tr('editor.slash.toggle'), <ChevronRight className="size-4" />, 'toggle details collapsible açılır', (e, r) => e.chain().focus().deleteRange(r).setDetails().run()),
@@ -266,6 +269,7 @@ export function NoteEditor({ pageId, initialContent, onChange, onReady, editable
       TableOfContents,
       PageEmbed.configure({ hostPageId: pageId }),
       Diagram,
+      Footnote,
       createSuggestionExtension('slashCommand', '/', slashItems(pageId), tr('editor.slash.empty')),
       createSuggestionExtension('pageMentionSuggest', '@', (q) => mentionItems(q, pageId), tr('editor.slash.empty')),
       createSuggestionExtension('wikiLinkSuggest', '[[', (q) => mentionItems(q, pageId), tr('editor.slash.empty')),

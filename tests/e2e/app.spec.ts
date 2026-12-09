@@ -2559,3 +2559,30 @@ test('database chart view groups rows, switches to a donut and persists', async 
   await page.getByRole('tab', { name: /Chart/ }).click();
   await expect(page.getByRole('img', { name: /Count of rows by/ }).locator('path[data-point]').first()).toBeVisible();
 });
+
+test('footnotes are numbered, listed under the page and survive a restart', async ({ page }) => {
+  const db = await freshApp(page);
+  await onboard(page);
+  await newPage(page, 'Cited page');
+  await editor(page).click();
+  await page.keyboard.type('First claim');
+  await page.keyboard.press('Control+Alt+f');
+  await page.getByLabel('Footnote text').fill('Source one');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await editor(page).press('End');
+  await page.keyboard.type(' and a second claim ');
+  await page.keyboard.type('/footnote');
+  await page.keyboard.press('Enter');
+  await page.getByLabel('Footnote text').fill('Source two');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(editor(page).getByRole('button', { name: 'Footnote 2' })).toHaveText('[2]');
+  const list = page.getByRole('region', { name: 'Footnotes' });
+  await expect(list.getByRole('listitem')).toHaveText(['Source one', 'Source two']);
+  await expect(page.getByText('Saved')).toBeVisible();
+  await page.waitForTimeout(600);
+  await page.goto(`/?db=${db}`);
+  await page.getByRole('treeitem', { name: /Cited page/ }).click();
+  await expect(page.getByRole('region', { name: 'Footnotes' }).getByRole('listitem')).toHaveText(['Source one', 'Source two']);
+  await editor(page).getByRole('button', { name: 'Footnote 1' }).click();
+  await expect(page.getByLabel('Footnote text')).toHaveValue('Source one');
+});

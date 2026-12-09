@@ -10,6 +10,11 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### Footnotes (unreleased)
+
+- `src/editor/footnote.tsx`: inline `footnote` node holding its text (slash command **Footnote** or `Ctrl+Alt+F`), numbered in document order, edited in a popover; the notes are listed under the page (`FootnoteList`).
+- Exports: Markdown `[^n]` references with definitions at the end, standalone HTML/print with numbered links and a note list (`withFootnotes`), PDF superscripts with a note list, and native Word footnotes. Footnote text is searchable.
+- Tests: `tests/unit/footnote.test.ts`, e2e `footnotes are numbered, listed under the page and survive a restart`.
 ### Template variables (unreleased)
 
 - `src/core/template-vars.ts` (`fillTemplate`, `fillTemplateText`, `formatDate`, `isoWeek`, `titleFromTemplate`): `{{date}}`, `{{date:FORMAT}}` (YYYY, MM, DD, MMMM, dddd, ww…), `{{time}}`, `{{weekday}}`, `{{title}}`, `{{year}}`, `{{month}}`, `{{day}}`, `{{week}}`; English and Turkish names; unknown names stay as written.

@@ -53,6 +53,7 @@ export function extractDoc(doc: DocNode | null | undefined): DocExtract {
       parts.push(String(node.attrs.latex));
     }
     if (node.type === 'diagram' && node.attrs?.source) parts.push(String(node.attrs.source));
+    if (node.type === 'footnote' && node.attrs?.text) parts.push(` (${String(node.attrs.text)})`);
     if (node.type === 'bookmark' && node.attrs) parts.push(`${node.attrs.title ?? ''} ${node.attrs.url ?? ''}`);
     for (const c of node.content ?? []) walk(c);
     if (BLOCK_TYPES.has(node.type)) parts.push('\n');

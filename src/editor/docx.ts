@@ -8,6 +8,7 @@ import {
   BorderStyle,
   Document,
   ExternalHyperlink,
+  FootnoteReferenceRun,
   HeadingLevel,
   ImageRun,
   LevelFormat,
@@ -23,6 +24,7 @@ import {
   type ParagraphChild,
 } from 'docx';
 import type { DocNode } from '../core/doc';
+import { collectFootnotes, numberFootnotes } from './footnote';
 
 export type ImageLoader = (src: string) => Promise<{ bytes: Uint8Array; type: 'png' | 'jpg' | 'gif' | 'bmp'; width: number; height: number } | null>;
 
@@ -41,6 +43,11 @@ function textRuns(nodes: DocNode[] | undefined, extra: Partial<IRunOptions> = {}
   for (const n of nodes ?? []) {
     if (n.type === 'hardBreak') {
       out.push(new TextRun({ text: '', break: 1 }));
+      continue;
+    }
+    if (n.type === 'footnote') {
+      const id = footnoteIds.get(n);
+      if (id) out.push(new FootnoteReferenceRun(id));
       continue;
     }
     if (n.type === 'pageMention') {
@@ -191,11 +198,17 @@ async function block(n: DocNode, ctx: Ctx): Promise<(Paragraph | Table)[]> {
 const levels = (format: (typeof LevelFormat)[keyof typeof LevelFormat], text: (i: number) => string) =>
   Array.from({ length: 9 }, (_, i) => ({ level: i, format, text: text(i), alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 360 * (i + 1), hanging: 260 } } } }));
 
+/** Word footnote ids of the footnote nodes of the document being exported. */
+let footnoteIds = new WeakMap<DocNode, number>();
+
 export async function docToDocx(title: string, doc: DocNode | null, loadImage: ImageLoader = async () => null): Promise<Uint8Array> {
+  footnoteIds = numberFootnotes(doc);
+  const notes = collectFootnotes(doc);
   const body = await blocks(doc?.content, { loadImage, listLevel: 0, listKind: null });
   const file = new Document({
     title,
     creator: 'Noesis',
+    footnotes: Object.fromEntries(notes.map((text, i) => [i + 1, { children: [new Paragraph({ children: [new TextRun(text)] })] }])),
     styles: { default: { document: { run: { font: 'Segoe UI', size: 22 } } } },
     numbering: {
       config: [
