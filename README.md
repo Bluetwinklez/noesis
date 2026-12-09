@@ -34,7 +34,7 @@ Your workspace lives on your computer. Notes, databases, tasks and local search 
 | Tasks, recurring reminders, search, a knowledge graph and canvases of linked cards | Create audio overviews with a supported provider |
 | Quick capture from anywhere (`Ctrl+Shift+Space`, tray icon) | Clip web pages from Chrome, Edge or Firefox |
 | Import Notion exports and Obsidian vaults | Let Claude, Cursor & co. use your notes through MCP |
-| Export pages to PDF, Word, Markdown and HTML | Four visual themes and eight colour palettes, each in light and dark |
+| Export pages to PDF, Word, Markdown and HTML, or present them as slides | Four visual themes and eight colour palettes, each in light and dark |
 
 ### A research desk for your own sources
 

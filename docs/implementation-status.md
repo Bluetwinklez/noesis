@@ -10,6 +10,12 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### Present a page as slides (unreleased)
+
+- Page menu → **Present as slides** opens a full-window slide show (`src/features/pages/Presentation.tsx`). `src/core/slides.ts` (`splitSlides`) splits on `---` when the page has any, otherwise at each level 1 or 2 heading. Slides render with the read-only editor, so images, math, embeds and other blocks look as on the page.
+- Arrow keys, Page Up/Down, Space, Home/End, clicks on either half of the screen, full screen, Esc to end.
+- Tests: `tests/unit/slides.test.ts`, e2e `a page is presented as slides split by headings, with keyboard navigation`.
+
 ### Canvas (unreleased)
 
 - `canvas` block (slash command **Canvas**): a board of note cards and page cards joined by arrows, stored in the page document (so backups, sync and history need no schema change). Pan by dragging, `Ctrl`+wheel or buttons to zoom, Show everything, double-click to add a note, drag a card's handle onto another card to connect, colours, multi-select with Shift, Delete to remove, resizable cards and board height.

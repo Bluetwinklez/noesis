@@ -2639,3 +2639,35 @@ test('a canvas holds note and page cards joined by arrows and survives a restart
   // The canvas card counts as a link: the target shows the board in its backlinks.
   await expect(page.getByText('Board').first()).toBeVisible();
 });
+
+test('a page is presented as slides split by headings, with keyboard navigation', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await newPage(page, 'Talk');
+  await editor(page).click();
+  await page.keyboard.type('# Opening');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Welcome everyone');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('## Middle part');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Details here');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('## Closing');
+  await expect(page.getByText('Saved')).toBeVisible();
+  await page.getByRole('button', { name: 'Page menu' }).click();
+  await page.getByRole('menuitem', { name: 'Present as slides' }).click();
+  const show = page.getByRole('dialog', { name: 'Slides: Talk' });
+  await expect(show).toContainText('Slide 1 of 3');
+  await expect(show).toContainText('Welcome everyone');
+  await page.keyboard.press('ArrowRight');
+  await expect(show).toContainText('Slide 2 of 3');
+  await expect(show).toContainText('Details here');
+  await expect(show).not.toContainText('Welcome everyone');
+  await page.keyboard.press('End');
+  await expect(show).toContainText('Slide 3 of 3');
+  await show.getByRole('button', { name: 'Previous slide' }).click();
+  await expect(show).toContainText('Slide 2 of 3');
+  await page.keyboard.press('Escape');
+  await expect(show).toHaveCount(0);
+});
