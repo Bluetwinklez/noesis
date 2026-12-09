@@ -185,6 +185,7 @@ export const en = {
   'page.print': 'Print… (or save as PDF with system fonts)',
   'page.importMd': 'Import Markdown',
   'page.saveAsTemplate': 'Save as template',
+  'page.templateHint': 'Template variables are filled in when a page is made from this template: {{date}}, {{date:DD.MM.YYYY}}, {{time}}, {{weekday}}, {{title}}, {{week}}.',
   'page.fromTemplate': 'New from template',
   'page.templateBadge': 'template',
   'page.trashed': 'This page is in the trash.',

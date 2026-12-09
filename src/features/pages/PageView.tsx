@@ -255,6 +255,7 @@ export function PageView({ id }: { id: string }) {
             onUse={applySuggestedTitle}
           />
         )}
+        {page.is_template ? <p className="mt-1 text-xs text-muted">{t('page.templateHint')}</p> : null}
         <TagRow pageId={id} title={title} getDoc={() => (editorRef.current?.getJSON() as DocNode | undefined) ?? initial} />
         {page.kind === 'page' && <div className="mt-2"><Button size="sm" onClick={() => setTocOpen((open) => !open)}>{t('toc.title')}</Button>{tocOpen && readyEditor && <aside className="my-2 rounded-lg border border-line bg-elevated p-3 lg:float-right lg:ml-4 lg:w-52"><HeadingList editor={readyEditor} /></aside>}</div>}
         {page.kind === 'database' ? (

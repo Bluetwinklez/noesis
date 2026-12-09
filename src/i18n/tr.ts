@@ -187,6 +187,7 @@ export const tr: Record<keyof typeof en, string> = {
   'page.print': 'Yazdır… (veya sistem yazı tipleriyle PDF kaydet)',
   'page.importMd': 'Markdown içe aktar',
   'page.saveAsTemplate': 'Şablon olarak kaydet',
+  'page.templateHint': 'Bu şablondan sayfa oluşturulurken değişkenler doldurulur: {{date}}, {{date:DD.MM.YYYY}}, {{time}}, {{weekday}}, {{title}}, {{week}}.',
   'page.fromTemplate': 'Şablondan yeni',
   'page.templateBadge': 'şablon',
   'page.trashed': 'Bu sayfa çöp kutusunda.',
