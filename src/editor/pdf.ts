@@ -5,6 +5,7 @@
  * (emoji, CJK) are dropped, for those the print path with system fonts remains available.
  */
 import type { DocNode } from '../core/doc';
+import { canvasText, normalizeCanvas } from '../core/canvas';
 import type { ImageLoader } from './docx';
 import { collectFootnotes, numberFootnotes } from './footnote';
 
@@ -114,6 +115,8 @@ async function block(n: DocNode, load: ImageLoader): Promise<Content | null> {
       return { stack: await blocks(n.content, load) };
     case 'detailsSummary':
       return { text: runs(n.content), bold: true, margin: [0, 0, 0, 4] };
+    case 'canvas':
+      return { ul: canvasText(normalizeCanvas(n.attrs?.data)).split('\n').filter(Boolean), margin: [0, 0, 0, 6] };
     case 'pageEmbed':
       return { text: `↪ ${String(n.attrs?.label || 'page')}`, color: '#5B5BD6', margin: [0, 0, 0, 6] };
     case 'diagram':

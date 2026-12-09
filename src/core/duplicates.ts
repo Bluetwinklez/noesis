@@ -188,6 +188,22 @@ export function rewriteDocPageLinks(
       }
     }
 
+    if (node.type === 'canvas' && node.attrs?.data && typeof node.attrs.data === 'object') {
+      const data = node.attrs.data as { cards?: { kind?: string; pageId?: string; label?: string }[] };
+      let hit = false;
+      const cards = (data.cards ?? []).map((c) => {
+        const to = c.kind === 'page' && c.pageId ? idMap.get(c.pageId) : undefined;
+        if (!to || to === c.pageId) return c;
+        hit = true;
+        count++;
+        return { ...c, pageId: to, ...(targetTitle !== undefined ? { label: targetTitle } : {}) };
+      });
+      if (hit) {
+        nextAttrs = { ...(nextAttrs ?? {}), data: { ...data, cards } };
+        changed = true;
+      }
+    }
+
     let nextContent = node.content;
     if (node.content?.length) {
       let contentChanged = false;

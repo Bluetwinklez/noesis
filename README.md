@@ -31,7 +31,7 @@ Your workspace lives on your computer. Notes, databases, tasks and local search 
 | Autosave, page history, trash and restore | Generate summaries, study guides, mind maps, spaced-repetition flashcards, quizzes and weekly digests |
 | Databases with table, board, calendar, timeline, list, gallery and chart views | Preview AI writing changes and custom AI prompts before applying them |
 | Two-way relations, rollups and formulas | Read images and scanned PDFs with offline OCR (English, Turkish) |
-| Tasks, recurring reminders, search and a knowledge graph | Create audio overviews with a supported provider |
+| Tasks, recurring reminders, search, a knowledge graph and canvases of linked cards | Create audio overviews with a supported provider |
 | Quick capture from anywhere (`Ctrl+Shift+Space`, tray icon) | Clip web pages from Chrome, Edge or Firefox |
 | Import Notion exports and Obsidian vaults | Let Claude, Cursor & co. use your notes through MCP |
 | Export pages to PDF, Word, Markdown and HTML | Four visual themes and eight colour palettes, each in light and dark |
