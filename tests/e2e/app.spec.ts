@@ -2536,3 +2536,26 @@ test('a diagram block renders Mermaid text, shows errors and survives a restart'
   await page.getByRole('treeitem', { name: /Process/ }).click();
   await expect(editor(page).locator('[data-type="diagram"]').getByRole('img', { name: 'Diagram' })).toContainText('Gamma', { timeout: 20000 });
 });
+
+test('database chart view groups rows, switches to a donut and persists', async ({ page }) => {
+  const db = await freshApp(page);
+  await onboard(page, { sample: true });
+  await page.getByRole('treeitem', { name: /Projects/ }).getByRole('button', { name: 'Expand' }).click();
+  await page.getByRole('treeitem', { name: /Reading list/ }).click();
+  await page.getByRole('button', { name: 'Add view' }).click();
+  await page.getByRole('menuitem', { name: 'Chart' }).click();
+  const chart = page.getByRole('img', { name: /Count of rows by/ });
+  await expect(chart).toBeVisible();
+  const bars = await chart.locator('[data-point]').count();
+  expect(bars).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Chart', exact: true }).click();
+  await page.getByLabel('Chart type').selectOption('donut');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('img', { name: /Count of rows by/ }).locator('path[data-point]').first()).toBeVisible();
+  await page.waitForTimeout(600);
+  await page.goto(`/?db=${db}`);
+  await page.getByRole('treeitem', { name: /Projects/ }).getByRole('button', { name: 'Expand' }).click();
+  await page.getByRole('treeitem', { name: /Reading list/ }).click();
+  await page.getByRole('tab', { name: /Chart/ }).click();
+  await expect(page.getByRole('img', { name: /Count of rows by/ }).locator('path[data-point]').first()).toBeVisible();
+});
