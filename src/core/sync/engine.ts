@@ -479,7 +479,7 @@ async function cleanUp(tx: Executor, touched: Touched, res: ApplyResult, me: str
             `SELECT id, content_json FROM pages WHERE ${ids.map(() => 'instr(content_json, ?) > 0').join(' OR ')}`,
             ids,
           )
-        : await tx.all<{ id: string; content_json: string | null }>(`SELECT id, content_json FROM pages WHERE content_json LIKE '%"pageMention"%' OR content_json LIKE '%noesis://page/%'`);
+        : await tx.all<{ id: string; content_json: string | null }>(`SELECT id, content_json FROM pages WHERE content_json LIKE '%"pageMention"%' OR content_json LIKE '%"pageEmbed"%' OR content_json LIKE '%noesis://page/%'`);
     for (const c of candidates) {
       if (touched.bodies.has(c.id)) continue;
       await setLinks(tx, c.id, extractDoc(parseJson<DocNode | null>(c.content_json ?? 'null', null)).linkedPageIds);

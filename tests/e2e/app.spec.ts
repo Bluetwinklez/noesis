@@ -2453,3 +2453,29 @@ test('sync between PCs: set up an encrypted folder, sync, pause and leave', asyn
   await expect(page.getByRole('button', { name: 'Turn on sync' })).toBeVisible();
   await expect(page.getByTestId('sync-folder')).toHaveText('No folder chosen');
 });
+
+test('a page embed shows another page live, survives a restart and opens the source', async ({ page }) => {
+  const db = await freshApp(page);
+  await onboard(page);
+  await newPage(page, 'Embedded source');
+  await editor(page).click();
+  await page.keyboard.type('Shared paragraph from the source');
+  await expect(page.getByText('Saved')).toBeVisible();
+
+  await newPage(page, 'Host page');
+  await editor(page).click();
+  await page.keyboard.type('/embed');
+  await page.keyboard.press('Enter');
+  await page.getByLabel('Search pages').fill('Embedded');
+  await editor(page).getByRole('button', { name: /Embedded source/ }).click();
+  const embed = editor(page).locator('[data-type="page-embed"]');
+  await expect(embed).toContainText('Shared paragraph from the source');
+  await expect(page.getByText('Saved')).toBeVisible();
+
+  await page.waitForTimeout(600);
+  await page.goto(`/?db=${db}`);
+  await page.getByRole('treeitem', { name: /Host page/ }).click();
+  await expect(editor(page).locator('[data-type="page-embed"]')).toContainText('Shared paragraph from the source');
+  await editor(page).locator('[data-type="page-embed"]').getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Embedded source');
+});

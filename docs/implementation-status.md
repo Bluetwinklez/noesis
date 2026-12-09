@@ -10,6 +10,12 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### Page embeds (unreleased)
+
+- `src/editor/page-embed.tsx`: `pageEmbed` block (slash command **Embed page**). An empty embed shows a page picker; a filled one renders the source page read-only with Open / Change / Delete. Embeds inside an embedded page show as links, so cycles cannot recurse; a page embedding itself shows a notice.
+- Embeds count as links (backlinks, graph, link health) via `extractDoc`, are re-pointed by merges (`rewriteDocPageLinks`), export to Markdown as `![[Title]](noesis://page/<id>)`, and to PDF/Word as a reference line. Sync link refresh also looks at pages containing embeds.
+- Tests: `tests/unit/page-embed.test.ts`, e2e `a page embed shows another page live, survives a restart and opens the source`.
+
 ### Structured privacy redaction (unreleased)
 
 - MCP document reads and editor AI features share a non-mutating privacy scanner. It recognises nested markers across formatting runs and keeps link and mention labels from changing the document's privacy state.
