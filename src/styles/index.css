@@ -568,3 +568,32 @@ button {
   background: color-mix(in srgb, var(--accent, #5b5bd6) 10%, transparent);
   transition: background 0.6s, box-shadow 0.6s;
 }
+
+/* Columns layout: side by side on wide windows, stacked on narrow ones and in print. */
+.noesis-columns {
+  display: grid;
+  grid-template-columns: repeat(var(--noesis-cols, 2), minmax(0, 1fr));
+  gap: 1.5rem;
+  margin: 0.5rem 0;
+}
+.noesis-column {
+  min-width: 0;
+  border-radius: 6px;
+}
+.noesis-editor[contenteditable='true'] .noesis-column {
+  outline: 1px dashed transparent;
+  outline-offset: 4px;
+}
+.noesis-editor[contenteditable='true'] .noesis-columns:hover .noesis-column {
+  outline-color: var(--color-line);
+}
+@media (max-width: 720px) {
+  .noesis-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media print {
+  .noesis-columns {
+    display: block;
+  }
+}
