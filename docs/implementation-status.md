@@ -10,6 +10,12 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### Local graph (unreleased)
+
+- Each page has a collapsible **Local graph** under its backlinks (`src/features/graph/LocalGraph.tsx`): the page in the middle, pages it links to or is linked from on a ring around it, optionally a second ring two steps away, parent/sub-page lines dashed and optional. Click a page to open it. Data is loaded only when opened.
+- `src/core/local-graph.ts` (`buildLocalGraph`): breadth-first neighbourhood with a 40-page limit (best-connected first) and a deterministic ring layout.
+- Tests: `tests/unit/local-graph.test.ts`, e2e `the local graph shows linked pages around the current page and opens them`.
+
 ### Present a page as slides (unreleased)
 
 - Page menu → **Present as slides** opens a full-window slide show (`src/features/pages/Presentation.tsx`). `src/core/slides.ts` (`splitSlides`) splits on `---` when the page has any, otherwise at each level 1 or 2 heading. Slides render with the read-only editor, so images, math, embeds and other blocks look as on the page.
