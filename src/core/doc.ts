@@ -1,3 +1,4 @@
+import { canvasText, normalizeCanvas } from './canvas';
 /** Helpers for walking Tiptap/ProseMirror JSON without an editor instance. */
 export interface DocNode {
   type: string;
@@ -21,6 +22,7 @@ const BLOCK_TYPES = new Set([
   'blockMath',
   'pageEmbed',
   'diagram',
+  'canvas',
 ]);
 
 export const PAGE_LINK_PREFIX = 'noesis://page/';
@@ -40,6 +42,11 @@ export function extractDoc(doc: DocNode | null | undefined): DocExtract {
         const href = m.type === 'link' ? String(m.attrs?.href ?? '') : '';
         if (href.startsWith(PAGE_LINK_PREFIX)) links.add(href.slice(PAGE_LINK_PREFIX.length));
       }
+    }
+    if (node.type === 'canvas' && node.attrs?.data) {
+      const data = normalizeCanvas(node.attrs.data);
+      for (const c of data.cards) if (c.kind === 'page' && c.pageId) links.add(c.pageId);
+      parts.push(canvasText(data));
     }
     if (node.type === 'pageEmbed' && node.attrs?.id) {
       links.add(String(node.attrs.id));

@@ -18,6 +18,7 @@ import { Bookmark, Callout, FileAttachment, imageNodeView, PageMention } from '.
 import { TableOfContents } from './table-of-contents';
 import { Diagram } from './diagram';
 import { Footnote } from './footnote';
+import { Canvas } from './canvas';
 
 /**
  * A block that shows another page's content live inside the current page (a
@@ -132,6 +133,7 @@ const READ_ONLY_EXTENSIONS = () => [
   NestedPageEmbed,
   Diagram,
   Footnote,
+  Canvas,
 ];
 
 function EmbeddedContent({ content }: { content: DocNode }) {

@@ -52,6 +52,7 @@ import {
   Layers,
   Workflow,
   Superscript,
+  LayoutDashboard,
 } from 'lucide-react';
 import { Bookmark, Callout, createSuggestionExtension, FileAttachment, imageNodeView, PageMention, type SuggestItem } from './nodes';
 import { cx, MenuList, Popover, promptDialog, type MenuItem } from '../components/ui';
@@ -69,6 +70,7 @@ import { TableOfContents } from './table-of-contents';
 import { PageEmbed } from './page-embed';
 import { Diagram } from './diagram';
 import { Footnote } from './footnote';
+import { Canvas } from './canvas';
 
 const lowlight = createLowlight(common);
 
@@ -152,6 +154,7 @@ function slashItems(pageId: string): (q: string) => SuggestItem[] {
       }),
       i('mention', tr('editor.slash.mention'), <FileText className="size-4" />, 'link page mention bağlantı sayfa', (e, r) => e.chain().focus().deleteRange(r).insertContent('@').run()),
       i('embed', tr('editor.slash.embed'), <Layers className="size-4" />, 'embed transclude synced page gömülü sayfa yerleştir', (e, r) => e.chain().focus().deleteRange(r).setPageEmbed().run()),
+      i('canvas', tr('editor.slash.canvas'), <LayoutDashboard className="size-4" />, 'canvas whiteboard board cards tuval pano beyaz tahta', (e, r) => e.chain().focus().deleteRange(r).insertCanvas().run()),
       i('subpage', tr('editor.slash.subpage'), <FilePlus className="size-4" />, 'subpage child page alt sayfa', (e, r) => {
         e.chain().focus().deleteRange(r).run();
         void repos()
@@ -270,6 +273,7 @@ export function NoteEditor({ pageId, initialContent, onChange, onReady, editable
       PageEmbed.configure({ hostPageId: pageId }),
       Diagram,
       Footnote,
+      Canvas,
       createSuggestionExtension('slashCommand', '/', slashItems(pageId), tr('editor.slash.empty')),
       createSuggestionExtension('pageMentionSuggest', '@', (q) => mentionItems(q, pageId), tr('editor.slash.empty')),
       createSuggestionExtension('wikiLinkSuggest', '[[', (q) => mentionItems(q, pageId), tr('editor.slash.empty')),

@@ -12,6 +12,7 @@ import { TableOfContents } from './table-of-contents';
 import { PageEmbed } from './page-embed';
 import { Diagram } from './diagram';
 import { Footnote } from './footnote';
+import { Canvas } from './canvas';
 
 /** Schema-only extension set for converting documents outside a live editor. */
 const EXTENSIONS = [
@@ -33,6 +34,7 @@ const EXTENSIONS = [
   PageEmbed,
   Diagram,
   Footnote,
+  Canvas,
 ];
 
 export function docToHtml(doc: DocNode): string {

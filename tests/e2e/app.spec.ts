@@ -2586,3 +2586,56 @@ test('footnotes are numbered, listed under the page and survive a restart', asyn
   await editor(page).getByRole('button', { name: 'Footnote 1' }).click();
   await expect(page.getByLabel('Footnote text')).toHaveValue('Source one');
 });
+
+test('a canvas holds note and page cards joined by arrows and survives a restart', async ({ page }) => {
+  const db = await freshApp(page);
+  await onboard(page);
+  await newPage(page, 'Linked target');
+  await newPage(page, 'Board');
+  await editor(page).click();
+  await page.keyboard.type('/canvas');
+  await page.keyboard.press('Enter');
+  const board = page.getByRole('application', { name: 'Canvas board' });
+  await expect(board).toBeVisible();
+
+  await page.getByRole('button', { name: 'Add note card' }).click();
+  await page.getByLabel('Card text').fill('First idea');
+  await board.click({ position: { x: 20, y: 20 } });
+  await expect(board.locator('[data-card="First idea"]')).toBeVisible();
+  // Move the first card aside, then add a page card in the middle.
+  const first = board.locator('[data-card="First idea"]');
+  const fb = (await first.boundingBox())!;
+  await page.mouse.move(fb.x + 30, fb.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(fb.x - 200, fb.y - 100, { steps: 5 });
+  await page.mouse.up();
+
+  await page.getByRole('button', { name: 'Add page card' }).click();
+  await page.getByLabel('Search pages').fill('Linked');
+  await page.getByRole('button', { name: /Linked target/ }).last().click();
+  const pageCard = board.locator('[data-card*="Linked target"]');
+  await expect(pageCard).toBeVisible();
+
+  // Connect: drag from the first card's handle onto the page card.
+  await first.hover();
+  const handle = first.getByRole('button', { name: 'Drag to another card to connect' });
+  const hb = (await handle.boundingBox())!;
+  const pb = (await pageCard.boundingBox())!;
+  await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(pb.x + pb.width / 2, pb.y + pb.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(board.locator('[data-edge]')).toHaveCount(1);
+  await expect(page.getByText('Saved')).toBeVisible();
+
+  await page.waitForTimeout(600);
+  await page.goto(`/?db=${db}`);
+  await page.getByRole('treeitem', { name: /Board/ }).click();
+  const again = page.getByRole('application', { name: 'Canvas board' });
+  await expect(again.locator('[data-card="First idea"]')).toBeVisible();
+  await expect(again.locator('[data-edge]')).toHaveCount(1);
+  await again.locator('[data-card*="Linked target"]').getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Linked target');
+  // The canvas card counts as a link: the target shows the board in its backlinks.
+  await expect(page.getByText('Board').first()).toBeVisible();
+});

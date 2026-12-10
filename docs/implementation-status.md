@@ -10,6 +10,12 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### Canvas (unreleased)
+
+- `canvas` block (slash command **Canvas**): a board of note cards and page cards joined by arrows, stored in the page document (so backups, sync and history need no schema change). Pan by dragging, `Ctrl`+wheel or buttons to zoom, Show everything, double-click to add a note, drag a card's handle onto another card to connect, colours, multi-select with Shift, Delete to remove, resizable cards and board height.
+- `src/core/canvas.ts`: model helpers, data cleaning, arrow geometry, fit-to-view, plain text, and JSON Canvas (`.canvas`) import/export for other apps. Page cards count as links (backlinks, graph), follow page merges, and the board's text is searchable; Markdown/PDF/Word exports list the cards and arrows.
+- Tests: `tests/unit/canvas.test.ts`, e2e `a canvas holds note and page cards joined by arrows and survives a restart`.
+
 ### Footnotes (unreleased)
 
 - `src/editor/footnote.tsx`: inline `footnote` node holding its text (slash command **Footnote** or `Ctrl+Alt+F`), numbered in document order, edited in a popover; the notes are listed under the page (`FootnoteList`).
