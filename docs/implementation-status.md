@@ -21,6 +21,10 @@ Security scanning, immutable action references and an English audit were added. 
 - Each page has a collapsible **Local graph** under its backlinks (`src/features/graph/LocalGraph.tsx`): the page in the middle, pages it links to or is linked from on a ring around it, optionally a second ring two steps away, parent/sub-page lines dashed and optional. Click a page to open it. Data is loaded only when opened.
 - `src/core/local-graph.ts` (`buildLocalGraph`): breadth-first neighbourhood with a 40-page limit (best-connected first) and a deterministic ring layout.
 - Tests: `tests/unit/local-graph.test.ts`, e2e `the local graph shows linked pages around the current page and opens them`.
+### Database entry form (unreleased)
+
+- **Form** button next to **New** in every database view opens `src/features/databases/RowForm.tsx`: one labelled field per editable property (title first; formulas, rollups and relations are left out), validation of the title, numbers, dates and web addresses (`src/core/row-form.ts`), and "Add another after this one" for quick data entry.
+- Tests: `tests/unit/row-form.test.ts`, e2e `a database form adds rows, checks required fields and can add several in a row`.
 
 ### Present a page as slides (unreleased)
 

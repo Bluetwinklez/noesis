@@ -2721,3 +2721,25 @@ test('a locked page opens read-only, and aliases find the page from @ mentions',
   await page.keyboard.press('Enter');
   await expect(editor(page).locator('[data-type="page-mention"]')).toContainText('New York');
 });
+
+test('a database form adds rows, checks required fields and can add several in a row', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page, { sample: true });
+  await page.getByRole('treeitem', { name: /Projects/ }).getByRole('button', { name: 'Expand' }).click();
+  await page.getByRole('treeitem', { name: /Reading list/ }).click();
+  const before = Number((await page.getByText(/^\d+ rows?$/).first().textContent())!.split(' ')[0]);
+  await page.getByRole('button', { name: 'Form', exact: true }).click();
+  const form = page.getByRole('dialog', { name: /New entry in Reading list/ });
+  await form.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(form.getByRole('alert')).toContainText('Fill in this field.');
+  await form.getByLabel('Add another after this one').check();
+  await form.getByRole('textbox').first().fill('The Dispossessed');
+  await form.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(form.getByRole('textbox').first()).toHaveValue('');
+  await form.getByRole('textbox').first().fill('Kindred');
+  await form.getByLabel('Add another after this one').uncheck();
+  await form.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page.getByText(`${before + 2} rows`)).toBeVisible();
+  await expect(page.getByText('The Dispossessed')).toBeVisible();
+});
