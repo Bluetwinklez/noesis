@@ -2820,3 +2820,24 @@ test('comments attach to selected text, are listed under the page, resolve and s
   await expect(again).toContainText('Show 1 resolved');
   await expect(editor(page).locator('.noesis-comment[data-resolved="true"]')).toHaveText('review');
 });
+
+test('keyboard shortcuts can be changed, turned off and reset in Settings', async ({ page }) => {
+  const db = await freshApp(page);
+  await onboard(page);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Keyboard shortcuts' }).click();
+  await page.getByRole('button', { name: 'Change shortcut for Open tasks' }).click();
+  await page.keyboard.press('Control+Alt+T');
+  await expect(page.getByLabel('Ctrl+Alt+T')).toBeVisible();
+  await page.getByRole('button', { name: 'Turn off shortcut for Search' }).click();
+  await page.getByRole('complementary', { name: 'Sidebar' }).getByRole('button', { name: 'Home' }).click();
+  await page.keyboard.press('Control+Alt+T');
+  await expect(page.getByRole('heading', { name: 'Tasks' }).first()).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.goto(`/?db=${db}`);
+  await page.getByRole('complementary', { name: 'Sidebar' }).getByRole('button', { name: 'Home' }).click();
+  await page.keyboard.press('Control+Alt+T');
+  await expect(page.getByRole('heading', { name: 'Tasks' }).first()).toBeVisible();
+  await page.keyboard.press('Control+Shift+F');
+  await expect(page.getByRole('heading', { name: 'Tasks' }).first()).toBeVisible();
+});

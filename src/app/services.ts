@@ -1,3 +1,4 @@
+import { normalizeHotkeyPrefs } from '../core/hotkeys';
 import { normalizeCustomPrompts } from '../ai/custom-prompts';
 import { useApp, repos, wsId, DEFAULT_PREFS, normalizeMcpPermissions, type ConsentRequest, type Prefs } from './state';
 import { createProvider } from '../ai/providers';
@@ -51,6 +52,7 @@ export async function loadSettings() {
   prefs.dailyNoteTemplateId = typeof stored.dailyNoteTemplateId === 'string' && stored.dailyNoteTemplateId ? stored.dailyNoteTemplateId : null;
   prefs.mcpPermissions = normalizeMcpPermissions(stored.mcpPermissions);
   prefs.aiCustomPrompts = normalizeCustomPrompts(stored.aiCustomPrompts);
+  prefs.hotkeys = normalizeHotkeyPrefs(stored.hotkeys);
   prefs.mediaCloudConsents = Array.isArray(stored.mediaCloudConsents) ? stored.mediaCloudConsents.filter((id) => typeof id === 'string') : [];
   prefs.backupBeforeAi = typeof stored.backupBeforeAi === 'boolean' ? stored.backupBeforeAi : DEFAULT_PREFS.backupBeforeAi;
   prefs.lastBeforeAiBackupAt = typeof stored.lastBeforeAiBackupAt === 'number' && Number.isFinite(stored.lastBeforeAiBackupAt) ? stored.lastBeforeAiBackupAt : null;

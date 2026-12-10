@@ -145,6 +145,8 @@ See [AI configuration](docs/ai-configuration.md) and [privacy & security](docs/s
 | `Ctrl+Shift+L` | Toggle light/dark appearance |
 | `Alt+←` / `Alt+→` | Navigate back/forward |
 
+App-wide shortcuts can be changed or turned off in **Settings → Keyboard shortcuts**, and there are optional shortcuts for the graph, tasks and notes.
+
 ## Run from source
 
 Install **Node.js 24**, Rust stable, and the [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/). Windows builds need the Visual Studio C++ Build Tools and WebView2.

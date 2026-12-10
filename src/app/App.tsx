@@ -1,3 +1,4 @@
+import { actionFor, eventCombo, resolveHotkeys, type HotkeyAction } from '../core/hotkeys';
 import { lazy, Suspense, useEffect } from 'react';
 import { useApp } from './state';
 import { Sidebar } from '../components/shell/Sidebar';
@@ -65,6 +66,37 @@ function RouteView() {
   }
 }
 
+/** Runs an app-wide shortcut action (see src/core/hotkeys.ts). */
+function runHotkey(action: HotkeyAction) {
+  const st = useApp.getState();
+  switch (action) {
+    case 'palette':
+      return st.setPaletteOpen(!st.paletteOpen);
+    case 'newPage':
+      return void createPage();
+    case 'today':
+      return void openDailyNote();
+    case 'search':
+      return st.navigate({ name: 'search' });
+    case 'sidebar':
+      return void savePrefs({ sidebarCollapsed: !st.prefs.sidebarCollapsed });
+    case 'settings':
+      return st.navigate({ name: 'settings' });
+    case 'theme':
+      return void savePrefs({ theme: document.documentElement.classList.contains('dark') ? 'light' : 'dark' });
+    case 'back':
+      return st.goBack();
+    case 'forward':
+      return st.goForward();
+    case 'graph':
+      return st.navigate({ name: 'graph' });
+    case 'tasks':
+      return st.navigate({ name: 'tasks' });
+    case 'notes':
+      return st.navigate({ name: 'notes' });
+  }
+}
+
 function useGlobalShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -74,33 +106,12 @@ function useGlobalShortcuts() {
         // In-app fallback for the system-wide shortcut (and the browser preview).
         e.preventDefault();
         openQuickCapture();
-      } else if (mod && e.key.toLowerCase() === 'k') {
+      } else {
+        const combo = eventCombo(e);
+        const action = combo ? actionFor(combo, resolveHotkeys(st.prefs.hotkeys)) : null;
+        if (!action) return;
         e.preventDefault();
-        st.setPaletteOpen(!st.paletteOpen);
-      } else if (mod && e.altKey && e.key.toLowerCase() === 'n') {
-        e.preventDefault();
-        void createPage();
-      } else if (mod && e.altKey && e.key.toLowerCase() === 'd') {
-        e.preventDefault();
-        void openDailyNote();
-      } else if (mod && e.shiftKey && e.key.toLowerCase() === 'f') {
-        e.preventDefault();
-        st.navigate({ name: 'search' });
-      } else if (mod && e.key === '\\') {
-        e.preventDefault();
-        void savePrefs({ sidebarCollapsed: !st.prefs.sidebarCollapsed });
-      } else if (mod && e.key === ',') {
-        e.preventDefault();
-        st.navigate({ name: 'settings' });
-      } else if (mod && e.shiftKey && e.key.toLowerCase() === 'l') {
-        e.preventDefault();
-        void savePrefs({ theme: document.documentElement.classList.contains('dark') ? 'light' : 'dark' });
-      } else if (e.altKey && e.key === 'ArrowLeft') {
-        e.preventDefault();
-        st.goBack();
-      } else if (e.altKey && e.key === 'ArrowRight') {
-        e.preventDefault();
-        st.goForward();
+        runHotkey(action);
       }
     };
     const onMouse = (e: MouseEvent) => {

@@ -1,3 +1,4 @@
+import { comboKeys, conflicts, eventCombo, HOTKEY_ACTIONS, isUsableCombo, normalizeHotkeyPrefs, resolveHotkeys, type HotkeyAction } from '../../core/hotkeys';
 import { useEffect, useState } from 'react';
 import {
   Bell,
@@ -916,31 +917,104 @@ function Storage() {
   );
 }
 
+const HOTKEY_LABEL: Record<HotkeyAction, MessageKey> = {
+  palette: 'shortcut.palette',
+  newPage: 'shortcut.newPage',
+  today: 'shortcut.today',
+  search: 'shortcut.search',
+  sidebar: 'shortcut.sidebar',
+  settings: 'shortcut.settings',
+  theme: 'shortcut.theme',
+  back: 'shortcut.back',
+  forward: 'shortcut.forward',
+  graph: 'shortcut.graph',
+  tasks: 'shortcut.tasks',
+  notes: 'shortcut.notes',
+};
+
+function HotkeyRow({ action, combo, conflict }: { action: HotkeyAction; combo: string; conflict: boolean }) {
+  const t = useT();
+  const overrides = useApp((s) => s.prefs.hotkeys);
+  const [recording, setRecording] = useState(false);
+  const [error, setError] = useState('');
+  const save = (value: string | undefined) => {
+    const next = { ...overrides };
+    if (value === undefined) delete next[action];
+    else next[action] = value;
+    void savePrefs({ hotkeys: normalizeHotkeyPrefs(next) });
+  };
+  return (
+    <Row label={t(HOTKEY_LABEL[action])} hint={conflict ? t('hotkeys.conflict') : error || undefined}>
+      <div className="flex items-center gap-1.5">
+        {recording ? (
+          <button
+            autoFocus
+            className="rounded-md border border-accent px-2 py-1 text-xs text-accent"
+            onBlur={() => setRecording(false)}
+            onKeyDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (e.key === 'Escape') return setRecording(false);
+              const c = eventCombo(e.nativeEvent);
+              if (!c) return;
+              if (!isUsableCombo(c)) return setError(t('hotkeys.needsModifier'));
+              setError('');
+              save(c);
+              setRecording(false);
+            }}
+          >
+            {t('hotkeys.pressKeys')}
+          </button>
+        ) : (
+          <>
+            <div className="flex gap-1" aria-label={combo || t('hotkeys.none')}>
+              {combo ? comboKeys(combo).map((x, i) => <Kbd key={i}>{x}</Kbd>) : <span className="text-xs text-faint">{t('hotkeys.none')}</span>}
+            </div>
+            <Button size="sm" variant="ghost" onClick={() => setRecording(true)} aria-label={t('hotkeys.change', { action: t(HOTKEY_LABEL[action]) })}>
+              {t('hotkeys.changeShort')}
+            </Button>
+            {combo ? (
+              <Button size="sm" variant="ghost" onClick={() => save('')} aria-label={t('hotkeys.clear', { action: t(HOTKEY_LABEL[action]) })}>
+                {t('hotkeys.clearShort')}
+              </Button>
+            ) : null}
+            {action in overrides ? (
+              <Button size="sm" variant="ghost" onClick={() => save(undefined)}>
+                {t('hotkeys.reset')}
+              </Button>
+            ) : null}
+          </>
+        )}
+      </div>
+    </Row>
+  );
+}
+
 function Shortcuts() {
   const t = useT();
-  const list: [MessageKey, string][] = [
-    ['shortcut.palette', 'Ctrl K'],
+  const overrides = useApp((s) => s.prefs.hotkeys);
+  const keys = resolveHotkeys(overrides);
+  const clash = conflicts(keys);
+  const fixed: [MessageKey, string][] = [
     ['capture.shortcut', 'Ctrl Shift Space'],
-    ['shortcut.newPage', 'Ctrl Alt N'],
-    ['shortcut.today', 'Ctrl Alt D'],
-    ['shortcut.search', 'Ctrl Shift F'],
-    ['shortcut.sidebar', 'Ctrl \\'],
-    ['shortcut.settings', 'Ctrl ,'],
-    ['shortcut.theme', 'Ctrl Shift L'],
-    ['shortcut.back', 'Alt ←'],
-    ['shortcut.forward', 'Alt →'],
     ['shortcut.slash', '/'],
     ['editor.slash.mention', '@  or  [['],
     ['shortcut.bold', 'Ctrl B'],
     ['shortcut.italic', 'Ctrl I'],
     ['shortcut.underline', 'Ctrl U'],
     ['shortcut.code', 'Ctrl E'],
+    ['editor.slash.footnote', 'Ctrl Alt F'],
     ['shortcut.undo', 'Ctrl Z'],
     ['shortcut.redo', 'Ctrl Shift Z'],
   ];
   return (
     <section>
-      {list.map(([k, v]) => (
+      <p className="mb-2 text-xs text-muted">{t('hotkeys.intro')}</p>
+      {HOTKEY_ACTIONS.map((a) => (
+        <HotkeyRow key={a} action={a} combo={keys[a]} conflict={clash.has(a)} />
+      ))}
+      <h3 className="mb-1 mt-6 text-xs font-semibold uppercase tracking-wide text-faint">{t('hotkeys.fixed')}</h3>
+      {fixed.map(([k, v]) => (
         <Row key={k} label={t(k)}>
           <div className="flex gap-1">
             {v.split(' ').filter(Boolean).map((x, i) => (
