@@ -95,6 +95,8 @@ export function LocalGraph({ pageId }: { pageId: string }) {
                     onClick={() => !center && navigate({ name: 'page', id: n.id })}
                     onKeyDown={(e) => e.key === 'Enter' && !center && navigate({ name: 'page', id: n.id })}
                   >
+                    {/* Hit area covering the dot and its label, so the whole name is clickable. */}
+                    <rect x={-70} y={center ? -28 : -24} width={140} height={center ? 40 : 32} fill="transparent" />
                     <circle r={center ? 9 : n.level === 1 ? 6 : 4.5} fill={center ? 'var(--color-accent)' : n.level === 1 ? 'var(--color-accent-soft, #c7c7f5)' : 'var(--color-line-strong)'} stroke="var(--color-accent)" strokeWidth={center ? 0 : 1} />
                     <text y={center ? -14 : -10} textAnchor="middle" fontSize={center ? 12 : 11} fontWeight={center ? 600 : 400} fill="var(--color-fg)">
                       {label(n.id)}
