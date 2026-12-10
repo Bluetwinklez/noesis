@@ -25,6 +25,7 @@ import {
   Pencil,
   Calculator,
   BarChart3,
+  ClipboardList,
 } from 'lucide-react';
 import { repos, useApp, wsId } from '../../app/state';
 import { useT, type MessageKey } from '../../i18n';
@@ -35,6 +36,7 @@ import { reportError } from '../../app/services';
 import { openExternal } from '../../lib/platform';
 import { pageWindow } from '../../lib/pagination';
 import { ChartSettings, ChartView } from './ChartView';
+import { RowForm } from './RowForm';
 
 const TYPE_ICON: Record<PropertyType, React.ReactNode> = {
   title: <Type className="size-3.5" />,
@@ -83,9 +85,11 @@ export default function DatabaseView({ databaseId }: { databaseId: string }) {
       const target = p.type === 'relation' && p.options.relationDatabaseId ? related.get(p.options.relationDatabaseId) : undefined;
       if (target) relationTitles.set(p.id, new Map([...target.rows.values()].map((row) => [row.id, rowTitle(target.props, row)])));
     }
-    return { props, rows, views, relationTitles, related };
+    const title = (await repos().pages.get(databaseId))?.title ?? '';
+    return { props, rows, views, relationTitles, related, title };
   }, [databaseId, version, n]);
   const [viewId, setViewId] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
   if (!data) return <div className="py-10"><Spinner /></div>;
   const view = data.views.find((v) => v.id === viewId) ?? data.views[0];
   const ctx: Ctx = { props: data.props, rows: data.rows, reload, relationTitles: data.relationTitles, related: data.related };
@@ -121,10 +125,14 @@ export default function DatabaseView({ databaseId }: { databaseId: string }) {
         <span className="flex-1" />
         <ViewToolbar view={view} props={data.props} reload={reload} onDeleted={() => setViewId(null)} />
         <span className="text-xs text-faint">{t('db.rows', { n: rows.length })}</span>
+        <Button size="sm" variant="ghost" icon={<ClipboardList className="size-3.5" />} onClick={() => setFormOpen(true)}>
+          {t('db.form.open')}
+        </Button>
         <Button size="sm" variant="primary" icon={<Plus className="size-3.5" />} onClick={() => void addRow()}>
           {t('db.addRow')}
         </Button>
       </div>
+      {formOpen ? <RowForm databaseId={databaseId} title={data.title} props={data.props} onClose={() => setFormOpen(false)} onSaved={reload} /> : null}
       {view.type === 'table' && <TableView ctx={ctx} rows={rows} databaseId={databaseId} config={view.config} />}
       {view.type === 'board' && <BoardView ctx={ctx} rows={rows} view={view} addRow={addRow} />}
       {view.type === 'calendar' && <CalendarView ctx={ctx} rows={rows} view={view} addRow={addRow} />}
