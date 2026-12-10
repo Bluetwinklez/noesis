@@ -1,6 +1,8 @@
 import type { Database } from '../db/driver';
 import type {
+  AutomationConfig,
   CellValue,
+  DbAutomation,
   DbProperty,
   DbRow,
   DbView,
@@ -15,6 +17,7 @@ import { now, parseJson, uid } from '../../lib/util';
 import { indexRemove, indexUpsert } from './search-index';
 import { evaluateFormula } from '../formula';
 import { PageRepo } from './pages';
+import { applyActions, runAutomations, sameValue, type CellChange } from '../automations';
 
 interface RawProp {
   id: string;
@@ -41,6 +44,23 @@ interface RawView {
   sort_order: number;
 }
 
+interface RawAutomation {
+  id: string;
+  database_id: string;
+  config_json: string;
+  enabled: number;
+  sort_order: number;
+  created_at: number;
+}
+
+const toAutomation = (r: RawAutomation): DbAutomation => ({
+  id: r.id,
+  database_id: r.database_id,
+  config: parseJson<AutomationConfig>(r.config_json, { trigger: { propertyId: '', any: true }, actions: [] }),
+  enabled: !!r.enabled,
+  sort_order: r.sort_order,
+  created_at: r.created_at,
+});
 const toProp = (r: RawProp): DbProperty => ({ ...r, options: parseJson<PropertyOptions>(r.options_json, {}) });
 const toRow = (r: RawRow): DbRow => ({ ...r, values: parseJson<Record<string, CellValue>>(r.values_json, {}) });
 const toView = (r: RawView): DbView => ({ ...r, config: parseJson<ViewConfig>(r.config_json, {}) });
@@ -93,6 +113,7 @@ export class DatabaseRepo {
     if ((type === 'select' || type === 'multi_select') && !options.options) options.options = [];
     if (type === 'status' && !options.options) options.options = defaultStatusOptions();
     if (type === 'formula' && !options.expression) options.expression = '';
+    if (type === 'button' && !options.button) options.button = { label: name.trim() || 'Button', actions: [] };
     const max = await this.db.get<{ m: number | null }>('SELECT MAX(sort_order) m FROM db_properties WHERE database_id = ?', [
       databaseId,
     ]);
@@ -227,7 +248,7 @@ export class DatabaseRepo {
           `INSERT INTO search_index(kind, ref_id, workspace_id, parent_id, title, body) VALUES ${searchPlaceholders}`,
           chunk.flatMap((row) => {
             const title = titleProp ? String(row.values[titleProp.id] ?? '') : '';
-            const body = props.filter((p) => p.type !== 'title').map((p) => `${p.name}: ${displayValue(p, row.values[p.id])}`).join('\n');
+            const body = props.filter((p) => p.type !== 'title' && p.type !== 'button').map((p) => `${p.name}: ${displayValue(p, row.values[p.id])}`).join('\n');
             return ['row', row.id, database.workspace_id, databaseId, title, body.slice(0, 200_000)];
           }),
         );
@@ -236,6 +257,10 @@ export class DatabaseRepo {
     });
   }
 
+  /**
+   * Sets one cell. Every edit goes through here (UI, MCP, buttons), so the database's automations
+   * run here too, in the same transaction; what they change does not trigger automations again.
+   */
   async updateCell(rowId: string, propertyId: string, value: CellValue) {
     await this.db.transaction(async (tx) => {
       const r = await tx.get<RawRow>('SELECT * FROM db_rows WHERE id = ?', [rowId]);
@@ -245,10 +270,9 @@ export class DatabaseRepo {
       const raw = await tx.get<RawProp>('SELECT * FROM db_properties WHERE id = ?', [propertyId]);
       const prop = raw ? toProp(raw) : null;
       values[propertyId] = prop?.type === 'relation' ? [...new Set(ids(value))] : value;
-      const t = now();
-      await tx.run('UPDATE db_rows SET values_json = ?, updated_at = ? WHERE id = ?', [JSON.stringify(values), t, rowId]);
-      const ws = await tx.get<{ workspace_id: string }>('SELECT workspace_id FROM pages WHERE id = ?', [r.database_id]);
-      await this.indexRow(tx, { ...toRow(r), values }, ws!.workspace_id);
+      const change: CellChange = { propertyId, before, after: values[propertyId] };
+      const final = prop && !sameValue(before, change.after) ? await this.automate(tx, r.database_id, values, [change]) : values;
+      await this.writeRow(tx, r, final);
       const pair = prop?.type === 'relation' ? prop.options.relationPropertyId : undefined;
       if (pair) {
         const old = new Set(ids(before));
@@ -257,6 +281,75 @@ export class DatabaseRepo {
         for (const id of old) if (!next.has(id)) await this.setLink(tx, id, pair, rowId, false);
       }
     });
+  }
+
+  /**
+   * Clicks a button cell: runs its actions on the row in order, then the automations its changes
+   * set off. Returns the URLs its `open_url` steps found, for the caller to open.
+   */
+  async runButton(rowId: string, propertyId: string): Promise<{ urls: string[]; changed: string[] }> {
+    return this.db.transaction(async (tx) => {
+      const r = await tx.get<RawRow>('SELECT * FROM db_rows WHERE id = ?', [rowId]);
+      if (!r) throw new Error('Row not found');
+      const props = (await tx.all<RawProp>('SELECT * FROM db_properties WHERE database_id = ?', [r.database_id])).map(toProp);
+      const button = props.find((p) => p.id === propertyId);
+      if (!button || button.type !== 'button') throw new Error('Not a button property');
+      const values = parseJson<Record<string, CellValue>>(r.values_json, {});
+      const res = applyActions(values, button.options.button?.actions ?? [], props, new Date());
+      if (res.changes.length) {
+        const final = await this.automate(tx, r.database_id, res.values, res.changes, props);
+        await this.writeRow(tx, r, final);
+      }
+      return { urls: res.urls, changed: res.changes.map((c) => c.propertyId) };
+    });
+  }
+
+  /** Runs the database's automations for `changes` (loop guard in `runAutomations`). */
+  private async automate(
+    tx: Parameters<typeof indexUpsert>[0],
+    databaseId: string,
+    values: Record<string, CellValue>,
+    changes: CellChange[],
+    props?: DbProperty[],
+  ): Promise<Record<string, CellValue>> {
+    const autos = (
+      await tx.all<RawAutomation>('SELECT * FROM db_automations WHERE database_id = ? AND enabled = 1 ORDER BY sort_order, created_at', [databaseId])
+    ).map(toAutomation);
+    if (!autos.length) return values;
+    const all = props ?? (await tx.all<RawProp>('SELECT * FROM db_properties WHERE database_id = ?', [databaseId])).map(toProp);
+    return runAutomations(values, changes, autos, all, new Date()).values;
+  }
+
+  private async writeRow(tx: Parameters<typeof indexUpsert>[0], r: RawRow, values: Record<string, CellValue>) {
+    await tx.run('UPDATE db_rows SET values_json = ?, updated_at = ? WHERE id = ?', [JSON.stringify(values), now(), r.id]);
+    const ws = await tx.get<{ workspace_id: string }>('SELECT workspace_id FROM pages WHERE id = ?', [r.database_id]);
+    await this.indexRow(tx, { ...toRow(r), values }, ws!.workspace_id);
+  }
+
+  async automations(databaseId: string): Promise<DbAutomation[]> {
+    return (
+      await this.db.all<RawAutomation>('SELECT * FROM db_automations WHERE database_id = ? ORDER BY sort_order, created_at', [databaseId])
+    ).map(toAutomation);
+  }
+
+  async addAutomation(databaseId: string, config: AutomationConfig, enabled = true): Promise<DbAutomation> {
+    const max = await this.db.get<{ m: number | null }>('SELECT MAX(sort_order) m FROM db_automations WHERE database_id = ?', [databaseId]);
+    const auto: DbAutomation = { id: uid(), database_id: databaseId, config, enabled, sort_order: (max?.m ?? 0) + 1, created_at: now() };
+    await this.db.run('INSERT INTO db_automations(id, database_id, config_json, enabled, sort_order, created_at) VALUES (?,?,?,?,?,?)', [
+      auto.id, databaseId, JSON.stringify(config), enabled ? 1 : 0, auto.sort_order, auto.created_at,
+    ]);
+    return auto;
+  }
+
+  async updateAutomation(id: string, patch: { config?: AutomationConfig; enabled?: boolean }) {
+    const cur = await this.db.get<RawAutomation>('SELECT * FROM db_automations WHERE id = ?', [id]);
+    if (!cur) throw new Error('Automation not found');
+    if (patch.config) await this.db.run('UPDATE db_automations SET config_json = ? WHERE id = ?', [JSON.stringify(patch.config), id]);
+    if (patch.enabled !== undefined) await this.db.run('UPDATE db_automations SET enabled = ? WHERE id = ?', [patch.enabled ? 1 : 0, id]);
+  }
+
+  async removeAutomation(id: string) {
+    await this.db.run('DELETE FROM db_automations WHERE id = ?', [id]);
   }
 
   /** Adds or removes `linkedId` in a relation cell of another row (the back-link side). */
@@ -294,7 +387,7 @@ export class DatabaseRepo {
     const titleProp = props.find((p) => p.type === 'title');
     const title = titleProp ? String(row.values[titleProp.id] ?? '') : '';
     const body = props
-      .filter((p) => p.type !== 'title')
+      .filter((p) => p.type !== 'title' && p.type !== 'button')
       .map((p) => `${p.name}: ${displayValue(p, row.values[p.id])}`)
       .join('\n');
     await indexUpsert(tx, 'row', row.id, workspaceId, row.database_id, title, body);
@@ -381,6 +474,8 @@ export function displayValue(prop: DbProperty, value: CellValue | undefined): st
         .join(', ');
     case 'relation':
       return Array.isArray(value) ? `${value.length} linked` : '';
+    case 'button':
+      return '';
     case 'date':
       return typeof value === 'string' && value ? new Date(value).toLocaleDateString() : '';
     default:

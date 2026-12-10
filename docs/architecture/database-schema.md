@@ -28,6 +28,7 @@ Current schema version is **11** (`LATEST_VERSION` in `src/core/db/migrations.ts
 | v11 | `sync_change_log` | Added per-PC sync tables (`sync_meta`, `sync_clock`, `sync_ops`, `sync_versions`, `sync_aliases`, `sync_peers`) and insert/delete/per-column update triggers for the 16 synced tables (`SYNC_TABLES_V11`). Triggers record while `sync_meta.mode IN ('on', 'paused')` and stay idle while `'off'` or `'applying'`. |
 | v12 | `chart_view_type` | Rebuilt `db_views` to add `'chart'` to the `type` `CHECK` constraint and re-created the `db_views` sync triggers dropped with the old table. |
 | v13 | `page_lock_and_aliases` | Added `pages.is_locked` (0/1) and `pages.aliases` (JSON array of other names) and re-created the `pages` sync triggers for the new columns (`SYNC_TABLES_V13`). |
+| v14 | `database_buttons_and_automations` | Rebuilt `db_properties` (and `idx_props_db`) to add `'button'` to the `type` `CHECK` constraint (label and actions live in `options_json.button`), added `db_automations` (one row per automation, `config_json` = trigger + actions, `enabled` 0/1), and created the sync triggers for both (`SYNC_TABLES_V14`). |
 
 ## Tables
 
@@ -55,9 +56,10 @@ Current schema version is **11** (`LATEST_VERSION` in `src/core/db/migrations.ts
 
 | Table | Purpose | Key columns |
 |---|---|---|
-| `db_properties` | Database column definitions (`title`, `text`, `number`, `date`, `checkbox`, `select`, `multi_select`, `url`, `relation`, `status`, `formula`, `rollup`). | `id` (PK), `database_id`, `name`, `type`, `options_json`, `sort_order` |
+| `db_properties` | Database column definitions (`title`, `text`, `number`, `date`, `checkbox`, `select`, `multi_select`, `url`, `relation`, `status`, `formula`, `rollup`, `button`). | `id` (PK), `database_id`, `name`, `type`, `options_json`, `sort_order` |
 | `db_rows` | Database records; cell values are stored as JSON keyed by property id in `values_json`. | `id` (PK), `database_id`, `values_json`, `sort_order`, `created_at`, `updated_at` |
 | `db_views` | Saved database views (`table`, `board`, `calendar`, `timeline`, `list`, `gallery`, `chart`). | `id` (PK), `database_id`, `name`, `type`, `config_json`, `sort_order` |
+| `db_automations` | Database automations: "when a property changes (to a value), then set properties". Run by `DatabaseRepo.updateCell`/`runButton`; their own changes never trigger automations again. | `id` (PK), `database_id`, `config_json`, `enabled`, `sort_order`, `created_at` |
 
 ### Tasks
 
@@ -106,9 +108,9 @@ Migration v11 installs `sync_<table>_ins`, `sync_<table>_del`, and per-column `s
 - Map column: `db_rows.values_json` logs one op per changed JSON key (`values_json/<key>`) so concurrent edits to different cells in the same row merge cleanly.
 - Tables not synced: `schema_migrations`, `page_snapshots`, `page_links`, `recents`, `source_chunks`, `chunks_fts`, `semantic_links`, `settings`, `search_index`, `agent_activity`, and the six `sync_*` tables.
 
-## Current DDL (v13)
+## Current DDL (v14)
 
-The statements below reflect the effective schema after applying migrations v1 through v13 in `src/core/db/migrations.ts` (excluding the generated `sync_*` triggers, which are produced by `syncTriggersSql(SYNC_TABLES_V11)`).
+The statements below reflect the effective schema after applying migrations v1 through v14 in `src/core/db/migrations.ts` (excluding the generated `sync_*` triggers, which are produced by `syncTriggersSql(SYNC_TABLES_V11)`).
 
 ```sql
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -201,7 +203,7 @@ CREATE TABLE db_properties (
   id TEXT PRIMARY KEY,
   database_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
-  type TEXT NOT NULL CHECK (type IN ('title','text','number','date','checkbox','select','multi_select','url','relation','status','formula','rollup')),
+  type TEXT NOT NULL CHECK (type IN ('title','text','number','date','checkbox','select','multi_select','url','relation','status','formula','rollup','button')),
   options_json TEXT NOT NULL DEFAULT '{}',
   sort_order REAL NOT NULL DEFAULT 0
 );
@@ -225,6 +227,16 @@ CREATE TABLE db_views (
   config_json TEXT NOT NULL DEFAULT '{}',
   sort_order REAL NOT NULL DEFAULT 0
 );
+
+CREATE TABLE db_automations (
+  id TEXT PRIMARY KEY,
+  database_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+  config_json TEXT NOT NULL DEFAULT '{}',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  sort_order REAL NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX idx_automations_db ON db_automations(database_id, sort_order);
 
 CREATE TABLE tasks (
   id TEXT PRIMARY KEY,
