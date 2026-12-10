@@ -2743,3 +2743,31 @@ test('a database form adds rows, checks required fields and can add several in a
   await expect(page.getByText(`${before + 2} rows`)).toBeVisible();
   await expect(page.getByText('The Dispossessed')).toBeVisible();
 });
+
+test('a block can be embedded in another page and its link scrolls to it', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await freshApp(page);
+  await onboard(page);
+  await newPage(page, 'Source notes');
+  await editor(page).click();
+  await page.keyboard.type('First paragraph');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('The key insight');
+  await expect(page.getByText('Saved')).toBeVisible();
+  await editor(page).getByText('The key insight').hover();
+  await page.getByRole('button', { name: /drag|Block/i }).first().click();
+  await page.getByRole('menuitem', { name: 'Copy block embed' }).click();
+  await expect(page.getByText('Block embed copied')).toBeVisible();
+  await expect(page.getByText('Saved')).toBeVisible();
+
+  await newPage(page, 'Summary');
+  await editor(page).click();
+  await page.keyboard.press('Control+v');
+  const embed = editor(page).locator('[data-type="page-embed"]');
+  await expect(embed).toContainText('Block from Source notes');
+  await expect(embed).toContainText('The key insight');
+  await expect(embed).not.toContainText('First paragraph');
+  await embed.getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Source notes');
+  await expect(editor(page).locator('.noesis-block-target')).toContainText('The key insight');
+});

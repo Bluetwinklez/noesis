@@ -175,7 +175,8 @@ export async function exportWorkspace(
     } else {
       const doc = parseJson<DocNode | null>(p.content_json ?? 'null', null);
       let md = doc ? htmlToMarkdown(docToHtml(doc)) : '';
-      md = md.replace(/\]\((noesis:\/\/page\/|attachment:)([^)\s]+)\)/g, (m, scheme: string, id: string) => {
+      md = md.replace(/\]\((noesis:\/\/page\/|attachment:)([^)\s]+)\)/g, (m, scheme: string, raw: string) => {
+        const id = scheme === PAGE_LINK_PREFIX ? raw.split('#')[0] : raw;
         const target = scheme === PAGE_LINK_PREFIX ? pathOf.get(id) : fileOf.get(id);
         return target ? `](${relLink(dir, target)})` : m;
       });

@@ -27,6 +27,29 @@ const BLOCK_TYPES = new Set([
 
 export const PAGE_LINK_PREFIX = 'noesis://page/';
 
+/** Splits `noesis://page/<id>#<blockId>` into its parts; null for other links. */
+export function parsePageHref(href: string): { id: string; blockId: string | null } | null {
+  if (!href.startsWith(PAGE_LINK_PREFIX)) return null;
+  const rest = href.slice(PAGE_LINK_PREFIX.length);
+  const hash = rest.indexOf('#');
+  const id = hash < 0 ? rest : rest.slice(0, hash);
+  const blockId = hash < 0 ? null : rest.slice(hash + 1) || null;
+  return id ? { id, blockId } : null;
+}
+
+export const pageHref = (id: string, blockId?: string | null) => PAGE_LINK_PREFIX + id + (blockId ? `#${blockId}` : '');
+
+/** The block (any depth) carrying `blockId`, or null. */
+export function findBlock(doc: DocNode | null | undefined, blockId: string): DocNode | null {
+  if (!doc) return null;
+  if (doc.attrs?.blockId === blockId) return doc;
+  for (const c of doc.content ?? []) {
+    const hit = findBlock(c, blockId);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 export interface DocExtract {
   text: string;
   linkedPageIds: string[];
@@ -40,7 +63,8 @@ export function extractDoc(doc: DocNode | null | undefined): DocExtract {
       parts.push(node.text);
       for (const m of node.marks ?? []) {
         const href = m.type === 'link' ? String(m.attrs?.href ?? '') : '';
-        if (href.startsWith(PAGE_LINK_PREFIX)) links.add(href.slice(PAGE_LINK_PREFIX.length));
+        const target = parsePageHref(href);
+        if (target) links.add(target.id);
       }
     }
     if (node.type === 'canvas' && node.attrs?.data) {

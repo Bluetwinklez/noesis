@@ -25,7 +25,7 @@ Your workspace lives on your computer. Notes, databases, tasks and local search 
 
 | Write and organize | Research and understand |
 | --- | --- |
-| Rich-text blocks, slash commands, Markdown paste, drag handles and live page embeds | Collect PDFs, DOCX, Markdown, text, HTML, CSV and web sources |
+| Rich-text blocks, slash commands, Markdown paste, drag handles, live page embeds and block references | Collect PDFs, DOCX, Markdown, text, HTML, CSV and web sources |
 | Nested pages, workspaces, daily notes, tabs/split view, tags (with offline suggestions), backlinks and a local graph per page | Select the sources each notebook should use |
 | Tables, code, math, diagrams (Mermaid), footnotes, checklists, callouts, images and attachments | Ask questions with streamed answers and source references |
 | Autosave, page history, trash and restore, page locks and aliases | Generate summaries, study guides, mind maps, spaced-repetition flashcards, quizzes and weekly digests |

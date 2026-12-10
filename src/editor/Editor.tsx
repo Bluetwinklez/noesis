@@ -72,6 +72,8 @@ import { Diagram } from './diagram';
 import { matchName } from '../core/aliases';
 import { Footnote } from './footnote';
 import { Canvas } from './canvas';
+import { BLOCK_ID_TYPES, BlockId, newBlockId } from './block-id';
+import { pageHref, parsePageHref } from '../core/doc';
 
 const lowlight = createLowlight(common);
 
@@ -279,6 +281,7 @@ export function NoteEditor({ pageId, initialContent, onChange, onReady, editable
       Diagram,
       Footnote,
       Canvas,
+      BlockId,
       createSuggestionExtension('slashCommand', '/', slashItems(pageId), tr('editor.slash.empty')),
       createSuggestionExtension('pageMentionSuggest', '@', (q) => mentionItems(q, pageId), tr('editor.slash.empty')),
       createSuggestionExtension('wikiLinkSuggest', '[[', (q) => mentionItems(q, pageId), tr('editor.slash.empty')),
@@ -298,7 +301,8 @@ export function NoteEditor({ pageId, initialContent, onChange, onReady, editable
           const a = (event.target as HTMLElement).closest('a');
           if (a && (event.ctrlKey || event.metaKey || !editable)) {
             const href = a.getAttribute('href') ?? '';
-            if (href.startsWith('noesis://page/')) useApp.getState().navigate({ name: 'page', id: href.slice('noesis://page/'.length) });
+            const target = parsePageHref(href);
+            if (target) useApp.getState().navigate({ name: 'page', id: target.id, ...(target.blockId ? { blockId: target.blockId } : {}) });
             else if (/^https?:/.test(href)) void openExternal(href);
             return true;
           }
@@ -457,6 +461,32 @@ function FormatBubble({ editor }: { editor: TEditor }) {
   );
 }
 
+const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** Gives the block at `pos` an id if it has none and copies a link to it or an embed of it. */
+async function copyBlockReference(editor: TEditor, pageId: string, pos: number, kind: 'link' | 'embed') {
+  const node = editor.state.doc.nodeAt(pos);
+  if (!node) return;
+  let blockId = node.attrs.blockId as string | null;
+  if (!blockId) {
+    blockId = newBlockId();
+    editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, blockId }));
+  }
+  const page = await repos().pages.get(pageId);
+  const pageTitle = page?.title || tr('common.untitled');
+  const snippet = node.textContent.trim().slice(0, 60) || node.type.name;
+  const href = pageHref(pageId, blockId);
+  const label = `${pageTitle} › ${snippet}`;
+  const html =
+    kind === 'link'
+      ? `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>`
+      : `<div data-type="page-embed" data-id="${escapeHtml(pageId)}" data-block="${escapeHtml(blockId)}"><a href="${escapeHtml(href)}">${escapeHtml(pageTitle)}</a></div>`;
+  if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+    await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([href], { type: 'text/plain' }) })]);
+  } else await navigator.clipboard.writeText(href);
+  useApp.getState().toast(tr(kind === 'link' ? 'editor.block.linkCopied' : 'editor.block.embedCopied'), 'success');
+}
+
 function BlockHandle({ editor, pageId }: { editor: TEditor; pageId: string }) {
   const t = useT();
   const [current, setCurrent] = useState<{ node: PMNode; pos: number } | null>(null);
@@ -498,6 +528,18 @@ function BlockHandle({ editor, pageId }: { editor: TEditor; pageId: string }) {
       { label: t('editor.slash.quote'), icon: <Quote className="size-3.5" />, onSelect: turnInto((c) => c.toggleBlockquote()) },
       { label: t('editor.slash.code'), icon: <Code2 className="size-3.5" />, onSelect: turnInto((c) => c.toggleCodeBlock()) },
       { separator: true, label: '' },
+      {
+        label: t('editor.block.copyLink'),
+        icon: <Link2 className="size-3.5" />,
+        disabled: !BLOCK_ID_TYPES.includes(node.type.name),
+        onSelect: () => void copyBlockReference(editor, pageId, pos, 'link').catch(reportError),
+      },
+      {
+        label: t('editor.block.copyEmbed'),
+        icon: <Layers className="size-3.5" />,
+        disabled: !BLOCK_ID_TYPES.includes(node.type.name),
+        onSelect: () => void copyBlockReference(editor, pageId, pos, 'embed').catch(reportError),
+      },
       {
         label: t('editor.block.copyText'),
         icon: <Copy className="size-3.5" />,

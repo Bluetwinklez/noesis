@@ -9,7 +9,7 @@ import Image from '@tiptap/extension-image';
 import Highlight from '@tiptap/extension-highlight';
 import { useEffect, useMemo, useState } from 'react';
 import { ExternalLink, FileText, Layers } from 'lucide-react';
-import { PAGE_LINK_PREFIX, type DocNode } from '../core/doc';
+import { findBlock, pageHref, parsePageHref, type DocNode } from '../core/doc';
 import type { PageMeta } from '../core/types';
 import { repos, useApp, wsId } from '../app/state';
 import { translate, useT } from '../i18n';
@@ -19,6 +19,7 @@ import { TableOfContents } from './table-of-contents';
 import { Diagram } from './diagram';
 import { Footnote } from './footnote';
 import { Canvas } from './canvas';
+import { BlockId } from './block-id';
 
 /**
  * A block that shows another page's content live inside the current page (a
@@ -36,6 +37,8 @@ declare module '@tiptap/core' {
 const embedAttributes = () => ({
   id: { default: null as string | null, parseHTML: (el: HTMLElement) => el.getAttribute('data-id'), renderHTML: (a: Record<string, unknown>) => (a.id ? { 'data-id': a.id } : {}) },
   label: { default: '', parseHTML: (el: HTMLElement) => el.textContent?.trim() ?? '', renderHTML: () => ({}) },
+  /** Embed only this block of the page (a block reference). */
+  block: { default: null as string | null, parseHTML: (el: HTMLElement) => el.getAttribute('data-block') || null, renderHTML: (a: Record<string, unknown>) => (a.block ? { 'data-block': a.block } : {}) },
 });
 
 const embedBase = {
@@ -52,7 +55,7 @@ function renderEmbedHtml(node: { attrs: Record<string, unknown> }, HTMLAttribute
   return [
     'div',
     mergeAttributes(HTMLAttributes, { 'data-type': 'page-embed' }),
-    id ? ['a', { href: PAGE_LINK_PREFIX + id }, label] : label,
+    id ? ['a', { href: pageHref(id, node.attrs.block ? String(node.attrs.block) : null) }, label] : label,
   ] as const;
 }
 
@@ -134,6 +137,7 @@ const READ_ONLY_EXTENSIONS = () => [
   Diagram,
   Footnote,
   Canvas,
+  BlockId,
 ];
 
 function EmbeddedContent({ content }: { content: DocNode }) {
@@ -147,8 +151,9 @@ function EmbeddedContent({ content }: { content: DocNode }) {
       handleClickOn: (_view, _pos, _node, _nodePos, event) => {
         const a = (event.target as HTMLElement).closest('a');
         const href = a?.getAttribute('href') ?? '';
-        if (href.startsWith(PAGE_LINK_PREFIX)) {
-          useApp.getState().navigate({ name: 'page', id: href.slice(PAGE_LINK_PREFIX.length) });
+        const target = parsePageHref(href);
+        if (target) {
+          useApp.getState().navigate({ name: 'page', id: target.id, ...(target.blockId ? { blockId: target.blockId } : {}) });
           return true;
         }
         return false;
@@ -213,6 +218,8 @@ function PageEmbedView({ node, updateAttributes, editor, selected, deleteNode }:
   const page = usePage(id);
   const hostPageId = (editor.storage as unknown as Record<string, { hostPageId?: string | null }>).pageEmbed?.hostPageId ?? null;
   const title = pageTitle(page?.meta ?? null, String(node.attrs.label || t('embed.untitled')), lang);
+  const blockId = node.attrs.block ? String(node.attrs.block) : null;
+  const block = blockId && page?.content ? findBlock(page.content, blockId) : null;
 
   useEffect(() => {
     // Keep the stored label in step with the source title (used by exports and search).
@@ -224,15 +231,15 @@ function PageEmbedView({ node, updateAttributes, editor, selected, deleteNode }:
       <div contentEditable={false} className={cx('rounded-lg border border-line bg-elevated', selected && 'ring-2 ring-accent')}>
         <div className="flex items-center gap-2 border-b border-line px-3 py-1.5 text-xs text-muted">
           <Layers className="size-3.5" />
-          <span className="truncate font-medium">{id ? title : t('embed.choose')}</span>
+          <span className="truncate font-medium">{id ? (blockId ? t('embed.blockOf', { title }) : title) : t('embed.choose')}</span>
           <span className="flex-1" />
           {id && page?.meta ? (
-            <button className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-hover" onClick={() => useApp.getState().navigate({ name: 'page', id })}>
+            <button className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-hover" onClick={() => useApp.getState().navigate({ name: 'page', id, ...(blockId ? { blockId } : {}) })}>
               <ExternalLink className="size-3.5" /> {t('embed.open')}
             </button>
           ) : null}
           {editor.isEditable && id ? (
-            <button className="rounded px-1.5 py-0.5 hover:bg-hover" onClick={() => updateAttributes({ id: null, label: '' })}>
+            <button className="rounded px-1.5 py-0.5 hover:bg-hover" onClick={() => updateAttributes({ id: null, label: '', block: null })}>
               {t('embed.change')}
             </button>
           ) : null}
@@ -255,6 +262,8 @@ function PageEmbedView({ node, updateAttributes, editor, selected, deleteNode }:
             <div className="text-sm text-faint">{t('embed.missing')}</div>
           ) : id === hostPageId ? (
             <div className="text-sm text-faint">{t('embed.self')}</div>
+          ) : blockId ? (
+            block ? <EmbeddedContent content={{ type: 'doc', content: [block] }} /> : <div className="text-sm text-faint">{t('embed.blockMissing')}</div>
           ) : page.content ? (
             <EmbeddedContent content={page.content} />
           ) : (
