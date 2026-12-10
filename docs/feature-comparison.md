@@ -46,7 +46,7 @@ Legend: ✅ Noesis has it · 🟡 partial · ❌ missing · ➕ Noesis goes furt
 | CSV import (Notion export) and CSV export | ✅ | |
 | Chart view | ✅ | Bar, horizontal bar, line, donut (#101) |
 | Form view for adding rows | ❌ | |
-| Database automations and buttons | ❌ | |
+| Database automations and buttons | ✅ | **Button** property (set values, stamp today's date, open a URL) and per-database **Automations…** ("when a property changes (to a value), set …"); no time-based or cross-database automations |
 
 ## Knowledge base (compared with Obsidian)
 

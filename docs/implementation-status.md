@@ -10,6 +10,13 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### Database buttons and automations (unreleased)
+
+- Schema v14 (`database_buttons_and_automations`): `db_properties.type` allows `'button'` (label and actions in `options_json.button`); new table `db_automations` (`config_json` = trigger + actions, `enabled`). Both sync (`SYNC_TABLES_V14`; `db_properties` triggers re-created after the rebuild, `db_automations` triggers new) and are in backups (`BACKUP_TABLES`, since v14). Buttons are left out of CSV export (they hold no data).
+- **Button** property (Add property → Button, or the column menu → **Button…**): a label and a list of steps run in order on the clicked row: set a property to a value (select/status option, checkbox, text, number, date), set a date to today, open the URL in a URL property. `DatabaseRepo.runButton` returns the URLs; the UI opens them with `openExternal`.
+- **Automations…** in the view options menu: "When <property> changes / changes to <value>, then <set … / set date to today>", each can be turned off. They run inside `DatabaseRepo.updateCell` (every UI edit, board drag, calendar move, and button click goes through it; also any MCP write that uses the repository) in the same transaction. Loop guard (`src/core/automations.ts`): only the edit that was made is checked against triggers; what automations change is written but never checked again, so each automation fires at most once per edit and none can start another. Remote changes applied by sync do not run automations (the PC where the edit was made already did).
+- Tests: `tests/unit/db-automations.test.ts` (value coercion, ordered steps and URLs, trigger matching, loop guard, button + automation in the repository, enable/disable, backup restore, sync of buttons and automations to a second PC), e2e `a database button sets a status, and an automation stamps the date`.
+
 ### Page lock and aliases (unreleased)
 
 - Schema v13 (`page_lock_and_aliases`): `pages.is_locked` and `pages.aliases` (JSON array), both synced (`SYNC_TABLES_V13`, pages triggers re-created).

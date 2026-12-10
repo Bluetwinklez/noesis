@@ -65,7 +65,8 @@ export type PropertyType =
   | 'relation'
   | 'status'
   | 'formula'
-  | 'rollup';
+  | 'rollup'
+  | 'button';
 
 export type RollupFn = 'count' | 'count_values' | 'sum' | 'average' | 'min' | 'max' | 'show' | 'percent_checked';
 
@@ -86,6 +87,38 @@ export interface PropertyOptions {
   /** formula expression, e.g. prop("Price") * prop("Qty") */
   expression?: string;
   numberFormat?: 'plain' | 'percent' | 'currency';
+  /** button: its label and the actions it runs on the row, in order */
+  button?: ButtonConfig;
+}
+
+/**
+ * One step of a button or automation. `set` writes a fixed value (a select/status option id, a
+ * boolean, text, a number or a YYYY-MM-DD date), `now` writes today's date into a date property,
+ * `open_url` opens the URL in a property of the row (buttons only).
+ */
+export type DbAction =
+  | { type: 'set'; propertyId: string; value: CellValue }
+  | { type: 'now'; propertyId: string }
+  | { type: 'open_url'; propertyId: string };
+
+export interface ButtonConfig {
+  label: string;
+  actions: DbAction[];
+}
+
+/** "When <property> changes (to <value>), then <actions>". No `value` (or `any`) means any change. */
+export interface AutomationConfig {
+  trigger: { propertyId: string; any?: boolean; value?: CellValue };
+  actions: DbAction[];
+}
+
+export interface DbAutomation {
+  id: string;
+  database_id: string;
+  config: AutomationConfig;
+  enabled: boolean;
+  sort_order: number;
+  created_at: number;
 }
 
 export interface DbProperty {

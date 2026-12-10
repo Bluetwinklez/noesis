@@ -85,6 +85,13 @@ export const SYNC_TABLES_V13: SyncTable[] = SYNC_TABLES_V11.map((t) =>
   t.name === 'pages' ? { ...t, columns: [...t.columns, 'is_locked', 'aliases'] } : t,
 );
 
+/** v14: database automations (one row each, after the views of their database); everything else as in v13. */
+export const SYNC_TABLES_V14: SyncTable[] = SYNC_TABLES_V13.flatMap((t) =>
+  t.name === 'db_views'
+    ? [t, { name: 'db_automations', key: ['id'], columns: ['id', 'database_id', 'config_json', 'enabled', 'sort_order', 'created_at'] }]
+    : [t],
+);
+
 
 const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
 /** Recording runs while sync is on and while it is paused (paused PCs still keep their changes for later). */
@@ -664,6 +671,36 @@ ALTER TABLE db_views_v12 RENAME TO db_views;
 ALTER TABLE pages ADD COLUMN is_locked INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE pages ADD COLUMN aliases TEXT NOT NULL DEFAULT '[]';
 ` + syncTriggersSql(SYNC_TABLES_V13.filter((t) => t.name === 'pages')),
+  },
+  {
+    version: 14,
+    name: 'database_buttons_and_automations',
+    // Rebuild db_properties to allow 'button' (its label and actions live in options_json), and add
+    // per-database automations ("when X changes to Y, set Z"). Dropping db_properties drops its sync
+    // triggers, so they are created again together with the new table's.
+    sql: `
+CREATE TABLE db_properties_v14 (
+  id TEXT PRIMARY KEY,
+  database_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('title','text','number','date','checkbox','select','multi_select','url','relation','status','formula','rollup','button')),
+  options_json TEXT NOT NULL DEFAULT '{}',
+  sort_order REAL NOT NULL DEFAULT 0
+);
+INSERT INTO db_properties_v14(id, database_id, name, type, options_json, sort_order) SELECT id, database_id, name, type, options_json, sort_order FROM db_properties;
+DROP TABLE db_properties;
+ALTER TABLE db_properties_v14 RENAME TO db_properties;
+CREATE INDEX idx_props_db ON db_properties(database_id, sort_order);
+CREATE TABLE db_automations (
+  id TEXT PRIMARY KEY,
+  database_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+  config_json TEXT NOT NULL DEFAULT '{}',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  sort_order REAL NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX idx_automations_db ON db_automations(database_id, sort_order);
+` + syncTriggersSql(SYNC_TABLES_V14.filter((t) => t.name === 'db_properties' || t.name === 'db_automations')),
   },
 ];
 

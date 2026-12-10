@@ -1,8 +1,8 @@
 import type { CellValue, DbProperty } from './types';
 
-/** Properties a person fills in on the row form (computed and relation fields are left out). */
+/** Properties a person fills in on the row form (computed, relation and button fields are left out). */
 export function formFields(props: DbProperty[]): DbProperty[] {
-  const fields = props.filter((p) => !['formula', 'rollup', 'relation'].includes(p.type));
+  const fields = props.filter((p) => !['formula', 'rollup', 'relation', 'button'].includes(p.type));
   return [...fields.filter((p) => p.type === 'title'), ...fields.filter((p) => p.type !== 'title')];
 }
 

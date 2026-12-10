@@ -26,6 +26,8 @@ import {
   Calculator,
   BarChart3,
   ClipboardList,
+  MousePointerClick,
+  Zap,
 } from 'lucide-react';
 import { repos, useApp, wsId } from '../../app/state';
 import { useT, type MessageKey } from '../../i18n';
@@ -37,6 +39,7 @@ import { openExternal } from '../../lib/platform';
 import { pageWindow } from '../../lib/pagination';
 import { ChartSettings, ChartView } from './ChartView';
 import { RowForm } from './RowForm';
+import { AutomationsDialog, ButtonDialog } from './Automations';
 
 const TYPE_ICON: Record<PropertyType, React.ReactNode> = {
   title: <Type className="size-3.5" />,
@@ -51,6 +54,7 @@ const TYPE_ICON: Record<PropertyType, React.ReactNode> = {
   status: <CircleDot className="size-3.5" />,
   formula: <Sigma className="size-3.5" />,
   rollup: <Calculator className="size-3.5" />,
+  button: <MousePointerClick className="size-3.5" />,
 };
 const VIEW_ICON: Record<ViewType, React.ReactNode> = {
   table: <TableIcon className="size-3.5" />,
@@ -148,6 +152,7 @@ function ViewToolbar({ view, props, reload, onDeleted }: { view: DbView; props: 
   const t = useT();
   const [filterEl, setFilterEl] = useState<HTMLElement | null>(null);
   const [sortEl, setSortEl] = useState<HTMLElement | null>(null);
+  const [autoOpen, setAutoOpen] = useState(false);
   const cfg = view.config;
   const save = async (config: ViewConfig) => {
     await repos().databases.updateView(view.id, { config });
@@ -197,6 +202,11 @@ function ViewToolbar({ view, props, reload, onDeleted }: { view: DbView; props: 
         align="end"
         items={[
           {
+            label: t('db.auto.menu'),
+            icon: <Zap className="size-3.5" />,
+            onSelect: () => setAutoOpen(true),
+          },
+          {
             label: t('common.rename'),
             icon: <Pencil className="size-3.5" />,
             onSelect: async () => {
@@ -225,6 +235,17 @@ function ViewToolbar({ view, props, reload, onDeleted }: { view: DbView; props: 
       >
         <MoreHorizontal className="size-4" />
       </MenuButton>
+      {autoOpen && (
+        <AutomationsDialog
+          databaseId={view.database_id}
+          props={props}
+          open
+          onClose={() => {
+            setAutoOpen(false);
+            reload();
+          }}
+        />
+      )}
       <Popover anchor={filterEl} open={!!filterEl} onClose={() => setFilterEl(null)} align="end">
         <div className="w-[440px] space-y-2 p-2">
           {(cfg.filters ?? []).map((f, i) => (
@@ -316,6 +337,27 @@ function Cell({ prop, row, ctx, compact }: { prop: DbProperty; row: DbRow; ctx: 
       return (
         <div className={base}>
           <input type="checkbox" aria-label={prop.name} checked={value === true} onChange={(e) => void set(e.target.checked)} className="size-4 accent-[var(--accent)]" />
+        </div>
+      );
+    case 'button':
+      return (
+        <div className={base}>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={async (e) => {
+              e.stopPropagation();
+              try {
+                const { urls } = await repos().databases.runButton(row.id, prop.id);
+                for (const url of urls) await openExternal(url);
+                ctx.reload();
+              } catch (err) {
+                reportError(err);
+              }
+            }}
+          >
+            {prop.options.button?.label || prop.name}
+          </Button>
         </div>
       );
     case 'formula':
@@ -511,6 +553,15 @@ function PropertyHeader({ prop, ctx }: { prop: DbProperty; ctx: Ctx }) {
           },
         ]
       : []),
+    ...(prop.type === 'button'
+      ? [
+          {
+            label: t('db.button.configure'),
+            icon: <MousePointerClick className="size-3.5" />,
+            onSelect: () => setOpen(true),
+          },
+        ]
+      : []),
     ...(prop.type === 'title'
       ? []
       : [
@@ -532,7 +583,9 @@ function PropertyHeader({ prop, ctx }: { prop: DbProperty; ctx: Ctx }) {
       <MenuButton items={items} label={t('db.propertyOptions', { name: prop.name })} className="size-5 opacity-0 group-hover/th:opacity-100">
         <MoreHorizontal className="size-3.5" />
       </MenuButton>
-      {prop.type === 'rollup' ? (
+      {prop.type === 'button' ? (
+        open && <ButtonDialog prop={prop} props={ctx.props} open onClose={() => setOpen(false)} reload={ctx.reload} />
+      ) : prop.type === 'rollup' ? (
         <RollupDialog prop={prop} props={ctx.props} open={open} onClose={() => setOpen(false)} reload={ctx.reload} />
       ) : (
         <FormulaDialog prop={prop} open={open} onClose={() => setOpen(false)} reload={ctx.reload} />
@@ -624,10 +677,11 @@ function RollupDialog({ prop, props, open, onClose, reload }: { prop: DbProperty
 
 function AddPropertyButton({ databaseId, reload }: { databaseId: string; reload: () => void }) {
   const t = useT();
-  const types: PropertyType[] = ['text', 'number', 'date', 'checkbox', 'select', 'multi_select', 'status', 'url', 'relation', 'rollup', 'formula'];
+  const types: PropertyType[] = ['text', 'number', 'date', 'checkbox', 'select', 'multi_select', 'status', 'url', 'relation', 'rollup', 'formula', 'button'];
   const [relOpen, setRelOpen] = useState(false);
   const [twoWay, setTwoWay] = useState(true);
   const [rollup, setRollup] = useState<{ prop: DbProperty; props: DbProperty[] } | null>(null);
+  const [button, setButton] = useState<{ prop: DbProperty; props: DbProperty[] } | null>(null);
   const { data: dbs } = useAsync(async () => (relOpen ? repos().databases.listDatabases(wsId()) : []), [relOpen]);
   return (
     <>
@@ -642,11 +696,13 @@ function AddPropertyButton({ databaseId, reload }: { databaseId: string; reload:
             const prop = await repos().databases.addProperty(databaseId, t(`db.type.${type}` as MessageKey), type);
             reload();
             if (type === 'rollup') setRollup({ prop, props: await repos().databases.properties(databaseId) });
+            if (type === 'button') setButton({ prop, props: await repos().databases.properties(databaseId) });
           },
         }))}
       >
         <Plus className="size-4" />
       </MenuButton>
+      {button && <ButtonDialog prop={button.prop} props={button.props} open onClose={() => setButton(null)} reload={reload} />}
       {rollup && <RollupDialog prop={rollup.prop} props={rollup.props} open onClose={() => setRollup(null)} reload={reload} />}
       <Modal open={relOpen} onClose={() => setRelOpen(false)} title={t('db.relationTarget')}>
         <label className="mb-2 flex items-center gap-2 text-sm text-muted">
