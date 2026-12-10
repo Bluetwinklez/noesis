@@ -20,6 +20,7 @@ const BLOCK_TYPES = new Set([
   'detailsSummary',
   'blockMath',
   'pageEmbed',
+  'diagram',
 ]);
 
 export const PAGE_LINK_PREFIX = 'noesis://page/';
@@ -51,6 +52,7 @@ export function extractDoc(doc: DocNode | null | undefined): DocExtract {
     if ((node.type === 'inlineMath' || node.type === 'blockMath') && node.attrs?.latex) {
       parts.push(String(node.attrs.latex));
     }
+    if (node.type === 'diagram' && node.attrs?.source) parts.push(String(node.attrs.source));
     if (node.type === 'bookmark' && node.attrs) parts.push(`${node.attrs.title ?? ''} ${node.attrs.url ?? ''}`);
     for (const c of node.content ?? []) walk(c);
     if (BLOCK_TYPES.has(node.type)) parts.push('\n');

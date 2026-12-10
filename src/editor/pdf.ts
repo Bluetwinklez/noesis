@@ -111,6 +111,8 @@ async function block(n: DocNode, load: ImageLoader): Promise<Content | null> {
       return { text: runs(n.content), bold: true, margin: [0, 0, 0, 4] };
     case 'pageEmbed':
       return { text: `↪ ${String(n.attrs?.label || 'page')}`, color: '#5B5BD6', margin: [0, 0, 0, 6] };
+    case 'diagram':
+      return block({ type: 'codeBlock', attrs: { language: 'mermaid' }, content: [{ type: 'text', text: String(n.attrs?.source ?? '') }] }, load);
     case 'bookmark':
     case 'fileAttachment': {
       const url = String(n.attrs?.url ?? '');
