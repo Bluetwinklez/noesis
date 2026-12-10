@@ -298,3 +298,43 @@ export const syncFolder = {
     },
   } satisfies SyncFolderFiles,
 };
+
+// ---------------- Markdown folder (live copy) ----------------
+/** The browser preview keeps its "Markdown folder" in memory for the session (tests and demos only). */
+const previewMdFiles = new Map<string, string>();
+let previewMdRoot: string | null = null;
+
+/** Read-only view of the preview's in-memory Markdown folder, for e2e tests. */
+export function previewMarkdownFiles(): Record<string, string> {
+  return Object.fromEntries(previewMdFiles);
+}
+
+/**
+ * The folder is picked in the native dialog and remembered by the Rust core; page script can
+ * only write and remove `.md` files inside its `Noesis Markdown` subfolder.
+ */
+export const markdownFolder = {
+  async choose(): Promise<string | null> {
+    if (isTauri()) return tauriInvoke<string | null>('md_folder_choose');
+    previewMdRoot = 'memory://Noesis Markdown';
+    return previewMdRoot;
+  },
+  async current(): Promise<string | null> {
+    if (isTauri()) return tauriInvoke<string | null>('md_folder_get');
+    return previewMdRoot;
+  },
+  async forget(): Promise<void> {
+    if (isTauri()) return tauriInvoke('md_folder_forget');
+    previewMdRoot = null;
+  },
+  async write(path: string, text: string): Promise<void> {
+    if (isTauri()) return tauriInvoke('md_folder_write', packBinary({ path }, new TextEncoder().encode(text)));
+    if (!previewMdRoot) throw new Error('No Markdown folder is chosen.');
+    previewMdFiles.set(path, text);
+  },
+  async remove(path: string): Promise<void> {
+    if (isTauri()) return tauriInvoke('md_folder_remove', { path });
+    if (!previewMdRoot) throw new Error('No Markdown folder is chosen.');
+    previewMdFiles.delete(path);
+  },
+};
