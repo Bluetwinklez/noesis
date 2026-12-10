@@ -104,7 +104,26 @@ export interface DbRow {
   updated_at: number;
 }
 
-export type ViewType = 'table' | 'board' | 'calendar' | 'timeline' | 'list' | 'gallery';
+export type ViewType = 'table' | 'board' | 'calendar' | 'timeline' | 'list' | 'gallery' | 'chart';
+
+export type ChartKind = 'bar' | 'horizontal_bar' | 'line' | 'donut';
+export type ChartAggregate = 'count' | 'sum' | 'average' | 'min' | 'max';
+export type DateBucket = 'day' | 'month' | 'year';
+
+export interface ChartConfig {
+  kind: ChartKind;
+  /** Property to group by (x axis / slices). */
+  groupBy?: string;
+  aggregate: ChartAggregate;
+  /** Number-like property summed/averaged; ignored for `count`. */
+  valueProperty?: string;
+  dateBucket?: DateBucket;
+  /** Order of the groups: their natural order (options, dates) or by value, largest first. */
+  order?: 'natural' | 'value';
+  /** Leave out the "No value" group. */
+  hideEmpty?: boolean;
+}
+
 
 export type FilterOp =
   | 'contains'
@@ -138,6 +157,8 @@ export interface ViewConfig {
   endDateProperty?: string;
   hiddenProperties?: string[];
   calendarMonth?: string;
+  /** Chart view settings. */
+  chart?: Partial<ChartConfig>;
 }
 
 export interface DbView {

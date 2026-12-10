@@ -29,7 +29,7 @@ Your workspace lives on your computer. Notes, databases, tasks and local search 
 | Nested pages, workspaces, daily notes, tabs/split view, tags (with offline suggestions) and backlinks | Select the sources each notebook should use |
 | Tables, code, math, diagrams (Mermaid), checklists, callouts, images and attachments | Ask questions with streamed answers and source references |
 | Autosave, page history, trash and restore | Generate summaries, study guides, mind maps, spaced-repetition flashcards, quizzes and weekly digests |
-| Databases with table, board, calendar, timeline, list and gallery views | Preview AI writing changes and custom AI prompts before applying them |
+| Databases with table, board, calendar, timeline, list, gallery and chart views | Preview AI writing changes and custom AI prompts before applying them |
 | Two-way relations, rollups and formulas | Read images and scanned PDFs with offline OCR (English, Turkish) |
 | Tasks, recurring reminders, search and a knowledge graph | Create audio overviews with a supported provider |
 | Quick capture from anywhere (`Ctrl+Shift+Space`, tray icon) | Clip web pages from Chrome, Edge or Firefox |

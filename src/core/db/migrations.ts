@@ -631,6 +631,25 @@ CREATE INDEX idx_agent_activity_page ON agent_activity(page_id);
     // the user turns sync on; while off the triggers record nothing.
     sql: SYNC_TABLES_SQL + syncTriggersSql(SYNC_TABLES_V11),
   },
+  {
+    version: 12,
+    name: 'chart_view_type',
+    // Rebuild db_views to allow 'chart'. Dropping the table drops its sync triggers, so they are
+    // created again for the new table (the copy itself is not recorded as a change).
+    sql: `
+CREATE TABLE db_views_v12 (
+  id TEXT PRIMARY KEY,
+  database_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('table','board','calendar','timeline','list','gallery','chart')),
+  config_json TEXT NOT NULL DEFAULT '{}',
+  sort_order REAL NOT NULL DEFAULT 0
+);
+INSERT INTO db_views_v12(id, database_id, name, type, config_json, sort_order) SELECT id, database_id, name, type, config_json, sort_order FROM db_views;
+DROP TABLE db_views;
+ALTER TABLE db_views_v12 RENAME TO db_views;
+` + syncTriggersSql(SYNC_TABLES_V11.filter((t) => t.name === 'db_views')),
+  },
 ];
 
 export const LATEST_VERSION = migrations[migrations.length - 1].version;

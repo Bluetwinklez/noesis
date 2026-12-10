@@ -24,6 +24,7 @@ import {
   Globe,
   Pencil,
   Calculator,
+  BarChart3,
 } from 'lucide-react';
 import { repos, useApp, wsId } from '../../app/state';
 import { useT, type MessageKey } from '../../i18n';
@@ -33,6 +34,7 @@ import type { CellValue, DbProperty, DbRow, DbView, FilterOp, PropertyType, Roll
 import { reportError } from '../../app/services';
 import { openExternal } from '../../lib/platform';
 import { pageWindow } from '../../lib/pagination';
+import { ChartSettings, ChartView } from './ChartView';
 
 const TYPE_ICON: Record<PropertyType, React.ReactNode> = {
   title: <Type className="size-3.5" />,
@@ -55,6 +57,7 @@ const VIEW_ICON: Record<ViewType, React.ReactNode> = {
   list: <ListIcon className="size-3.5" />,
   gallery: <GalleryHorizontalEnd className="size-3.5" />,
   timeline: <GanttChart className="size-3.5" />,
+  chart: <BarChart3 className="size-3.5" />,
 };
 const OPS: FilterOp[] = ['contains', 'not_contains', 'equals', 'not_equals', 'gt', 'lt', 'is_empty', 'is_not_empty', 'is_checked', 'is_not_checked'];
 
@@ -97,7 +100,7 @@ export default function DatabaseView({ databaseId }: { databaseId: string }) {
         <Tabs value={view.id} onChange={setViewId} tabs={data.views.map((v) => ({ value: v.id, label: <>{VIEW_ICON[v.type]}{v.name}</> }))} />
         <MenuButton
           label={t('db.addView')}
-          items={(['table', 'board', 'calendar', 'timeline', 'list', 'gallery'] as ViewType[]).map((type) => ({
+          items={(['table', 'board', 'calendar', 'timeline', 'list', 'gallery', 'chart'] as ViewType[]).map((type) => ({
             label: t(`db.view.${type}` as MessageKey),
             icon: VIEW_ICON[type],
             onSelect: async () => {
@@ -106,6 +109,7 @@ export default function DatabaseView({ databaseId }: { databaseId: string }) {
               const v = await repos().databases.addView(databaseId, t(`db.view.${type}` as MessageKey), type, {
                 groupBy: type === 'board' ? status?.id : undefined,
                 dateProperty: type === 'calendar' || type === 'timeline' ? date?.id : undefined,
+                chart: type === 'chart' ? { kind: 'bar', aggregate: 'count', groupBy: status?.id ?? date?.id } : undefined,
               });
               setViewId(v.id);
               reload();
@@ -127,6 +131,7 @@ export default function DatabaseView({ databaseId }: { databaseId: string }) {
       {view.type === 'timeline' && <TimelineView ctx={ctx} rows={rows} view={view} />}
       {view.type === 'list' && <ListView ctx={ctx} rows={rows} />}
       {view.type === 'gallery' && <GalleryView ctx={ctx} rows={rows} />}
+      {view.type === 'chart' && <ChartView rows={rows} props={data.props} related={data.related} view={view} />}
     </div>
   );
 }
@@ -151,6 +156,7 @@ function ViewToolbar({ view, props, reload, onDeleted }: { view: DbView; props: 
         {t('db.sort')}
         {cfg.sorts?.length ? ` · ${cfg.sorts.length}` : ''}
       </Button>
+      {view.type === 'chart' && <ChartSettings view={view} props={props} reload={reload} />}
       {view.type === 'board' && (
         <Select
           ariaLabel={t('db.group')}

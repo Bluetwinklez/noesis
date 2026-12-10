@@ -10,6 +10,11 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### Database chart view (unreleased)
+
+- Schema v12 (`chart_view_type`) allows `chart` views and re-creates the `db_views` sync triggers. `src/core/chart.ts` (`chartSeries`, `niceScale`, `donutSlice`) groups filtered rows by a select/status/multi-select/checkbox/date (day, month, year)/text/formula property and counts them or sums/averages/takes min/max of a number, formula or rollup property.
+- `src/features/databases/ChartView.tsx`: bar, horizontal bar, line and donut charts as SVG with a settings popover (type, group by, date bucket, value, order, hide "No value"); settings live in the view's `config.chart`.
+- Tests: `tests/unit/chart.test.ts` (series, geometry, migration triggers and syncing a chart view to a second PC), e2e `database chart view groups rows, switches to a donut and persists`.
 ### Text diagrams (unreleased)
 
 - `src/editor/diagram.tsx`: `diagram` block (slash command **Diagram**) holding Mermaid text, rendered to SVG with `securityLevel: 'strict'`; Mermaid is loaded on first use as a separate chunk. Inline editor with live preview and parser errors; follows dark mode.

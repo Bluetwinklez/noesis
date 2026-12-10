@@ -26,6 +26,7 @@ Current schema version is **11** (`LATEST_VERSION` in `src/core/db/migrations.ts
 | v9 | `agent_activity_merge_pages` | Rebuilt `agent_activity` (and its indexes) to add `'merge_pages'` to the `action` `CHECK` constraint. |
 | v10 | `agent_activity_open_actions` | Rebuilt `agent_activity` (and its indexes) to replace the fixed enum `CHECK` on `action` with `CHECK (length(action) BETWEEN 1 AND 64)` so new MCP actions no longer require a table-rebuilding migration; allowed values are enforced in `AgentActivityRepo.record` (`AGENT_ACTIONS`). |
 | v11 | `sync_change_log` | Added per-PC sync tables (`sync_meta`, `sync_clock`, `sync_ops`, `sync_versions`, `sync_aliases`, `sync_peers`) and insert/delete/per-column update triggers for the 16 synced tables (`SYNC_TABLES_V11`). Triggers record while `sync_meta.mode IN ('on', 'paused')` and stay idle while `'off'` or `'applying'`. |
+| v12 | `chart_view_type` | Rebuilt `db_views` to add `'chart'` to the `type` `CHECK` constraint and re-created the `db_views` sync triggers dropped with the old table. |
 
 ## Tables
 
@@ -55,7 +56,7 @@ Current schema version is **11** (`LATEST_VERSION` in `src/core/db/migrations.ts
 |---|---|---|
 | `db_properties` | Database column definitions (`title`, `text`, `number`, `date`, `checkbox`, `select`, `multi_select`, `url`, `relation`, `status`, `formula`, `rollup`). | `id` (PK), `database_id`, `name`, `type`, `options_json`, `sort_order` |
 | `db_rows` | Database records; cell values are stored as JSON keyed by property id in `values_json`. | `id` (PK), `database_id`, `values_json`, `sort_order`, `created_at`, `updated_at` |
-| `db_views` | Saved database views (`table`, `board`, `calendar`, `timeline`, `list`, `gallery`). | `id` (PK), `database_id`, `name`, `type`, `config_json`, `sort_order` |
+| `db_views` | Saved database views (`table`, `board`, `calendar`, `timeline`, `list`, `gallery`, `chart`). | `id` (PK), `database_id`, `name`, `type`, `config_json`, `sort_order` |
 
 ### Tasks
 
@@ -104,9 +105,9 @@ Migration v11 installs `sync_<table>_ins`, `sync_<table>_del`, and per-column `s
 - Map column: `db_rows.values_json` logs one op per changed JSON key (`values_json/<key>`) so concurrent edits to different cells in the same row merge cleanly.
 - Tables not synced: `schema_migrations`, `page_snapshots`, `page_links`, `recents`, `source_chunks`, `chunks_fts`, `semantic_links`, `settings`, `search_index`, `agent_activity`, and the six `sync_*` tables.
 
-## Current DDL (v11)
+## Current DDL (v12)
 
-The statements below reflect the effective schema after applying migrations v1 through v11 in `src/core/db/migrations.ts` (excluding the generated `sync_*` triggers, which are produced by `syncTriggersSql(SYNC_TABLES_V11)`).
+The statements below reflect the effective schema after applying migrations v1 through v12 in `src/core/db/migrations.ts` (excluding the generated `sync_*` triggers, which are produced by `syncTriggersSql(SYNC_TABLES_V11)`).
 
 ```sql
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -216,7 +217,7 @@ CREATE TABLE db_views (
   id TEXT PRIMARY KEY,
   database_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
-  type TEXT NOT NULL CHECK (type IN ('table','board','calendar','timeline','list','gallery')),
+  type TEXT NOT NULL CHECK (type IN ('table','board','calendar','timeline','list','gallery','chart')),
   config_json TEXT NOT NULL DEFAULT '{}',
   sort_order REAL NOT NULL DEFAULT 0
 );
