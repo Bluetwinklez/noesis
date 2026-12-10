@@ -23,6 +23,7 @@ import {
   LayoutTemplate,
   RotateCcw,
   Printer,
+  Presentation as PresentIcon,
 } from 'lucide-react';
 import { repos, useApp, wsId } from '../../app/state';
 import { useT } from '../../i18n';
@@ -33,6 +34,7 @@ import { publicText, redactPlainText } from '../../core/privacy';
 import { debounce, relativeTime } from '../../lib/util';
 import { useSaveStatus } from '../../components/shell/TopBar';
 import { createPage, toggleFavorite, togglePinned, trashPage } from '../actions';
+import { Presentation } from './Presentation';
 import { htmlToMarkdown, markdownToHtml, printHtml, standaloneHtml } from '../../editor/markdown';
 import { FootnoteList, withFootnotes } from '../../editor/footnote';
 import { pickFiles, saveFile } from '../../lib/platform';
@@ -394,6 +396,7 @@ function PageHeaderBar({
   const bump = useApp((s) => s.bump);
   const navigate = useApp((s) => s.navigate);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [presenting, setPresenting] = useState<DocNode | null>(null);
   const [moveOpen, setMoveOpen] = useState(false);
   const [makingCards, setMakingCards] = useState(false);
   const [cardDraft, setCardDraft] = useState<StudioDraft | null>(null);
@@ -487,6 +490,12 @@ function PageHeaderBar({
           },
         ]
       : []),
+    {
+      label: t('slides.present'),
+      icon: <PresentIcon className="size-3.5" />,
+      disabled: page.kind !== 'page',
+      onSelect: () => setPresenting((editorRef.current?.getJSON() ?? null) as DocNode | null),
+    },
     { separator: true, label: '' },
     { label: t('page.exportMd'), icon: <Download className="size-3.5" />, disabled: page.kind !== 'page', onSelect: () => void saveFile(`${name}.md`, `# ${name}\n\n${htmlToMarkdown(html())}`, [{ name: 'Markdown', extensions: ['md'] }]).catch(reportError) },
     { label: t('page.exportHtml'), icon: <Download className="size-3.5" />, disabled: page.kind !== 'page', onSelect: () => void saveFile(`${name}.html`, standaloneHtml(name, withFootnotes(html())), [{ name: 'HTML', extensions: ['html'] }]).catch(reportError) },
@@ -565,6 +574,7 @@ function PageHeaderBar({
       <MenuButton items={items} label={t('page.menu')} align="end">
         <MoreHorizontal className="size-4" />
       </MenuButton>
+      {presenting ? <Presentation pageId={page.id} title={name} doc={presenting} onClose={() => setPresenting(null)} /> : null}
       <HistoryDialog open={historyOpen} onClose={() => setHistoryOpen(false)} page={page} editorRef={editorRef} />
       <MoveDialog open={moveOpen} onClose={() => setMoveOpen(false)} page={page} />
       {cardDraft && (
