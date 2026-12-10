@@ -26,7 +26,7 @@ Security scanning, immutable action references and an English audit were added. 
 ### Comments (unreleased)
 
 - Select text → **Comment** in the formatting bubble. `src/editor/comments.tsx`: a `comment` mark with id, note, resolved flag and time, stored in the page (so it syncs and is backed up). Commented text is highlighted, the note shows on hover, and a **Comments** list under the page jumps to the text, edits, resolves/reopens and deletes (deleting keeps the text).
-- The note text is searchable. Exports keep the text without the comments (Word comments are not written yet).
+- The note text is searchable. Word export writes open comments as native Word comments around the commented text (one range per comment, also across paragraphs; resolved comments are left out, `wordComments` in `src/editor/docx.ts`, tests in `tests/unit/docx-comments.test.ts`). Markdown, HTML and PDF exports keep the text without the comments.
 - Tests: `tests/unit/comments.test.ts`, e2e `comments attach to selected text, are listed under the page, resolve and survive a restart`.
 ### Custom keyboard shortcuts (unreleased)
 
