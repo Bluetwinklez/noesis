@@ -14,6 +14,7 @@ import { Diagram } from './diagram';
 import { Footnote } from './footnote';
 import { Canvas } from './canvas';
 import { BlockId } from './block-id';
+import { Column, Columns } from './columns';
 
 /** Schema-only extension set for converting documents outside a live editor. */
 const EXTENSIONS = [
@@ -37,6 +38,8 @@ const EXTENSIONS = [
   Footnote,
   Canvas,
   BlockId,
+  Columns,
+  Column,
 ];
 
 export function docToHtml(doc: DocNode): string {

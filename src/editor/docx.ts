@@ -25,6 +25,7 @@ import {
 } from 'docx';
 import type { DocNode } from '../core/doc';
 import { collectFootnotes, numberFootnotes } from './footnote';
+import { flattenColumns } from './columns';
 import { canvasText, normalizeCanvas } from '../core/canvas';
 
 export type ImageLoader = (src: string) => Promise<{ bytes: Uint8Array; type: 'png' | 'jpg' | 'gif' | 'bmp'; width: number; height: number } | null>;
@@ -143,6 +144,8 @@ async function block(n: DocNode, ctx: Ctx): Promise<(Paragraph | Table)[]> {
       return [new Paragraph({ children: textRuns(n.content, { bold: true }) })];
     case 'detailsContent':
       return blocks(n.content, ctx);
+    case 'columns':
+      return blocks(flattenColumns(n), ctx);
     case 'canvas':
       return canvasText(normalizeCanvas(n.attrs?.data)).split('\n').filter(Boolean).map((line) => new Paragraph({ bullet: { level: 0 }, children: [new TextRun(line)] }));
     case 'pageEmbed':

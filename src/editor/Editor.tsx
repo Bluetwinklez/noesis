@@ -53,6 +53,9 @@ import {
   Workflow,
   Superscript,
   LayoutDashboard,
+  Columns2,
+  Columns3,
+  Columns4,
 } from 'lucide-react';
 import { Bookmark, Callout, createSuggestionExtension, FileAttachment, imageNodeView, PageMention, type SuggestItem } from './nodes';
 import { cx, MenuList, Popover, promptDialog, type MenuItem } from '../components/ui';
@@ -74,6 +77,7 @@ import { Footnote } from './footnote';
 import { Canvas } from './canvas';
 import { BLOCK_ID_TYPES, BlockId, newBlockId } from './block-id';
 import { pageHref, parsePageHref } from '../core/doc';
+import { Column, Columns } from './columns';
 
 const lowlight = createLowlight(common);
 
@@ -157,6 +161,11 @@ function slashItems(pageId: string): (q: string) => SuggestItem[] {
       }),
       i('mention', tr('editor.slash.mention'), <FileText className="size-4" />, 'link page mention bağlantı sayfa', (e, r) => e.chain().focus().deleteRange(r).insertContent('@').run()),
       i('embed', tr('editor.slash.embed'), <Layers className="size-4" />, 'embed transclude synced page gömülü sayfa yerleştir', (e, r) => e.chain().focus().deleteRange(r).setPageEmbed().run()),
+      i('cols2', tr('editor.slash.columns', { n: 2 }), <Columns2 className="size-4" />, 'columns 2 two side layout sütun iki', (e, r) => e.chain().focus().deleteRange(r).insertColumns(2).run()),
+      i('cols3', tr('editor.slash.columns', { n: 3 }), <Columns3 className="size-4" />, 'columns 3 three side layout sütun üç', (e, r) => e.chain().focus().deleteRange(r).insertColumns(3).run()),
+      i('cols4', tr('editor.slash.columns', { n: 4 }), <Columns4 className="size-4" />, 'columns 4 four side layout sütun dört', (e, r) => e.chain().focus().deleteRange(r).insertColumns(4).run()),
+      i('coladd', tr('editor.slash.addColumn'), <Columns2 className="size-4" />, 'add column sütun ekle', (e, r) => e.chain().focus().deleteRange(r).addColumn().run()),
+      i('colremove', tr('editor.slash.removeColumn'), <Columns2 className="size-4" />, 'remove delete column sütun kaldır sil', (e, r) => e.chain().focus().deleteRange(r).removeColumn().run()),
       i('canvas', tr('editor.slash.canvas'), <LayoutDashboard className="size-4" />, 'canvas whiteboard board cards tuval pano beyaz tahta', (e, r) => e.chain().focus().deleteRange(r).insertCanvas().run()),
       i('subpage', tr('editor.slash.subpage'), <FilePlus className="size-4" />, 'subpage child page alt sayfa', (e, r) => {
         e.chain().focus().deleteRange(r).run();
@@ -282,6 +291,8 @@ export function NoteEditor({ pageId, initialContent, onChange, onReady, editable
       Footnote,
       Canvas,
       BlockId,
+      Columns,
+      Column,
       createSuggestionExtension('slashCommand', '/', slashItems(pageId), tr('editor.slash.empty')),
       createSuggestionExtension('pageMentionSuggest', '@', (q) => mentionItems(q, pageId), tr('editor.slash.empty')),
       createSuggestionExtension('wikiLinkSuggest', '[[', (q) => mentionItems(q, pageId), tr('editor.slash.empty')),

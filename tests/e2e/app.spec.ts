@@ -2771,3 +2771,26 @@ test('a block can be embedded in another page and its link scrolls to it', async
   await expect(page.getByLabel('Page title')).toHaveValue('Source notes');
   await expect(editor(page).locator('.noesis-block-target')).toContainText('The key insight');
 });
+
+test('columns put blocks side by side and survive a restart', async ({ page }) => {
+  const db = await freshApp(page);
+  await onboard(page);
+  await newPage(page, 'Comparison');
+  await editor(page).click();
+  await page.keyboard.type('/columns');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Pros of plan A');
+  const cols = editor(page).locator('[data-type="column"]');
+  await cols.nth(1).click();
+  await page.keyboard.type('Cons of plan A');
+  const a = (await cols.nth(0).boundingBox())!;
+  const b = (await cols.nth(1).boundingBox())!;
+  expect(b.x).toBeGreaterThan(a.x + a.width - 1);
+  expect(Math.abs(b.y - a.y)).toBeLessThan(4);
+  await expect(page.getByText('Saved')).toBeVisible();
+  await page.waitForTimeout(600);
+  await page.goto(`/?db=${db}`);
+  await page.getByRole('treeitem', { name: /Comparison/ }).click();
+  await expect(editor(page).locator('[data-type="column"]').nth(0)).toHaveText('Pros of plan A');
+  await expect(editor(page).locator('[data-type="column"]').nth(1)).toHaveText('Cons of plan A');
+});

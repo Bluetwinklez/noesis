@@ -31,6 +31,11 @@ Security scanning, immutable action references and an English audit were added. 
 - Links use `noesis://page/<id>#<blockId>` (`parsePageHref`, `pageHref` in `src/core/doc.ts`); opening one scrolls to the block and highlights it briefly (decoration, so editing is not affected). Page embeds take an optional `block` and then show only that block, live; a removed block shows a notice.
 - Block links and embeds count as links to the page, follow page merges with the block kept, and export to Markdown as `![[Title#^id]](noesis://page/<id>#<id>)`; Export all resolves them to the page's file.
 - Tests: `tests/unit/block-refs.test.ts`, e2e `a block can be embedded in another page and its link scrolls to it`.
+### Columns (unreleased)
+
+- `src/editor/columns.ts`: `columns` block with 2–4 `column` blocks (slash commands **2/3/4 columns**, **Add column**, **Remove column**; removing one of two columns keeps both columns' blocks in order). Columns stack on narrow windows and when printing.
+- Exports: PDF uses real side-by-side columns; Word, Markdown and search read the columns in order.
+- Tests: `tests/unit/columns.test.ts`, e2e `columns put blocks side by side and survive a restart`.
 
 ### Present a page as slides (unreleased)
 

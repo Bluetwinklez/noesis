@@ -115,6 +115,8 @@ async function block(n: DocNode, load: ImageLoader): Promise<Content | null> {
       return { stack: await blocks(n.content, load) };
     case 'detailsSummary':
       return { text: runs(n.content), bold: true, margin: [0, 0, 0, 4] };
+    case 'columns':
+      return { columns: await Promise.all((n.content ?? []).map(async (col) => ({ width: '*', stack: await blocks(col.content, load) }))), columnGap: 16, margin: [0, 0, 0, 6] };
     case 'canvas':
       return { ul: canvasText(normalizeCanvas(n.attrs?.data)).split('\n').filter(Boolean), margin: [0, 0, 0, 6] };
     case 'pageEmbed':
