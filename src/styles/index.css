@@ -560,3 +560,11 @@ button {
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
 }
+
+/* Block reached through a block link: brief highlight. */
+.noesis-block-target {
+  border-radius: 6px;
+  box-shadow: 0 0 0 3px var(--accent-soft, rgba(91, 91, 214, 0.25));
+  background: color-mix(in srgb, var(--accent, #5b5bd6) 10%, transparent);
+  transition: background 0.6s, box-shadow 0.6s;
+}

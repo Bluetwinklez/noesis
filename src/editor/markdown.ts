@@ -145,10 +145,11 @@ function turndown(): TurndownService {
     filter: (n) => (n as HTMLElement).getAttribute?.('data-type') === 'page-embed',
     replacement: (_content, n) => {
       const id = (n as HTMLElement).getAttribute('data-id');
-      const label = (n as HTMLElement).textContent?.trim() || 'page';
+      const block = (n as HTMLElement).getAttribute('data-block');
+      const label = ((n as HTMLElement).textContent?.trim() || 'page') + (block ? `#^${block}` : '');
       return id ? `
 
-![[${label}]](${PAGE_LINK_PREFIX}${id})
+![[${label}]](${PAGE_LINK_PREFIX}${id}${block ? `#${block}` : ''})
 
 ` : '';
     },

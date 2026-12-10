@@ -1,5 +1,5 @@
 import type { Repos } from './store';
-import { PAGE_LINK_PREFIX, type DocNode } from './doc';
+import { PAGE_LINK_PREFIX, pageHref, parsePageHref, type DocNode } from './doc';
 import type { Page, PageMeta } from './types';
 import { parseJson } from '../lib/util';
 
@@ -157,12 +157,13 @@ export function rewriteDocPageLinks(
       let marksChanged = false;
       const mapped = node.marks.map((m) => {
         if (m.type === 'link' && typeof m.attrs?.href === 'string' && m.attrs.href.startsWith(PAGE_LINK_PREFIX)) {
-          const oldId = m.attrs.href.slice(PAGE_LINK_PREFIX.length);
+          const parsed = parsePageHref(m.attrs.href)!;
+          const oldId = parsed.id;
           const newId = idMap.get(oldId);
           if (newId && newId !== oldId) {
             marksChanged = true;
             count++;
-            return { ...m, attrs: { ...m.attrs, href: PAGE_LINK_PREFIX + newId } };
+            return { ...m, attrs: { ...m.attrs, href: pageHref(newId, parsed.blockId) } };
           }
         }
         return m;

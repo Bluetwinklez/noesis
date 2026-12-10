@@ -41,6 +41,7 @@ import { Presentation } from './Presentation';
 import { LocalGraph } from '../graph/LocalGraph';
 import { aliasesFromText, parseAliases } from '../../core/aliases';
 import { flushPageWrites } from '../../app/pendingWrites';
+import { blockHighlightKey } from '../../editor/block-id';
 import { htmlToMarkdown, markdownToHtml, printHtml, standaloneHtml } from '../../editor/markdown';
 import { FootnoteList, withFootnotes } from '../../editor/footnote';
 import { pickFiles, saveFile } from '../../lib/platform';
@@ -77,6 +78,7 @@ export function PageView({ id }: { id: string }) {
   const bump = useApp((s) => s.bump);
   const prefs = useApp((s) => s.prefs);
   const [page, setPage] = useState<Page | null | undefined>(undefined);
+  const targetBlock = useApp((s) => (s.route.name === 'page' && s.route.id === id ? s.route.blockId : undefined));
   const [title, setTitle] = useState('');
   const [loadedNonce, setLoadedNonce] = useState(reloadNonce);
   const lastDbTitleRef = useRef<string | undefined>(undefined);
@@ -87,6 +89,17 @@ export function PageView({ id }: { id: string }) {
   const [wordCount, setWordCount] = useState(0);
   const [tocOpen, setTocOpen] = useState(false);
   const [readyEditor, setReadyEditor] = useState<TEditor | null>(null);
+  // A link to a block scrolls to it and highlights it briefly.
+  useEffect(() => {
+    if (!targetBlock || !readyEditor || readyEditor.isDestroyed) return;
+    const el = readyEditor.view.dom.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(targetBlock)}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const ed = readyEditor;
+    ed.view.dispatch(ed.state.tr.setMeta(blockHighlightKey, targetBlock).setMeta('addToHistory', false));
+    const timer = setTimeout(() => !ed.isDestroyed && ed.view.dispatch(ed.state.tr.setMeta(blockHighlightKey, null).setMeta('addToHistory', false)), 2400);
+    return () => clearTimeout(timer);
+  }, [targetBlock, readyEditor]);
 
   const saveContent = useMemo(
     () =>

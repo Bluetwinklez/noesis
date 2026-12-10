@@ -14,7 +14,7 @@ export type Route =
   | { name: 'home' }
   | { name: 'workspace' }
   | { name: 'notes' }
-  | { name: 'page'; id: string; blockPos?: number }
+  | { name: 'page'; id: string; blockPos?: number; blockId?: string }
   | { name: 'notebooks' }
   | { name: 'notebook'; id: string }
   | { name: 'sources'; id?: string; highlight?: { start: number; end: number } }

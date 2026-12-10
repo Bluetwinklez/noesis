@@ -25,6 +25,12 @@ Security scanning, immutable action references and an English audit were added. 
 
 - **Form** button next to **New** in every database view opens `src/features/databases/RowForm.tsx`: one labelled field per editable property (title first; formulas, rollups and relations are left out), validation of the title, numbers, dates and web addresses (`src/core/row-form.ts`), and "Add another after this one" for quick data entry.
 - Tests: `tests/unit/row-form.test.ts`, e2e `a database form adds rows, checks required fields and can add several in a row`.
+### Block references (unreleased)
+
+- Block menu (drag handle) → **Copy link to block** / **Copy block embed**. The block gets a stable id only when first referenced (`src/editor/block-id.ts`: global `blockId` attribute, not copied on split, duplicates cleared when a block is copied).
+- Links use `noesis://page/<id>#<blockId>` (`parsePageHref`, `pageHref` in `src/core/doc.ts`); opening one scrolls to the block and highlights it briefly (decoration, so editing is not affected). Page embeds take an optional `block` and then show only that block, live; a removed block shows a notice.
+- Block links and embeds count as links to the page, follow page merges with the block kept, and export to Markdown as `![[Title#^id]](noesis://page/<id>#<id>)`; Export all resolves them to the page's file.
+- Tests: `tests/unit/block-refs.test.ts`, e2e `a block can be embedded in another page and its link scrolls to it`.
 
 ### Present a page as slides (unreleased)
 
