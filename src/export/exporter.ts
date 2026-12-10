@@ -272,7 +272,8 @@ export async function databaseTable(repos: Repos, databaseId: string): Promise<s
   const props = await repos.databases.properties(databaseId);
   const rows = await repos.databases.rows(databaseId);
   const related = await repos.databases.relatedData(props);
-  const ordered = [...props.filter((p) => p.type === 'title'), ...props.filter((p) => p.type !== 'title')];
+  // Buttons hold no data.
+  const ordered = [...props.filter((p) => p.type === 'title'), ...props.filter((p) => p.type !== 'title' && p.type !== 'button')];
   const cell = (p: DbProperty, v: CellValue): string => {
     if (v === null || v === undefined) return '';
     switch (p.type) {

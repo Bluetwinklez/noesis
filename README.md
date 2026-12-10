@@ -30,7 +30,7 @@ Your workspace lives on your computer. Notes, databases, tasks and local search 
 | Columns, tables, code, math, diagrams (Mermaid), footnotes, checklists, callouts, images and attachments | Ask questions with streamed answers and source references |
 | Autosave, page history, trash and restore, page locks and aliases, comments on text | Generate summaries, study guides, mind maps, spaced-repetition flashcards, quizzes and weekly digests |
 | Databases with table, board, calendar, timeline, list, gallery and chart views | Preview AI writing changes and custom AI prompts before applying them |
-| Two-way relations, rollups, formulas and a form for adding entries | Read images and scanned PDFs with offline OCR (English, Turkish) |
+| Two-way relations, rollups, formulas, buttons, simple automations and a form for adding entries | Read images and scanned PDFs with offline OCR (English, Turkish) |
 | Tasks, recurring reminders, search, a knowledge graph and canvases of linked cards | Create audio overviews with a supported provider |
 | Quick capture from anywhere (`Ctrl+Shift+Space`, tray icon) | Clip web pages from Chrome, Edge or Firefox |
 | Import Notion exports and Obsidian vaults | Let Claude, Cursor & co. use your notes through MCP |

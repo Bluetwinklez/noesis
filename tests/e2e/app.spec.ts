@@ -2842,6 +2842,57 @@ test('keyboard shortcuts can be changed, turned off and reset in Settings', asyn
   await expect(page.getByRole('heading', { name: 'Tasks' }).first()).toBeVisible();
 });
 
+test('a database button sets a status, and an automation stamps the date', async ({ page }) => {
+  const db = await freshApp(page);
+  await onboard(page, { sample: true });
+  await page.getByRole('treeitem', { name: /Projects/ }).getByRole('button', { name: 'Expand' }).click();
+  await page.getByRole('treeitem', { name: /Reading list/ }).click();
+
+  await page.getByRole('button', { name: 'Add property' }).click();
+  await page.getByRole('menuitem', { name: 'Button' }).click();
+  const buttonDialog = page.getByRole('dialog');
+  await buttonDialog.getByLabel('Button label').fill('Finish');
+  await buttonDialog.getByRole('button', { name: 'Add action' }).click();
+  await buttonDialog.getByLabel('Property', { exact: true }).selectOption({ label: 'Status' });
+  await buttonDialog.getByLabel('Value').selectOption({ label: 'Done' });
+  await buttonDialog.getByRole('button', { name: 'Save' }).click();
+  await expect(buttonDialog).toBeHidden();
+
+  await page.getByRole('button', { name: 'View options' }).click();
+  await page.getByRole('menuitem', { name: 'Automations…' }).click();
+  const autoDialog = page.getByRole('dialog');
+  await autoDialog.getByRole('button', { name: 'Add automation' }).click();
+  const rule = autoDialog.getByRole('region', { name: 'Automation 1' });
+  await rule.getByLabel('Watched property').selectOption({ label: 'Status' });
+  await rule.getByLabel('Condition').selectOption({ label: 'changes to' });
+  await rule.getByLabel('Trigger value').selectOption({ label: 'Done' });
+  await rule.getByRole('button', { name: 'Add action' }).click();
+  await rule.getByLabel('Action').selectOption({ label: 'Set to today' });
+  await expect(rule.getByLabel('Property', { exact: true })).toHaveValue(/.+/);
+  await autoDialog.getByRole('button', { name: 'Save' }).click();
+  await expect(autoDialog).toBeHidden();
+
+  const today = await page.evaluate(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const row = page.locator('tr', { hasText: 'Thinking, Fast and Slow' });
+  await expect(row.getByLabel('Date')).not.toHaveValue(today);
+  await row.getByRole('button', { name: 'Finish' }).click();
+  await expect(row.getByText('Done', { exact: true })).toBeVisible();
+  await expect(row.getByLabel('Date')).toHaveValue(today);
+
+  // Both survive a restart.
+  await page.waitForTimeout(600);
+  await page.goto(`/?db=${db}`);
+  await page.getByRole('treeitem', { name: /Projects/ }).getByRole('button', { name: 'Expand' }).click();
+  await page.getByRole('treeitem', { name: /Reading list/ }).click();
+  await expect(page.locator('tr', { hasText: 'The Structure of Scientific Revolutions' }).getByRole('button', { name: 'Finish' })).toBeVisible();
+  await page.getByRole('button', { name: 'View options' }).click();
+  await page.getByRole('menuitem', { name: 'Automations…' }).click();
+  await expect(page.getByRole('dialog').getByRole('region', { name: 'Automation 1' }).getByLabel('Trigger value')).toHaveValue('done');
+});
+
 test('markdown folder: keep a live copy, follow a rename and stop', async ({ page }) => {
   await freshApp(page);
   await onboard(page);

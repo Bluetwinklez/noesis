@@ -15,6 +15,7 @@ const props = [
   P('link', 'url'),
   P('total', 'formula'),
   P('rel', 'relation'),
+  P('mark', 'button'),
 ];
 
 describe('row form', () => {
