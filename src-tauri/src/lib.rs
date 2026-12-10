@@ -1,6 +1,7 @@
 mod db;
 mod files;
 mod mcp;
+mod mdfolder;
 mod net;
 mod recovery;
 mod syncfolder;
@@ -376,6 +377,56 @@ async fn sync_folder_write(state: State<'_, AppState>, request: tauri::ipc::Requ
     syncfolder::write(&sync_root(&state)?, &path, bytes)
 }
 
+// ------------------------------------------------------------ Markdown folder (live copy)
+
+fn md_root(state: &AppState) -> Result<std::path::PathBuf, String> {
+    mdfolder::load_root(&state.data_dir).ok_or_else(|| "No Markdown folder is chosen.".to_string())
+}
+
+/// Shows the native folder dialog; the chosen folder gets a `Noesis Markdown` subfolder that
+/// holds the copy. The path never comes from the WebView. Returns None when the user cancels.
+#[tauri::command]
+async fn md_folder_choose(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let Some(chosen) = app.dialog().file().blocking_pick_folder() else { return Ok(None) };
+    let base = chosen.into_path().map_err(|e| e.to_string())?;
+    if !base.is_absolute() || !base.is_dir() {
+        return Err("the chosen folder is not available".into());
+    }
+    let root = base.join(mdfolder::SUBFOLDER);
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    mdfolder::save_root(&state.data_dir, &root)?;
+    Ok(Some(root.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+fn md_folder_get(state: State<'_, AppState>) -> Option<String> {
+    mdfolder::load_root(&state.data_dir).map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Forgets the folder on this PC; the files in it stay.
+#[tauri::command]
+fn md_folder_forget(state: State<'_, AppState>) -> Result<(), String> {
+    mdfolder::clear_root(&state.data_dir)
+}
+
+#[derive(serde::Deserialize)]
+struct MdWriteMeta {
+    path: String,
+}
+
+#[tauri::command]
+async fn md_folder_write(state: State<'_, AppState>, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let (MdWriteMeta { path }, bytes) = split_binary::<MdWriteMeta>(raw_body(&request)?)?;
+    mdfolder::write(&md_root(&state)?, &path, bytes)
+}
+
+/// Deletes one `.md` file the app wrote earlier and prunes the folders that became empty.
+#[tauri::command]
+async fn md_folder_remove(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    mdfolder::remove(&md_root(&state)?, &path)
+}
+
 // ------------------------------------------------------------ AI connections (MCP)
 
 #[derive(Default)]
@@ -641,6 +692,11 @@ pub fn run() {
             sync_folder_list,
             sync_folder_read,
             sync_folder_write,
+            md_folder_choose,
+            md_folder_get,
+            md_folder_forget,
+            md_folder_write,
+            md_folder_remove,
             fetch_public_url,
             mcp_start,
             mcp_stop,

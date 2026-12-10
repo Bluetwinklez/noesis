@@ -1,5 +1,5 @@
 import { setPdfJsLoader } from '../ingestion/extractors';
-import { appInfo, isTauri } from '../lib/platform';
+import { appInfo, isTauri, previewMarkdownFiles } from '../lib/platform';
 import { openStore } from '../core/store';
 import type { SqlDriver } from '../core/db/driver';
 import { useApp } from './state';
@@ -74,8 +74,10 @@ async function initializeApp(): Promise<void> {
   startReminderLoop();
   startMaintenance();
   void import('./sync').then(({ startSyncLoop }) => startSyncLoop());
+  void import('./markdown-folder').then(({ startMarkdownFolderLoop }) => startMarkdownFolderLoop());
   startUpdateLoop();
   startMcpIfEnabled();
   // Dev-only handle for debugging and e2e diagnostics.
   if (import.meta.env.DEV) (window as unknown as { __noesis: typeof useApp }).__noesis = useApp;
+  if (import.meta.env.DEV && !isTauri()) (window as unknown as { __noesisMarkdownFiles: typeof previewMarkdownFiles }).__noesisMarkdownFiles = previewMarkdownFiles;
 }

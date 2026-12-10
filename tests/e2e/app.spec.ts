@@ -2841,3 +2841,38 @@ test('keyboard shortcuts can be changed, turned off and reset in Settings', asyn
   await page.keyboard.press('Control+Shift+F');
   await expect(page.getByRole('heading', { name: 'Tasks' }).first()).toBeVisible();
 });
+
+test('markdown folder: keep a live copy, follow a rename and stop', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await newPage(page, 'Alpha note');
+  await editor(page).click();
+  await page.keyboard.type('Copied to Markdown');
+  await page.waitForTimeout(800);
+  const mdFiles = () => page.evaluate(() => Object.keys((window as unknown as { __noesisMarkdownFiles(): Record<string, string> }).__noesisMarkdownFiles()).sort());
+  const mdFile = (name: string) => page.evaluate((n) => (window as unknown as { __noesisMarkdownFiles(): Record<string, string> }).__noesisMarkdownFiles()[n], name);
+
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Markdown folder' }).click();
+  await page.getByRole('button', { name: 'Choose folder…' }).click();
+  await expect(page.getByTestId('md-folder')).toContainText('Noesis Markdown');
+  await expect.poll(mdFiles).toContain('Alpha note.md');
+  const count = await page.getByTestId('md-folder-files').innerText();
+  expect(Number(count)).toBe((await mdFiles()).length);
+  expect(await mdFile('Alpha note.md')).toMatch(/^---\nnoesis-id: [\w-]+\ntitle: "Alpha note"\n[\s\S]*# Alpha note\n\nCopied to Markdown\n$/);
+
+  await page.getByRole('treeitem', { name: /Alpha note/ }).click();
+  await page.getByLabel('Page title').fill('Beta note');
+  await page.waitForTimeout(800);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Markdown folder' }).click();
+  await page.getByRole('button', { name: 'Update now' }).click();
+  await expect.poll(mdFiles).toContain('Beta note.md');
+  expect(await mdFiles()).not.toContain('Alpha note.md');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /Stop|Confirm|OK/ }).click();
+  await expect(page.getByRole('button', { name: 'Choose folder…' })).toBeVisible();
+  expect(await mdFiles()).toContain('Beta note.md');
+});

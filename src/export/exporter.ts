@@ -173,13 +173,7 @@ export async function exportWorkspace(
       zip.file(path, '﻿' + (await databaseCsv(repos, p.id)));
       databases++;
     } else {
-      const doc = parseJson<DocNode | null>(p.content_json ?? 'null', null);
-      let md = doc ? htmlToMarkdown(docToHtml(doc)) : '';
-      md = md.replace(/\]\((noesis:\/\/page\/|attachment:)([^)\s]+)\)/g, (m, scheme: string, raw: string) => {
-        const id = scheme === PAGE_LINK_PREFIX ? raw.split('#')[0] : raw;
-        const target = scheme === PAGE_LINK_PREFIX ? pathOf.get(id) : fileOf.get(id);
-        return target ? `](${relLink(dir, target)})` : m;
-      });
+      const md = pageBodyMarkdown(p, dir, pathOf, fileOf);
       const tags = (await repos.pages.pageTags(p.id)).map((t) => t.name);
       const front = [tags.length && `tags: [${tags.map((t) => JSON.stringify(t)).join(', ')}]`].filter(Boolean);
       zip.file(path, `${front.length ? `---\n${front.join('\n')}\n---\n` : ''}# ${p.title || 'Untitled'}\n\n${md.trim()}\n`);
@@ -258,7 +252,23 @@ export async function exportWorkspace(
 }
 
 /** Database rows as CSV: title column first, values as people read them (dates as YYYY-MM-DD). */
-async function databaseCsv(repos: Repos, databaseId: string): Promise<string> {
+/**
+ * A page body as Markdown (the same text the workspace export writes), with links to other
+ * pages and to attachments rewritten to relative paths from `dir` when the target is known.
+ * `<private>` spans stay as they are, like in the export: the files stay on this PC.
+ */
+export function pageBodyMarkdown(p: Pick<Page, 'content_json'>, dir: string, pathOf: Map<string, string>, fileOf: Map<string, string> = new Map()): string {
+  const doc = parseJson<DocNode | null>(p.content_json ?? 'null', null);
+  const md = doc ? htmlToMarkdown(docToHtml(doc)) : '';
+  return md.replace(/\]\((noesis:\/\/page\/|attachment:)([^)\s]+)\)/g, (m, scheme: string, raw: string) => {
+    const id = scheme === PAGE_LINK_PREFIX ? raw.split('#')[0] : raw;
+    const target = scheme === PAGE_LINK_PREFIX ? pathOf.get(id) : fileOf.get(id);
+    return target ? `](${relLink(dir, target)})` : m;
+  });
+}
+
+/** A database as rows of display text, header row first (the cells the CSV export writes). */
+export async function databaseTable(repos: Repos, databaseId: string): Promise<string[][]> {
   const props = await repos.databases.properties(databaseId);
   const rows = await repos.databases.rows(databaseId);
   const related = await repos.databases.relatedData(props);
@@ -288,7 +298,9 @@ async function databaseCsv(repos: Repos, databaseId: string): Promise<string> {
         return String(v);
     }
   };
-  const lines = [ordered.map((p) => csvCell(p.name)).join(',')];
-  for (const r of rows) lines.push(ordered.map((p) => csvCell(cell(p, computedValue(p, r, props, related)))).join(','));
-  return lines.join('\r\n') + '\r\n';
+  return [ordered.map((p) => p.name), ...rows.map((r) => ordered.map((p) => cell(p, computedValue(p, r, props, related))))];
+}
+
+async function databaseCsv(repos: Repos, databaseId: string): Promise<string> {
+  return (await databaseTable(repos, databaseId)).map((line) => line.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }

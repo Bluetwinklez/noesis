@@ -60,7 +60,7 @@ The **timeline** view places rows on their dates; drag a bar to move it, or drag
 
 Press **`Ctrl+Shift+Space`** anywhere in Windows (or use the tray icon) to jot something down. Markdown works, `Ctrl+Enter` saves, and the note lands on your **Inbox** page. From the browser, the **web clipper** extension saves a whole article or just your selection to **Web clips**, with a link back to the source.
 
-Moving in? **Settings → Storage & backups → Import…** reads a Notion export (pages, links, databases from CSV) or an Obsidian vault. Pages export to **PDF**, **Word**, Markdown and HTML, and **Export all…** saves the whole workspace (pages as Markdown folders, databases as CSV, images and files, tasks and sources) as one open `.zip`. Import that zip on another computer to move everything over.
+Moving in? **Settings → Storage & backups → Import…** reads a Notion export (pages, links, databases from CSV) or an Obsidian vault. Pages export to **PDF**, **Word**, Markdown and HTML, and **Export all…** saves the whole workspace (pages as Markdown folders, databases as CSV, images and files, tasks and sources) as one open `.zip`. Import that zip on another computer to move everything over. To keep a **live Markdown copy** of the workspace for Obsidian, search tools or backups, pick a folder in **Settings → Markdown folder**: every page is written as a `.md` file (sub-pages in folders) and updated every minute. The copy is one-way; Noesis stays the original.
 
 ### Connect your AI assistants (MCP)
 

@@ -22,6 +22,7 @@ import {
   SlidersHorizontal,
   Type as TypeIcon,
   ArrowLeftRight,
+  FileText,
 } from 'lucide-react';
 import { DEFAULT_PREFS, repos, useApp, type Prefs } from '../../app/state';
 import { listSavedBackups, readSavedBackup, runAutoBackup } from '../../app/maintenance';
@@ -32,6 +33,7 @@ import { cleanCustomPrompt, MAX_CUSTOM_PROMPTS, MAX_PROMPT_INSTRUCTION, MAX_PROM
 import { activeProvider, apiKeyName, configForProvider, errorMessage, reportError, saveAiConfig, saveLang, savePrefs, setWorkspace } from '../../app/services';
 import { McpSettings } from '../mcp/McpSettings';
 import { SyncSettings } from './SyncSettings';
+import { MarkdownFolderSettings } from './MarkdownFolderSettings';
 import { DuplicatePagesPanel } from './DuplicatePagesPanel';
 import { LinkHealthPanel } from './LinkHealthPanel';
 import { runExportAll, runImport } from '../import/runImport';
@@ -58,6 +60,7 @@ const SECTIONS: { id: string; label: MessageKey; icon: React.ReactNode }[] = [
   { id: 'workspaces', label: 'settings.workspaces', icon: <Layers className="size-4" /> },
   { id: 'storage', label: 'settings.storage', icon: <HardDrive className="size-4" /> },
   { id: 'sync', label: 'settings.sync', icon: <ArrowLeftRight className="size-4" /> },
+  { id: 'markdown-folder', label: 'settings.markdownFolder', icon: <FileText className="size-4" /> },
   { id: 'shortcuts', label: 'settings.shortcuts', icon: <Keyboard className="size-4" /> },
   { id: 'privacy', label: 'settings.privacy', icon: <Shield className="size-4" /> },
   { id: 'notifications', label: 'settings.notifications', icon: <Bell className="size-4" /> },
@@ -97,6 +100,7 @@ export default function SettingsPage({ section }: { section?: string }) {
         {cur === 'workspaces' && <Workspaces />}
         {cur === 'storage' && <Storage />}
         {cur === 'sync' && <SyncSettings />}
+        {cur === 'markdown-folder' && <MarkdownFolderSettings />}
         {cur === 'shortcuts' && <Shortcuts />}
         {cur === 'privacy' && <Privacy />}
         {cur === 'notifications' && <Notifications />}

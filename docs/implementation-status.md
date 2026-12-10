@@ -119,6 +119,15 @@ Security scanning, immutable action references and an English audit were added. 
 - Tests: `tests/unit/sync-folder.test.ts` (6), Rust `syncfolder` tests (3), e2e `sync between PCs`.
 - Not yet tested: a real OneDrive folder on two PCs (Files On-Demand placeholders, slow uploads).
 
+### Markdown folder: live one-way copy (unreleased)
+
+- `src/core/markdown-folder.ts`: pure planning (Windows-safe names, sibling de-duplication, Obsidian folder-note layout capped at 16 levels, incremental plan from a manifest of path + version + content hash, removal limited to manifest paths, front matter with `noesis-id`).
+- `src/app/markdown-folder.ts`: runs every minute and on window blur; bodies come from the Markdown export (`pageBodyMarkdown`, `databaseTable` in `src/export/exporter.ts`); the manifest lives in the `markdown-folder` setting and resets when another folder is chosen.
+- `src-tauri/src/mdfolder.rs` + `md_folder_choose/get/forget/write/remove`: folder only from the native dialog (`<app data>/markdown-folder.json`), `Noesis Markdown` subfolder, strict relative `.md` paths, atomic writes, 16 MB cap, removal of `.md` files only with pruning of empty folders.
+- Settings → Markdown folder: folder, last update, file count, Update now, Stop (files stay).
+- Tests: `tests/unit/markdown-folder.test.ts` (13), Rust `mdfolder` tests (3), e2e `markdown folder`.
+- Limits: one-way (edits in the folder are not read back); attachments and images are not copied (their links stay `attachment:` links); the copy follows the current workspace.
+
 ### Pre-update backup (unreleased)
 
 - Added `backupBeforeUpdate` and `beforeUpdateBackupNeeded` in `src/app/maintenance.ts`, wired through `openStore`'s `beforeMigrate` hook (`src/core/store.ts`, `src/app/boot.ts`, desktop only).
@@ -383,6 +392,7 @@ Security scanning, immutable action references and an English audit were added. 
 | Backup/restore, integrity check, independent corrupt-DB recovery | done | Includes separate "before AI changes" safety snapshots (newest 5, 30-minute per-client cooldown before destructive MCP writes) and "before update" backups taken before migrations whenever the app version or schema changes (newest 5, `src/app/maintenance.ts`, `src/core/store.ts`, `src/core/backup.ts`), restorable from Settings → Storage |
 | Keyring secret storage | done | Linux/Windows backends compiled; Windows Credential Manager not verified on a real Windows host in this session |
 | Cloud sync | in-progress | Sync core phase 1 part 1 (schema v11 change log in `src/core/db/migrations.ts`, merge engine in `src/core/sync/engine.ts`, 25 unit tests in `tests/unit/sync.test.ts`) done; shared-folder transport, encryption and settings panel done (`src/core/sync/folder.ts`, `src/app/sync.ts`); attachments, settings sync, compaction and a two-PC OneDrive test pending; owner chose a shared cloud folder (Option A, `docs/architecture/sync-design.md`) |
+| Markdown folder (live one-way copy) | done | Settings → Markdown folder; `src/core/markdown-folder.ts`, `src/app/markdown-folder.ts`, `src-tauri/src/mdfolder.rs`; Rust path checks verified only by CI on Windows |
 | Quick capture (global shortcut, tray) | done | `Ctrl+Shift+Space` system-wide; notes go to an Inbox page |
 | Close to tray (desktop) | done in code, not verified interactively | Closing the window hides it (Settings → General, default on); tray left click, tray "Open" and a second launch show it again; "Quit" exits for real. Hide/show must be checked on a Windows desktop (CI cannot) |
 | Web clipper (browser extension) | done | `extensions/web-clipper`, MV3; developer-mode install; not in stores |
