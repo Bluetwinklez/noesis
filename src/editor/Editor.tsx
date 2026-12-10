@@ -56,6 +56,7 @@ import {
   Columns2,
   Columns3,
   Columns4,
+  MessageSquarePlus,
 } from 'lucide-react';
 import { Bookmark, Callout, createSuggestionExtension, FileAttachment, imageNodeView, PageMention, type SuggestItem } from './nodes';
 import { cx, MenuList, Popover, promptDialog, type MenuItem } from '../components/ui';
@@ -78,6 +79,7 @@ import { Canvas } from './canvas';
 import { BLOCK_ID_TYPES, BlockId, newBlockId } from './block-id';
 import { pageHref, parsePageHref } from '../core/doc';
 import { Column, Columns } from './columns';
+import { Comment } from './comments';
 
 const lowlight = createLowlight(common);
 
@@ -293,6 +295,7 @@ export function NoteEditor({ pageId, initialContent, onChange, onReady, editable
       BlockId,
       Columns,
       Column,
+      Comment,
       createSuggestionExtension('slashCommand', '/', slashItems(pageId), tr('editor.slash.empty')),
       createSuggestionExtension('pageMentionSuggest', '@', (q) => mentionItems(q, pageId), tr('editor.slash.empty')),
       createSuggestionExtension('wikiLinkSuggest', '[[', (q) => mentionItems(q, pageId), tr('editor.slash.empty')),
@@ -456,6 +459,11 @@ function FormatBubble({ editor }: { editor: TEditor }) {
         {btn(editor.isActive('strike'), t('shortcut.strike'), <Strikethrough className="size-4" />, () => editor.chain().focus().toggleStrike().run())}
         {btn(editor.isActive('code'), `${t('shortcut.code')} (Ctrl+E)`, <Code className="size-4" />, () => editor.chain().focus().toggleCode().run())}
         {btn(editor.isActive('highlight'), t('shortcut.highlight'), <Highlighter className="size-4" />, () => editor.chain().focus().toggleHighlight().run())}
+        {btn(editor.isActive('comment'), t('comment.add'), <MessageSquarePlus className="size-4" />, () => {
+          void promptDialog(t('comment.add'), '', t('comment.addHint')).then((text) => {
+            if (text?.trim()) editor.chain().focus().addComment(text.trim()).run();
+          });
+        })}
         {btn(editor.isActive('link'), `${t('shortcut.link')} (Ctrl+K)`, <Link2 className="size-4" />, () => {
           const prev = String(editor.getAttributes('link').href ?? '');
           void promptDialog(t('editor.link.prompt'), prev || 'https://').then((url) => {

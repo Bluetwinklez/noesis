@@ -2794,3 +2794,29 @@ test('columns put blocks side by side and survive a restart', async ({ page }) =
   await expect(editor(page).locator('[data-type="column"]').nth(0)).toHaveText('Pros of plan A');
   await expect(editor(page).locator('[data-type="column"]').nth(1)).toHaveText('Cons of plan A');
 });
+
+test('comments attach to selected text, are listed under the page, resolve and survive a restart', async ({ page }) => {
+  const db = await freshApp(page);
+  await onboard(page);
+  await newPage(page, 'Draft');
+  await editor(page).click();
+  await page.keyboard.type('The budget needs review');
+  await page.keyboard.press('Shift+ArrowLeft');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowLeft');
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('Ask finance by Friday');
+  await page.getByRole('dialog').getByRole('button', { name: 'OK' }).click();
+  await expect(editor(page).locator('.noesis-comment')).toHaveText('review');
+  const list = page.getByRole('region', { name: 'Comments' });
+  await expect(list).toContainText('Ask finance by Friday');
+  await expect(list).toContainText('“review”');
+  await expect(page.getByText('Saved')).toBeVisible();
+  await page.waitForTimeout(600);
+  await page.goto(`/?db=${db}`);
+  await page.getByRole('treeitem', { name: /Draft/ }).click();
+  const again = page.getByRole('region', { name: 'Comments' });
+  await expect(again).toContainText('Ask finance by Friday');
+  await again.getByRole('button', { name: 'Resolve' }).click();
+  await expect(again).toContainText('Show 1 resolved');
+  await expect(editor(page).locator('.noesis-comment[data-resolved="true"]')).toHaveText('review');
+});

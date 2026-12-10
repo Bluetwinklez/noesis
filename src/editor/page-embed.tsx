@@ -21,6 +21,7 @@ import { Footnote } from './footnote';
 import { Canvas } from './canvas';
 import { BlockId } from './block-id';
 import { Column, Columns } from './columns';
+import { Comment } from './comments';
 
 /**
  * A block that shows another page's content live inside the current page (a
@@ -141,6 +142,7 @@ const READ_ONLY_EXTENSIONS = () => [
   BlockId,
   Columns,
   Column,
+  Comment,
 ];
 
 function EmbeddedContent({ content }: { content: DocNode }) {
