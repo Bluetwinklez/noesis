@@ -1,4 +1,4 @@
-import { SYNC_TABLES_V11, syncTriggerNames as triggerNames, type SyncTable } from '../db/migrations';
+import { SYNC_TABLES_V13, syncTriggerNames as triggerNames, type SyncTable } from '../db/migrations';
 
 export type { SyncTable };
 
@@ -10,14 +10,14 @@ export type { SyncTable };
  * sync on, and nothing is logged while remote changes are being applied (`mode = 'applying'`).
  * Recording happens in the database itself, so writes from the MCP sidecar are captured too.
  *
- * The table list and trigger SQL live in `db/migrations.ts` (`SYNC_TABLES_V11`). A migration that
+ * The table list and trigger SQL live in `db/migrations.ts` (`SYNC_TABLES_V11`, then `SYNC_TABLES_V13`). A migration that
  * adds a column to a synced table defines a new list there, re-creates the triggers with
  * `syncTriggersSql(newList)`, and points `SYNC_TABLES` below at it; the schema test fails until
  * the list matches the real tables.
  */
 
 /** The current synced tables (the list of the latest migration that changed them). */
-export const SYNC_TABLES: SyncTable[] = SYNC_TABLES_V11;
+export const SYNC_TABLES: SyncTable[] = SYNC_TABLES_V13;
 
 /**
  * Tables that deliberately never sync: derived data rebuilt on each PC (search, chunks, links

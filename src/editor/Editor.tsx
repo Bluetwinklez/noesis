@@ -69,6 +69,7 @@ import { publicSelection } from '../core/privacy';
 import { TableOfContents } from './table-of-contents';
 import { PageEmbed } from './page-embed';
 import { Diagram } from './diagram';
+import { matchName } from '../core/aliases';
 import { Footnote } from './footnote';
 import { Canvas } from './canvas';
 
@@ -185,10 +186,14 @@ function slashItems(pageId: string): (q: string) => SuggestItem[] {
 async function mentionItems(query: string, pageId: string): Promise<SuggestItem[]> {
   const pages = await repos().pages.listTree(wsId());
   const q = query.toLocaleLowerCase();
-  const list = pages.filter((p) => p.id !== pageId && (p.title || '').toLocaleLowerCase().includes(q)).slice(0, 8);
+  const list = pages.filter((p) => p.id !== pageId && matchName(p.title, p.aliases, q) !== null).slice(0, 8);
   const items: SuggestItem[] = list.map((p) => ({
     id: p.id,
     title: p.title || tr('common.untitled'),
+    subtitle: (() => {
+      const name = q ? matchName(p.title, p.aliases, q) : null;
+      return name && name !== p.title ? name : undefined;
+    })(),
     icon: <span>{p.icon ?? <FileText className="size-4" />}</span>,
     run: (e, r) =>
       e
@@ -340,6 +345,11 @@ export function NoteEditor({ pageId, initialContent, onChange, onReady, editable
     },
     [pageId],
   );
+
+  // A page can be locked or unlocked while it is open.
+  useEffect(() => {
+    if (editor && !editor.isDestroyed && editor.isEditable !== editable) editor.setEditable(editable);
+  }, [editor, editable]);
 
   useEffect(() => {
     editorRef.current = editor;

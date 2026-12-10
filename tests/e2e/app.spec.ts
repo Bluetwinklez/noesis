@@ -2689,3 +2689,35 @@ test('the local graph shows linked pages around the current page and opens them'
   await graph.getByRole('link', { name: /Leaf page/ }).click();
   await expect(page.getByLabel('Page title')).toHaveValue('Leaf page');
 });
+
+test('a locked page opens read-only, and aliases find the page from @ mentions', async ({ page }) => {
+  const db = await freshApp(page);
+  await onboard(page);
+  await newPage(page, 'New York');
+  await editor(page).click();
+  await page.keyboard.type('City notes');
+  await expect(page.getByText('Saved')).toBeVisible();
+  await page.getByRole('button', { name: 'Page menu' }).click();
+  await page.getByRole('menuitem', { name: 'Aliases…' }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('Gotham, NYC');
+  await page.getByRole('dialog').getByRole('button', { name: 'OK' }).click();
+  await expect(page.getByText('Also called: Gotham, NYC')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Page menu' }).click();
+  await page.getByRole('menuitem', { name: 'Lock page' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Locked' })).toBeVisible();
+  await expect(editor(page)).toHaveAttribute('contenteditable', 'false');
+  await page.waitForTimeout(600);
+  await page.goto(`/?db=${db}`);
+  await page.getByRole('treeitem', { name: /New York/ }).click();
+  await expect(editor(page)).toHaveAttribute('contenteditable', 'false');
+  await page.getByRole('status').filter({ hasText: 'Locked' }).getByRole('button', { name: 'Unlock' }).click();
+  await expect(editor(page)).toHaveAttribute('contenteditable', 'true');
+
+  await newPage(page, 'Trip');
+  await editor(page).click();
+  await page.keyboard.type('Visit @Gotham');
+  await expect(page.getByRole('option', { name: /New York/ }).or(page.getByRole('button', { name: /New York/ })).first()).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(editor(page).locator('[data-type="page-mention"]')).toContainText('New York');
+});

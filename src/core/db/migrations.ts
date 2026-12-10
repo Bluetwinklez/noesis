@@ -80,6 +80,11 @@ export const SYNC_TABLES_V11: SyncTable[] = [
   { name: 'daily_notes', key: ['workspace_id', 'day'], columns: ['workspace_id', 'day', 'page_id'] },
 ];
 
+/** v13: pages gain `is_locked` and `aliases`; everything else as in v11. */
+export const SYNC_TABLES_V13: SyncTable[] = SYNC_TABLES_V11.map((t) =>
+  t.name === 'pages' ? { ...t, columns: [...t.columns, 'is_locked', 'aliases'] } : t,
+);
+
 
 const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
 /** Recording runs while sync is on and while it is paused (paused PCs still keep their changes for later). */
@@ -649,6 +654,16 @@ INSERT INTO db_views_v12(id, database_id, name, type, config_json, sort_order) S
 DROP TABLE db_views;
 ALTER TABLE db_views_v12 RENAME TO db_views;
 ` + syncTriggersSql(SYNC_TABLES_V11.filter((t) => t.name === 'db_views')),
+  },
+  {
+    version: 13,
+    name: 'page_lock_and_aliases',
+    // Locked pages open read-only; aliases (a JSON array of other names) are found by search,
+    // @-mentions and link suggestions. Both sync, so the pages triggers are re-created.
+    sql: `
+ALTER TABLE pages ADD COLUMN is_locked INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE pages ADD COLUMN aliases TEXT NOT NULL DEFAULT '[]';
+` + syncTriggersSql(SYNC_TABLES_V13.filter((t) => t.name === 'pages')),
   },
 ];
 

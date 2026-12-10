@@ -1,6 +1,7 @@
 import type { Database, Executor } from './db/driver';
 import { displayValue } from './repos/databases';
 import { indexUpsert } from './repos/search-index';
+import { pageSearchTitle } from './aliases';
 import type { CellValue, DbProperty, PropertyOptions, PropertyType } from './types';
 import { parseJson } from '../lib/util';
 
@@ -41,6 +42,7 @@ interface PageRow {
   parent_id: string | null;
   title: string;
   content_text: string;
+  aliases: string | null;
 }
 
 interface DbRowRecord {
@@ -198,18 +200,18 @@ export async function rebuildSearchIndex(
     (after, limit) =>
       after === null
         ? db.all<PageRow>(
-            `SELECT rowid AS _rowid, id, workspace_id, parent_id, title, content_text
+            `SELECT rowid AS _rowid, id, workspace_id, parent_id, title, content_text, aliases
              FROM pages WHERE workspace_id = ? AND deleted_at IS NULL AND archived_at IS NULL
              ORDER BY rowid LIMIT ?`,
             [workspaceId, limit],
           )
         : db.all<PageRow>(
-            `SELECT rowid AS _rowid, id, workspace_id, parent_id, title, content_text
+            `SELECT rowid AS _rowid, id, workspace_id, parent_id, title, content_text, aliases
              FROM pages WHERE workspace_id = ? AND deleted_at IS NULL AND archived_at IS NULL AND rowid > ?
              ORDER BY rowid LIMIT ?`,
             [workspaceId, after, limit],
           ),
-    (tx, p) => indexUpsert(tx, 'page', p.id, p.workspace_id, p.parent_id, p.title, p.content_text),
+    (tx, p) => indexUpsert(tx, 'page', p.id, p.workspace_id, p.parent_id, pageSearchTitle(p.title, p.aliases), p.content_text),
   );
 
   const propsByDb = await loadPropsByDatabase(db, workspaceId);
@@ -329,11 +331,11 @@ export async function rebuildSearchIndexInTx(ex: Executor, workspaceId?: string)
 
   const pages = await ex.all<Omit<PageRow, '_rowid'>>(
     workspaceId
-      ? 'SELECT id, workspace_id, parent_id, title, content_text FROM pages WHERE workspace_id = ? AND deleted_at IS NULL AND archived_at IS NULL'
-      : 'SELECT id, workspace_id, parent_id, title, content_text FROM pages WHERE deleted_at IS NULL AND archived_at IS NULL',
+      ? 'SELECT id, workspace_id, parent_id, title, content_text, aliases FROM pages WHERE workspace_id = ? AND deleted_at IS NULL AND archived_at IS NULL'
+      : 'SELECT id, workspace_id, parent_id, title, content_text, aliases FROM pages WHERE deleted_at IS NULL AND archived_at IS NULL',
     params,
   );
-  for (const p of pages) await indexUpsert(ex, 'page', p.id, p.workspace_id, p.parent_id, p.title, p.content_text);
+  for (const p of pages) await indexUpsert(ex, 'page', p.id, p.workspace_id, p.parent_id, pageSearchTitle(p.title, p.aliases), p.content_text);
 
   const propsByDb = await loadPropsByDatabase(ex, workspaceId);
   const rows = await ex.all<Omit<DbRowRecord, '_rowid'>>(
@@ -416,8 +418,8 @@ export interface SearchRefreshTargets {
 export async function refreshSearchIndexFor(ex: Executor, t: SearchRefreshTargets): Promise<void> {
   const databases = new Set(t.databases ?? []);
   for (const id of new Set(t.pages ?? [])) {
-    const p = await ex.get<{ id: string; workspace_id: string; parent_id: string | null; title: string; content_text: string; kind: string; deleted_at: number | null; archived_at: number | null }>(
-      'SELECT id, workspace_id, parent_id, title, content_text, kind, deleted_at, archived_at FROM pages WHERE id = ?',
+    const p = await ex.get<{ id: string; workspace_id: string; parent_id: string | null; title: string; content_text: string; aliases: string | null; kind: string; deleted_at: number | null; archived_at: number | null }>(
+      'SELECT id, workspace_id, parent_id, title, content_text, aliases, kind, deleted_at, archived_at FROM pages WHERE id = ?',
       [id],
     );
     if (!p || p.deleted_at || p.archived_at) {
@@ -425,7 +427,7 @@ export async function refreshSearchIndexFor(ex: Executor, t: SearchRefreshTarget
       await ex.run("DELETE FROM search_index WHERE kind = 'row' AND parent_id = ?", [id]);
       continue;
     }
-    await indexUpsert(ex, 'page', p.id, p.workspace_id, p.parent_id, p.title, p.content_text ?? '');
+    await indexUpsert(ex, 'page', p.id, p.workspace_id, p.parent_id, pageSearchTitle(p.title, p.aliases), p.content_text ?? '');
     if (p.kind === 'database') {
       const counts = await ex.get<{ rows: number; indexed: number }>(
         "SELECT (SELECT COUNT(*) FROM db_rows WHERE database_id = ?) AS rows, (SELECT COUNT(*) FROM search_index WHERE kind = 'row' AND parent_id = ?) AS indexed",
