@@ -1,3 +1,4 @@
+import type { HotkeyAction } from '../core/hotkeys';
 import type { CustomPrompt } from '../ai/custom-prompts';
 import { create } from 'zustand';
 import type { Repos } from '../core/store';
@@ -108,6 +109,8 @@ export interface Prefs {
   mcpPermissions: McpPermissions;
   /** User-defined AI actions shown in the editor's AI menu. */
   aiCustomPrompts: CustomPrompt[];
+  /** App-wide shortcuts changed by the person (action → combo, '' = off). */
+  hotkeys: Partial<Record<HotkeyAction, string>>;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -147,6 +150,7 @@ export const DEFAULT_PREFS: Prefs = {
   mcpAutoApprove: false,
   mcpPermissions: { ...DEFAULT_MCP_PERMISSIONS },
   aiCustomPrompts: [],
+  hotkeys: {},
 };
 
 export interface Toast {

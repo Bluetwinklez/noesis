@@ -21,6 +21,11 @@ Security scanning, immutable action references and an English audit were added. 
 - Select text → **Comment** in the formatting bubble. `src/editor/comments.tsx`: a `comment` mark with id, note, resolved flag and time, stored in the page (so it syncs and is backed up). Commented text is highlighted, the note shows on hover, and a **Comments** list under the page jumps to the text, edits, resolves/reopens and deletes (deleting keeps the text).
 - The note text is searchable. Exports keep the text without the comments (Word comments are not written yet).
 - Tests: `tests/unit/comments.test.ts`, e2e `comments attach to selected text, are listed under the page, resolve and survive a restart`.
+### Custom keyboard shortcuts (unreleased)
+
+- `src/core/hotkeys.ts`: app-wide actions (palette, new page, today, search, sidebar, settings, theme, back, forward, plus graph, tasks and notes without a default) with default combos, layout-independent letter/digit matching, normalisation, conflict detection and `Prefs.hotkeys` overrides (`''` turns a shortcut off).
+- Settings → Keyboard shortcuts records new keys (Ctrl or Alt required, or an F-key), turns shortcuts off, resets them and flags clashes. Quick capture (also system-wide) and editor shortcuts stay fixed and are listed below.
+- Tests: `tests/unit/hotkeys.test.ts`, e2e `keyboard shortcuts can be changed, turned off and reset in Settings`.
 
 ### Local graph (unreleased)
 
