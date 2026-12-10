@@ -10,6 +10,11 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### Template variables (unreleased)
+
+- `src/core/template-vars.ts` (`fillTemplate`, `fillTemplateText`, `formatDate`, `isoWeek`, `titleFromTemplate`): `{{date}}`, `{{date:FORMAT}}` (YYYY, MM, DD, MMMM, dddd, ww…), `{{time}}`, `{{weekday}}`, `{{title}}`, `{{year}}`, `{{month}}`, `{{day}}`, `{{week}}`; English and Turkish names; unknown names stay as written.
+- Applied when creating a page from a template (Notes page) and to daily-note templates, using the note's own day. Template pages show the list of variables under their title.
+- Tests: `tests/unit/template-vars.test.ts`.
 ### Database chart view (unreleased)
 
 - Schema v12 (`chart_view_type`) allows `chart` views and re-creates the `db_views` sync triggers. `src/core/chart.ts` (`chartSeries`, `niceScale`, `donutSlice`) groups filtered rows by a select/status/multi-select/checkbox/date (day, month, year)/text/formula property and counts them or sums/averages/takes min/max of a number, formula or rollup property.

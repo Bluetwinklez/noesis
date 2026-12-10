@@ -1,3 +1,4 @@
+import { fillTemplate, titleFromTemplate } from '../../core/template-vars';
 import { useMemo, useState } from 'react';
 import { FileText, Plus, LayoutTemplate, FileUp } from 'lucide-react';
 import { repos, useApp, wsId } from '../../app/state';
@@ -57,7 +58,12 @@ export default function NotesPage() {
               <Button
                 key={tpl.id}
                 size="sm"
-                onClick={() => void createPage(null, tpl.title.replace(/template|şablon/i, '').trim(), tpl.content_json ? (JSON.parse(tpl.content_json) as DocNode) : null)}
+                onClick={() => {
+                  const date = new Date();
+                  const title = titleFromTemplate(tpl.title, { date, lang });
+                  const content = tpl.content_json ? fillTemplate(JSON.parse(tpl.content_json) as DocNode, { date, title, lang }) : null;
+                  void createPage(null, title, content);
+                }}
               >
                 {tpl.icon ?? '📄'} {tpl.title || t('common.untitled')}
               </Button>

@@ -46,6 +46,8 @@ Import documents, review extracted text, then choose which sources a notebook ca
 
 ![Noesis reading database displayed as a Kanban board](docs/images/database.png)
 
+Save any page as a template; `{{date}}`, `{{date:DD.MM.YYYY}}`, `{{time}}`, `{{weekday}}`, `{{title}}` and `{{week}}` are filled in when you create a page or a daily note from it.
+
 Track projects and reading lists with typed properties, filters, sorting, grouping and saved views. Link databases with two-way relations and summarise linked rows with rollups (count, sum, average, min/max, percent done). Use recurring tasks and subtasks alongside the notes that give them context.
 
 ![Noesis reading list on a timeline: one bar per book on its date](docs/images/timeline.png)
