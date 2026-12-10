@@ -6,6 +6,9 @@
 import {
   AlignmentType,
   BorderStyle,
+  CommentRangeEnd,
+  CommentRangeStart,
+  CommentReference,
   Document,
   ExternalHyperlink,
   FootnoteReferenceRun,
@@ -27,6 +30,7 @@ import type { DocNode } from '../core/doc';
 import { collectFootnotes, numberFootnotes } from './footnote';
 import { flattenColumns } from './columns';
 import { canvasText, normalizeCanvas } from '../core/canvas';
+import { collectComments } from './comments';
 
 export type ImageLoader = (src: string) => Promise<{ bytes: Uint8Array; type: 'png' | 'jpg' | 'gif' | 'bmp'; width: number; height: number } | null>;
 
@@ -61,6 +65,7 @@ function textRuns(nodes: DocNode[] | undefined, extra: Partial<IRunOptions> = {}
       continue;
     }
     if (n.type !== 'text' || !n.text) continue;
+    for (const id of commentMarks.starts.get(n) ?? []) out.push(new CommentRangeStart(id));
     const m = new Set((n.marks ?? []).map((x) => x.type));
     const opts: IRunOptions = {
       text: n.text,
@@ -76,6 +81,7 @@ function textRuns(nodes: DocNode[] | undefined, extra: Partial<IRunOptions> = {}
     if (typeof link === 'string' && /^(https?:|mailto:)/i.test(link)) {
       out.push(new ExternalHyperlink({ link, children: [new TextRun({ ...opts, style: 'Hyperlink' })] }));
     } else out.push(new TextRun(opts));
+    for (const id of commentMarks.ends.get(n) ?? []) out.push(new CommentRangeEnd(id), new TextRun({ children: [new CommentReference(id)] }));
   }
   return out;
 }
@@ -207,13 +213,54 @@ const levels = (format: (typeof LevelFormat)[keyof typeof LevelFormat], text: (i
 /** Word footnote ids of the footnote nodes of the document being exported. */
 let footnoteIds = new WeakMap<DocNode, number>();
 
+interface CommentMarks {
+  /** Word comment ids whose range starts before / ends after a text node. */
+  starts: WeakMap<DocNode, number[]>;
+  ends: WeakMap<DocNode, number[]>;
+}
+let commentMarks: CommentMarks = { starts: new WeakMap(), ends: new WeakMap() };
+
+/**
+ * Open (unresolved) comments become Word comments around the text they belong to. A comment
+ * that covers several pieces of text, even across paragraphs, is one range from its first to
+ * its last piece. Resolved comments are left out, as they are hidden in the page too.
+ */
+export function wordComments(doc: DocNode | null): { marks: CommentMarks; comments: { id: number; text: string; date: Date }[] } {
+  const open = collectComments(doc).filter((c) => !c.resolved);
+  const ids = new Map(open.map((c, i) => [c.id, i]));
+  const first = new Map<number, DocNode>();
+  const last = new Map<number, DocNode>();
+  const walk = (n: DocNode) => {
+    if (n.type === 'text' && n.text) {
+      for (const mark of n.marks ?? []) {
+        const id = mark.type === 'comment' ? ids.get(String(mark.attrs?.id)) : undefined;
+        if (id === undefined) continue;
+        if (!first.has(id)) first.set(id, n);
+        last.set(id, n);
+      }
+    }
+    for (const c of n.content ?? []) walk(c);
+  };
+  if (doc) walk(doc);
+  const marks: CommentMarks = { starts: new WeakMap(), ends: new WeakMap() };
+  const add = (map: WeakMap<DocNode, number[]>, n: DocNode, id: number) => map.set(n, [...(map.get(n) ?? []), id]);
+  for (const [id, n] of first) add(marks.starts, n, id);
+  for (const [id, n] of last) add(marks.ends, n, id);
+  return { marks, comments: open.map((c, i) => ({ id: i, text: c.text, date: new Date(c.created || Date.now()) })) };
+}
+
 export async function docToDocx(title: string, doc: DocNode | null, loadImage: ImageLoader = async () => null): Promise<Uint8Array> {
   footnoteIds = numberFootnotes(doc);
   const notes = collectFootnotes(doc);
+  const word = wordComments(doc);
+  commentMarks = word.marks;
   const body = await blocks(doc?.content, { loadImage, listLevel: 0, listKind: null });
   const file = new Document({
     title,
     creator: 'Noesis',
+    comments: {
+      children: word.comments.map((c) => ({ id: c.id, author: 'Noesis', initials: 'N', date: c.date, children: [new Paragraph({ children: [new TextRun(c.text)] })] })),
+    },
     footnotes: Object.fromEntries(notes.map((text, i) => [i + 1, { children: [new Paragraph({ children: [new TextRun(text)] })] }])),
     styles: { default: { document: { run: { font: 'Segoe UI', size: 22 } } } },
     numbering: {
