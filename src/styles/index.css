@@ -597,3 +597,15 @@ button {
     display: block;
   }
 }
+
+/* Commented text. Resolved comments keep their mark but lose the highlight. */
+.noesis-editor .noesis-comment {
+  background: color-mix(in srgb, #f59e0b 22%, transparent);
+  border-bottom: 2px solid color-mix(in srgb, #f59e0b 70%, transparent);
+  cursor: help;
+}
+.noesis-editor .noesis-comment[data-resolved='true'] {
+  background: none;
+  border-bottom: none;
+  cursor: text;
+}

@@ -42,6 +42,7 @@ import { LocalGraph } from '../graph/LocalGraph';
 import { aliasesFromText, parseAliases } from '../../core/aliases';
 import { flushPageWrites } from '../../app/pendingWrites';
 import { blockHighlightKey } from '../../editor/block-id';
+import { CommentList } from '../../editor/comments';
 import { htmlToMarkdown, markdownToHtml, printHtml, standaloneHtml } from '../../editor/markdown';
 import { FootnoteList, withFootnotes } from '../../editor/footnote';
 import { pickFiles, saveFile } from '../../lib/platform';
@@ -318,6 +319,7 @@ export function PageView({ id }: { id: string }) {
               }}
             />
             <FootnoteList editor={readyEditor} />
+            <CommentList editor={readyEditor} />
           </div>
         )}
         <SubPages pageId={id} />

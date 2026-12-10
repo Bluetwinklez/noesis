@@ -58,10 +58,16 @@ export interface DocExtract {
 export function extractDoc(doc: DocNode | null | undefined): DocExtract {
   const parts: string[] = [];
   const links = new Set<string>();
+  const comments = new Set<string>();
   const walk = (node: DocNode) => {
     if (node.type === 'text' && node.text) {
       parts.push(node.text);
       for (const m of node.marks ?? []) {
+        // A comment's note is searchable once, after the first stretch of text it covers.
+        if (m.type === 'comment' && typeof m.attrs?.id === 'string' && !comments.has(m.attrs.id)) {
+          comments.add(m.attrs.id);
+          if (m.attrs.text) parts.push(` (${String(m.attrs.text)})`);
+        }
         const href = m.type === 'link' ? String(m.attrs?.href ?? '') : '';
         const target = parsePageHref(href);
         if (target) links.add(target.id);
