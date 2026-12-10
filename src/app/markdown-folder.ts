@@ -10,6 +10,7 @@ import { useApp } from './state';
 import { markdownFolder } from '../lib/platform';
 import { contentHash, dirOf, emptyManifest, markdownTable, mirrorFile, planRun, type MirrorManifest, type MirrorPage } from '../core/markdown-folder';
 import type { Repos } from '../core/store';
+import type { Page } from '../core/types';
 
 export const MARKDOWN_FOLDER_KEY = 'markdown-folder';
 const ROUND_MS = 60_000;
@@ -48,7 +49,11 @@ export async function refreshMarkdownFolderState() {
 }
 
 async function workspacePages(r: Repos, workspaceId: string) {
-  const pages = await r.pages.listAllLive(workspaceId);
+  // Metadata only (the same pages as listAllLive); bodies load just for pages being written.
+  const pages = await r.db.all<Pick<Page, 'id' | 'parent_id' | 'kind' | 'title' | 'updated_at'>>(
+    'SELECT id, parent_id, kind, title, updated_at FROM pages WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY sort_order, created_at',
+    [workspaceId],
+  );
   const tags = new Map<string, string[]>();
   for (const t of await r.db.all<{ page_id: string; name: string }>(
     'SELECT pt.page_id, t.name FROM page_tags pt JOIN tags t ON t.id = pt.tag_id WHERE t.workspace_id = ? ORDER BY t.name',
@@ -98,7 +103,10 @@ export function updateMarkdownFolder(): Promise<void> {
       // Write first, then remove: a run that stops halfway leaves an extra file, never a missing one.
       for (const job of plan.render) {
         const page = byId.get(job.id)!;
-        const body = page.kind === 'database' ? markdownTable(await databaseTable(r, page.id)) : pageBodyMarkdown(page, dirOf(job.path), plan.paths);
+        const body =
+          page.kind === 'database'
+            ? markdownTable(await databaseTable(r, page.id))
+            : pageBodyMarkdown((await r.db.get<Pick<Page, 'content_json'>>('SELECT content_json FROM pages WHERE id = ?', [page.id])) ?? { content_json: null }, dirOf(job.path), plan.paths);
         const text = mirrorFile(page, body, tags.get(page.id));
         const hash = contentHash(text);
         const prev = manifest.files[job.id];
