@@ -57,7 +57,9 @@ describe('columns in exports', () => {
     const html = docToHtml(doc);
     expect(html).toContain('data-type="columns"');
     expect(html).toMatch(/--noesis-cols: ?2/);
-    expect(htmlToDoc(html)).toEqual(doc);
+    // Block references give every paragraph a `blockId` attribute (null until linked).
+    const withoutNullAttrs = (value: unknown): unknown => JSON.parse(JSON.stringify(value, (k, v) => (k === 'attrs' && v && Object.values(v).every((x) => x === null) ? undefined : v)));
+    expect(withoutNullAttrs(htmlToDoc(html))).toEqual(doc);
     const md = htmlToMarkdown(html);
     expect(md.indexOf('Left side')).toBeLessThan(md.indexOf('Right side'));
     expect(flattenColumns(doc.content![0]).length).toBe(2);
