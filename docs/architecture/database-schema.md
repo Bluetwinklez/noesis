@@ -27,6 +27,7 @@ Current schema version is **11** (`LATEST_VERSION` in `src/core/db/migrations.ts
 | v10 | `agent_activity_open_actions` | Rebuilt `agent_activity` (and its indexes) to replace the fixed enum `CHECK` on `action` with `CHECK (length(action) BETWEEN 1 AND 64)` so new MCP actions no longer require a table-rebuilding migration; allowed values are enforced in `AgentActivityRepo.record` (`AGENT_ACTIONS`). |
 | v11 | `sync_change_log` | Added per-PC sync tables (`sync_meta`, `sync_clock`, `sync_ops`, `sync_versions`, `sync_aliases`, `sync_peers`) and insert/delete/per-column update triggers for the 16 synced tables (`SYNC_TABLES_V11`). Triggers record while `sync_meta.mode IN ('on', 'paused')` and stay idle while `'off'` or `'applying'`. |
 | v12 | `chart_view_type` | Rebuilt `db_views` to add `'chart'` to the `type` `CHECK` constraint and re-created the `db_views` sync triggers dropped with the old table. |
+| v13 | `page_lock_and_aliases` | Added `pages.is_locked` (0/1) and `pages.aliases` (JSON array of other names) and re-created the `pages` sync triggers for the new columns (`SYNC_TABLES_V13`). |
 
 ## Tables
 
@@ -105,9 +106,9 @@ Migration v11 installs `sync_<table>_ins`, `sync_<table>_del`, and per-column `s
 - Map column: `db_rows.values_json` logs one op per changed JSON key (`values_json/<key>`) so concurrent edits to different cells in the same row merge cleanly.
 - Tables not synced: `schema_migrations`, `page_snapshots`, `page_links`, `recents`, `source_chunks`, `chunks_fts`, `semantic_links`, `settings`, `search_index`, `agent_activity`, and the six `sync_*` tables.
 
-## Current DDL (v12)
+## Current DDL (v13)
 
-The statements below reflect the effective schema after applying migrations v1 through v12 in `src/core/db/migrations.ts` (excluding the generated `sync_*` triggers, which are produced by `syncTriggersSql(SYNC_TABLES_V11)`).
+The statements below reflect the effective schema after applying migrations v1 through v13 in `src/core/db/migrations.ts` (excluding the generated `sync_*` triggers, which are produced by `syncTriggersSql(SYNC_TABLES_V11)`).
 
 ```sql
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -137,6 +138,9 @@ CREATE TABLE pages (
   is_favorite INTEGER NOT NULL DEFAULT 0,
   is_pinned INTEGER NOT NULL DEFAULT 0,
   is_template INTEGER NOT NULL DEFAULT 0,
+  -- v13 (added with ALTER TABLE, so they follow the other columns in the real table)
+  is_locked INTEGER NOT NULL DEFAULT 0,
+  aliases TEXT NOT NULL DEFAULT '[]',
   archived_at INTEGER,
   deleted_at INTEGER,
   sort_order REAL NOT NULL DEFAULT 0,

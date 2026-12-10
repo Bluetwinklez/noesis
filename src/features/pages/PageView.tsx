@@ -15,6 +15,9 @@ import {
   Smile,
   Sparkles,
   Star,
+  Lock,
+  Unlock,
+  Tags as AliasIcon,
   Tag as TagIcon,
   Trash2,
   Upload,
@@ -36,6 +39,8 @@ import { useSaveStatus } from '../../components/shell/TopBar';
 import { createPage, toggleFavorite, togglePinned, trashPage } from '../actions';
 import { Presentation } from './Presentation';
 import { LocalGraph } from '../graph/LocalGraph';
+import { aliasesFromText, parseAliases } from '../../core/aliases';
+import { flushPageWrites } from '../../app/pendingWrites';
 import { htmlToMarkdown, markdownToHtml, printHtml, standaloneHtml } from '../../editor/markdown';
 import { FootnoteList, withFootnotes } from '../../editor/footnote';
 import { pickFiles, saveFile } from '../../lib/platform';
@@ -238,7 +243,7 @@ export function PageView({ id }: { id: string }) {
           value={title}
           placeholder={t('page.untitled')}
           rows={1}
-          readOnly={!!page.deleted_at}
+          readOnly={!!page.deleted_at || !!page.is_locked}
           onChange={(e) => {
             setTitle(e.target.value);
             saveTitle(e.target.value);
@@ -260,6 +265,25 @@ export function PageView({ id }: { id: string }) {
           />
         )}
         {page.is_template ? <p className="mt-1 text-xs text-muted">{t('page.templateHint')}</p> : null}
+        {page.is_locked ? (
+          <p className="mt-1 flex items-center gap-1.5 text-xs text-muted" role="status">
+            <Lock className="size-3.5" /> {t('page.lockedNotice')}
+            <button
+              className="ml-1 rounded px-1.5 py-0.5 text-accent hover:bg-hover"
+              onClick={async () => {
+                await repos().pages.updateMeta(page.id, { is_locked: 0 });
+                useApp.getState().bump();
+              }}
+            >
+              {t('page.unlock')}
+            </button>
+          </p>
+        ) : null}
+        {parseAliases(page.aliases).length ? (
+          <p className="mt-1 text-xs text-muted">
+            {t('page.aliasesShown', { names: parseAliases(page.aliases).join(', ') })}
+          </p>
+        ) : null}
         <TagRow pageId={id} title={title} getDoc={() => (editorRef.current?.getJSON() as DocNode | undefined) ?? initial} />
         {page.kind === 'page' && <div className="mt-2"><Button size="sm" onClick={() => setTocOpen((open) => !open)}>{t('toc.title')}</Button>{tocOpen && readyEditor && <aside className="my-2 rounded-lg border border-line bg-elevated p-3 lg:float-right lg:ml-4 lg:w-52"><HeadingList editor={readyEditor} /></aside>}</div>}
         {page.kind === 'database' ? (
@@ -273,7 +297,7 @@ export function PageView({ id }: { id: string }) {
               pageId={id}
               initialContent={initial}
               onChange={onChange}
-              editable={!page.deleted_at}
+              editable={!page.deleted_at && !page.is_locked}
               onReady={(e) => {
                 editorRef.current = e;
                 setReadyEditor(e);
@@ -528,6 +552,27 @@ function PageHeaderBar({
     { separator: true, label: '' },
     { label: t('page.history'), icon: <History className="size-3.5" />, onSelect: () => setHistoryOpen(true) },
     { label: t('page.moveTo'), icon: <FolderInput className="size-3.5" />, onSelect: () => setMoveOpen(true) },
+    {
+      label: page.is_locked ? t('page.unlock') : t('page.lock'),
+      icon: page.is_locked ? <Unlock className="size-3.5" /> : <Lock className="size-3.5" />,
+      disabled: !!page.deleted_at,
+      onSelect: async () => {
+        await flushPageWrites(page.id);
+        await repos().pages.updateMeta(page.id, { is_locked: page.is_locked ? 0 : 1 });
+        bump();
+      },
+    },
+    {
+      label: t('page.aliases'),
+      icon: <AliasIcon className="size-3.5" />,
+      disabled: !!page.deleted_at,
+      onSelect: async () => {
+        const text = await promptDialog(t('page.aliases'), parseAliases(page.aliases).join(', '), t('page.aliasesHint'));
+        if (text === null) return;
+        await repos().pages.updateMeta(page.id, { aliases: aliasesFromText(text, page.title) });
+        bump();
+      },
+    },
     {
       label: page.is_template ? `✓ ${t('page.saveAsTemplate')}` : t('page.saveAsTemplate'),
       icon: <LayoutTemplate className="size-3.5" />,

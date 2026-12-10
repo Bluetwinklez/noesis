@@ -19,6 +19,10 @@ export interface PageMeta {
   is_favorite: number;
   is_pinned: number;
   is_template: number;
+  /** 1 = opens read-only. */
+  is_locked: number;
+  /** JSON array of other names for the page. */
+  aliases: string;
   archived_at: number | null;
   deleted_at: number | null;
   sort_order: number;

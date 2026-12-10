@@ -8,11 +8,12 @@ import { redactDoc } from '../privacy';
 import type { Page, PageMeta, Tag, Workspace } from '../types';
 import { now, parseJson, uid } from '../../lib/util';
 import { indexRemove, indexUpsert } from './search-index';
+import { pageSearchTitle, parseAliases } from '../aliases';
 
 export type { MergePagesOptions, MergePagesResult };
 
 const META_COLS =
-  'id, workspace_id, parent_id, kind, title, icon, cover, is_favorite, is_pinned, is_template, archived_at, deleted_at, sort_order, created_at, updated_at';
+  'id, workspace_id, parent_id, kind, title, icon, cover, is_favorite, is_pinned, is_template, is_locked, aliases, archived_at, deleted_at, sort_order, created_at, updated_at';
 
 const SNAPSHOT_INTERVAL_MS = 5 * 60 * 1000;
 const SNAPSHOTS_KEPT = 20;
@@ -127,6 +128,8 @@ export class PageRepo {
       is_favorite: 0,
       is_pinned: 0,
       is_template: input.isTemplate ? 1 : 0,
+      is_locked: 0,
+      aliases: '[]',
       archived_at: null,
       deleted_at: null,
       sort_order: (max?.m ?? 0) + 1,
@@ -227,7 +230,7 @@ export class PageRepo {
 
   async updateMeta(
     id: string,
-    patch: Partial<Pick<PageMeta, 'title' | 'icon' | 'cover' | 'is_favorite' | 'is_pinned' | 'is_template'>>,
+    patch: Partial<Pick<PageMeta, 'title' | 'icon' | 'cover' | 'is_favorite' | 'is_pinned' | 'is_template' | 'is_locked' | 'aliases'>>,
   ) {
     const fields = Object.keys(patch) as (keyof typeof patch)[];
     if (!fields.length) return;
@@ -238,7 +241,7 @@ export class PageRepo {
         now(),
         id,
       ]);
-      if ('title' in patch) await this.reindex(tx, id);
+      if ('title' in patch || 'aliases' in patch) await this.reindex(tx, id);
     });
   }
 
@@ -252,6 +255,7 @@ export class PageRepo {
     await this.db.transaction(async (tx) => {
       const cur = await tx.get<Page>('SELECT * FROM pages WHERE id = ?', [id]);
       if (!cur) throw new Error('Page no longer exists');
+      if (cur.is_locked) throw new Error('This page is locked. Unlock it to make changes.');
       const t = now();
       await tx.run(
         'UPDATE pages SET content_json = ?, content_text = ?, title = COALESCE(?, title), updated_at = ? WHERE id = ?',
@@ -276,7 +280,7 @@ export class PageRepo {
       }
       await this.syncLinks(tx, id, linkedPageIds);
       if (cur.deleted_at || cur.archived_at) await indexRemove(tx, 'page', id);
-      else await indexUpsert(tx, 'page', id, cur.workspace_id, cur.parent_id, title ?? cur.title, text);
+      else await indexUpsert(tx, 'page', id, cur.workspace_id, cur.parent_id, pageSearchTitle(title ?? cur.title, cur.aliases), text);
     });
   }
 
@@ -303,7 +307,7 @@ export class PageRepo {
     const p = await tx.get<Page>('SELECT * FROM pages WHERE id = ?', [id]);
     if (!p) return;
     if (p.deleted_at || p.archived_at) await indexRemove(tx, 'page', id);
-    else await indexUpsert(tx, 'page', id, p.workspace_id, p.parent_id, p.title, p.content_text);
+    else await indexUpsert(tx, 'page', id, p.workspace_id, p.parent_id, pageSearchTitle(p.title, p.aliases), p.content_text);
   }
 
   backlinks(id: string) {
@@ -515,7 +519,7 @@ export class PageRepo {
       ]);
       await this.syncLinks(tx, targetId, targetLinks);
       if (target.archived_at) await indexRemove(tx, 'page', targetId);
-      else await indexUpsert(tx, 'page', targetId, target.workspace_id, target.parent_id, target.title, mergedText);
+      else await indexUpsert(tx, 'page', targetId, target.workspace_id, target.parent_id, pageSearchTitle(target.title, target.aliases), mergedText);
 
       // 3. Re-point internal links in all other live pages in the workspace (bodies and page_links).
       const ph = uniqueSourceIds.map(() => '?').join(',');
@@ -550,7 +554,7 @@ export class PageRepo {
         ]);
         await this.syncLinks(tx, p.id, linkedPageIds);
         if (p.archived_at) await indexRemove(tx, 'page', p.id);
-        else await indexUpsert(tx, 'page', p.id, p.workspace_id, p.parent_id, p.title, text);
+        else await indexUpsert(tx, 'page', p.id, p.workspace_id, p.parent_id, pageSearchTitle(p.title, p.aliases), text);
         redirectedPages++;
         redirectedLinks += count;
       }
@@ -597,7 +601,7 @@ export class PageRepo {
             child.id,
           ]);
           if (child.archived_at) await indexRemove(tx, 'page', child.id);
-          else await indexUpsert(tx, 'page', child.id, child.workspace_id, targetId, child.title, child.content_text);
+          else await indexUpsert(tx, 'page', child.id, child.workspace_id, targetId, pageSearchTitle(child.title, child.aliases), child.content_text);
           movedSubpageCount++;
         }
       }
@@ -799,12 +803,12 @@ ${row.content_text}` })),
   /** Refresh titles on demand and reuse the index while the workspace titles are unchanged. */
   async linkTitleIndex(pageId: string): Promise<LinkTitleIndex> {
     const candidates = await this.db.all<LinkCandidate>(
-      `SELECT id, title FROM pages
+      `SELECT id, title, aliases FROM pages
         WHERE workspace_id = (SELECT workspace_id FROM pages WHERE id = ? AND deleted_at IS NULL)
           AND deleted_at IS NULL AND archived_at IS NULL AND is_template = 0
         ORDER BY id`,
       [pageId],
-    );
+    ).then((rows) => (rows as (LinkCandidate & { aliases: string | null })[]).flatMap(({ id, title, aliases }) => [{ id, title }, ...parseAliases(aliases).map((a) => ({ id, title: a }))]));
     const cached = this.linkIndexCache;
     if (cached?.candidates.length === candidates.length && candidates.every(({ id, title }, i) =>
       id === cached.candidates[i].id && title === cached.candidates[i].title)) return cached.index;

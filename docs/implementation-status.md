@@ -10,6 +10,12 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### Page lock and aliases (unreleased)
+
+- Schema v13 (`page_lock_and_aliases`): `pages.is_locked` and `pages.aliases` (JSON array), both synced (`SYNC_TABLES_V13`, pages triggers re-created).
+- Page menu → **Lock page** / **Unlock**: a locked page opens read-only (title and body), shows a notice with an Unlock button, and `PageRepo.saveContent` refuses changes (also for MCP writes) until it is unlocked. Pending autosaves are flushed before locking.
+- Page menu → **Aliases…**: other names for the page (`src/core/aliases.ts`). They are part of the page's search-index title, `@` and `[[` suggestions match them, and link suggestions find unlinked mentions of any alias (one suggestion per page).
+- Tests: `tests/unit/page-lock-aliases.test.ts` (helpers, lock refusal, search and link suggestions by alias, sync to a second PC), e2e `a locked page opens read-only, and aliases find the page from @ mentions`.
 ### Local graph (unreleased)
 
 - Each page has a collapsible **Local graph** under its backlinks (`src/features/graph/LocalGraph.tsx`): the page in the middle, pages it links to or is linked from on a ring around it, optionally a second ring two steps away, parent/sub-page lines dashed and optional. Click a page to open it. Data is loaded only when opened.
