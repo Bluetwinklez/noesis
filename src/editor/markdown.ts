@@ -107,6 +107,8 @@ function escapeAttr(s: string) {
 }
 
 let td: TurndownService | null = null;
+/** Footnotes met during the current conversion (turndown rules run in document order). */
+let footnotes: string[] = [];
 function turndown(): TurndownService {
   if (td) return td;
   td = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-', emDelimiter: '*' });
@@ -151,6 +153,17 @@ function turndown(): TurndownService {
 ` : '';
     },
   });
+  td.addRule('footnote', {
+    filter: (n) => n.nodeName === 'SUP' && (n as HTMLElement).getAttribute('data-type') === 'footnote',
+    replacement: (_c, n) => {
+      footnotes.push(((n as HTMLElement).getAttribute('data-text') ?? '').replace(/\s+/g, ' ').trim());
+      return `[^${footnotes.length}]`;
+    },
+  });
+  td.addRule('footnoteList', {
+    filter: (n) => (n as HTMLElement).getAttribute?.('data-type') === 'footnotes',
+    replacement: () => '',
+  });
   td.addRule('bookmark', {
     filter: (n) => (n as HTMLElement).getAttribute?.('data-type') === 'bookmark',
     replacement: (content, n) => `\n[${content || (n as HTMLElement).getAttribute('data-url')}](${(n as HTMLElement).getAttribute('data-url')})\n`,
@@ -163,7 +176,11 @@ function turndown(): TurndownService {
 }
 
 export function htmlToMarkdown(html: string): string {
-  return turndown().turndown(html).replace(/\n{3,}/g, '\n\n').trim() + '\n';
+  footnotes = [];
+  let md = turndown().turndown(html).replace(/\n{3,}/g, '\n\n').trim() + '\n';
+  if (footnotes.length) md += '\n' + footnotes.map((t, i) => `[^${i + 1}]: ${t}`).join('\n') + '\n';
+  footnotes = [];
+  return md;
 }
 
 export function standaloneHtml(title: string, bodyHtml: string): string {

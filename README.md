@@ -27,7 +27,7 @@ Your workspace lives on your computer. Notes, databases, tasks and local search 
 | --- | --- |
 | Rich-text blocks, slash commands, Markdown paste, drag handles and live page embeds | Collect PDFs, DOCX, Markdown, text, HTML, CSV and web sources |
 | Nested pages, workspaces, daily notes, tabs/split view, tags (with offline suggestions) and backlinks | Select the sources each notebook should use |
-| Tables, code, math, diagrams (Mermaid), checklists, callouts, images and attachments | Ask questions with streamed answers and source references |
+| Tables, code, math, diagrams (Mermaid), footnotes, checklists, callouts, images and attachments | Ask questions with streamed answers and source references |
 | Autosave, page history, trash and restore | Generate summaries, study guides, mind maps, spaced-repetition flashcards, quizzes and weekly digests |
 | Databases with table, board, calendar, timeline, list, gallery and chart views | Preview AI writing changes and custom AI prompts before applying them |
 | Two-way relations, rollups and formulas | Read images and scanned PDFs with offline OCR (English, Turkish) |
@@ -138,6 +138,7 @@ See [AI configuration](docs/ai-configuration.md) and [privacy & security](docs/s
 | `Ctrl+Shift+Space` | Quick note (system-wide in the desktop app) |
 | `Ctrl+Alt+N` | Create a page |
 | `Ctrl+Alt+D` | Open or create today's daily note |
+| `Ctrl+Alt+F` | Insert a footnote |
 | `Ctrl+Shift+F` | Open search |
 | `Ctrl+,` | Open settings |
 | `Ctrl+\` | Toggle the sidebar |

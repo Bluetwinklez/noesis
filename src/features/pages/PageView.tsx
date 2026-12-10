@@ -34,6 +34,7 @@ import { debounce, relativeTime } from '../../lib/util';
 import { useSaveStatus } from '../../components/shell/TopBar';
 import { createPage, toggleFavorite, togglePinned, trashPage } from '../actions';
 import { htmlToMarkdown, markdownToHtml, printHtml, standaloneHtml } from '../../editor/markdown';
+import { FootnoteList, withFootnotes } from '../../editor/footnote';
 import { pickFiles, saveFile } from '../../lib/platform';
 import { exportDocx, exportPdf } from './exportDocx';
 import { providerWithConsent, reportError } from '../../app/services';
@@ -276,6 +277,7 @@ export function PageView({ id }: { id: string }) {
                 if (!title && !initial) setTimeout(() => document.querySelector<HTMLTextAreaElement>('textarea[data-page-title]')?.focus(), 30);
               }}
             />
+            <FootnoteList editor={readyEditor} />
           </div>
         )}
         <SubPages pageId={id} />
@@ -487,7 +489,7 @@ function PageHeaderBar({
       : []),
     { separator: true, label: '' },
     { label: t('page.exportMd'), icon: <Download className="size-3.5" />, disabled: page.kind !== 'page', onSelect: () => void saveFile(`${name}.md`, `# ${name}\n\n${htmlToMarkdown(html())}`, [{ name: 'Markdown', extensions: ['md'] }]).catch(reportError) },
-    { label: t('page.exportHtml'), icon: <Download className="size-3.5" />, disabled: page.kind !== 'page', onSelect: () => void saveFile(`${name}.html`, standaloneHtml(name, html()), [{ name: 'HTML', extensions: ['html'] }]).catch(reportError) },
+    { label: t('page.exportHtml'), icon: <Download className="size-3.5" />, disabled: page.kind !== 'page', onSelect: () => void saveFile(`${name}.html`, standaloneHtml(name, withFootnotes(html())), [{ name: 'HTML', extensions: ['html'] }]).catch(reportError) },
     {
       label: t('page.exportDocx'),
       icon: <Download className="size-3.5" />,
@@ -500,7 +502,7 @@ function PageHeaderBar({
       disabled: page.kind !== 'page',
       onSelect: () => void exportPdf(name, (editorRef.current?.getJSON() ?? null) as DocNode).catch(reportError),
     },
-    { label: t('page.print'), icon: <Printer className="size-3.5" />, disabled: page.kind !== 'page', onSelect: () => printHtml(standaloneHtml(name, html())) },
+    { label: t('page.print'), icon: <Printer className="size-3.5" />, disabled: page.kind !== 'page', onSelect: () => printHtml(standaloneHtml(name, withFootnotes(html()))) },
     {
       label: t('page.importMd'),
       icon: <Upload className="size-3.5" />,

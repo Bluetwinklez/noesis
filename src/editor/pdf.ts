@@ -6,6 +6,10 @@
  */
 import type { DocNode } from '../core/doc';
 import type { ImageLoader } from './docx';
+import { collectFootnotes, numberFootnotes } from './footnote';
+
+/** Numbers of the footnote nodes of the document being exported. */
+let footnoteNumbers = new WeakMap<DocNode, number>();
 
 // Minimal shapes of pdfmake's document definition (we only build plain objects).
 type Content = string | Record<string, unknown> | Content[];
@@ -18,6 +22,7 @@ function runs(nodes: DocNode[] | undefined, extra: Record<string, unknown> = {})
   const out: Content[] = [];
   for (const n of nodes ?? []) {
     if (n.type === 'hardBreak') out.push({ text: '\n' });
+    else if (n.type === 'footnote') out.push({ text: String(footnoteNumbers.get(n) ?? '*'), sup: true, color: '#5B5BD6' });
     else if (n.type === 'pageMention') out.push({ text: `@${String(n.attrs?.label ?? 'page')}`, color: '#5B5BD6', ...extra });
     else if (n.type === 'inlineMath') out.push({ text: String(n.attrs?.latex ?? ''), color: '#555555', ...extra });
     else if (n.type === 'text' && n.text) {
@@ -160,13 +165,19 @@ function base64(bytes: Uint8Array): string {
 
 /** The pdfmake document definition (pure, so it is unit-tested directly). */
 export async function docToPdfDefinition(title: string, doc: DocNode | null, loadImage: ImageLoader = async () => null) {
+  footnoteNumbers = numberFootnotes(doc);
+  const notes = collectFootnotes(doc);
+  const body = await blocks(doc?.content, loadImage);
+  const noteList = notes.length
+    ? [{ canvas: [{ type: 'line', x1: 0, y1: 0, x2: 160, y2: 0, lineWidth: 0.5, lineColor: LINE }], margin: [0, 12, 0, 6] }, { ol: notes.map((t) => ({ text: t, fontSize: 9 })), margin: [0, 0, 0, 6] }]
+    : [];
   return {
     info: { title, creator: 'Noesis' },
     pageSize: 'A4',
     pageMargins: [50, 50, 50, 56],
     defaultStyle: { font: 'Roboto', fontSize: 10.5, lineHeight: 1.3, color: '#1F1E1C' },
     footer: (page: number, pages: number) => ({ text: `${page} / ${pages}`, alignment: 'center', fontSize: 8, color: '#999999', margin: [0, 20, 0, 0] }),
-    content: [{ text: title || 'Untitled', fontSize: 26, bold: true, margin: [0, 0, 0, 14] }, ...(await blocks(doc?.content, loadImage))],
+    content: [{ text: title || 'Untitled', fontSize: 26, bold: true, margin: [0, 0, 0, 14] }, ...body, ...noteList],
   };
 }
 
