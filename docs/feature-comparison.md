@@ -1,6 +1,6 @@
 # Feature comparison: Noesis and the tools it stands in for
 
-Last checked against the code: 2026-12-10 (`main` after #96).
+Last checked against the code: 2026-12-10 (`main` after #106).
 
 Noesis combines a block editor with databases (the Notion use case), a linked local knowledge base (the Obsidian use case) and source-grounded research notebooks (the NotebookLM use case). This table compares features by **what Noesis's code actually does**, not by marketing claims. Features of the other products are described in our own words from their public documentation; Noesis contains no code, assets or wording from them.
 
@@ -20,13 +20,13 @@ Legend: ✅ Noesis has it · 🟡 partial · ❌ missing · ➕ Noesis goes furt
 | Table of contents block | ✅ | |
 | Nested pages, sub-page blocks, `@` page mentions | ✅ | |
 | Page icon and cover | ✅ | |
-| Templates (save page as template, new page from template, daily-note template) | ✅ | Template variables such as today's date are not expanded yet 🟡 |
+| Templates (save page as template, new page from template, daily-note template) | ✅ | With variables: `{{date}}`, `{{date:FORMAT}}`, `{{title}}`, `{{week}}`… (#102) |
 | Page history, trash and restore | ✅ | Trash can empty itself after 7/30/90 days ➕ |
 | Favorites, tabs and split view | ✅ | |
 | Markdown paste and Markdown export | ✅ | |
-| Embedded (transcluded) page or block, synced blocks | ❌ | Planned: an embed block that shows another page live |
-| Diagrams as text (flowcharts, sequence diagrams) | ❌ | Planned |
-| Footnotes | ❌ | Planned |
+| Embedded (transcluded) page, synced content | ✅ | **Embed page** block shows another page live (#98); embedding a single block is not built 🟡 |
+| Diagrams as text (flowcharts, sequence diagrams) | ✅ | Mermaid **Diagram** block (#100) |
+| Footnotes | ✅ | Real Word footnotes on export (#103) ➕ |
 | Multi-column layout | ❌ | |
 | Comments and discussions on blocks | ❌ | Single-user app; a local "margin note" could come later |
 | Page lock (read-only) | ❌ | |
@@ -44,7 +44,7 @@ Legend: ✅ Noesis has it · 🟡 partial · ❌ missing · ➕ Noesis goes furt
 | Formulas | ✅ | `src/core/formula.ts` |
 | Rows open as full pages | ✅ | |
 | CSV import (Notion export) and CSV export | ✅ | |
-| Chart view | ❌ | Planned |
+| Chart view | ✅ | Bar, horizontal bar, line, donut (#101) |
 | Form view for adding rows | ❌ | |
 | Database automations and buttons | ❌ | |
 
@@ -55,6 +55,7 @@ Legend: ✅ Noesis has it · 🟡 partial · ❌ missing · ➕ Noesis goes furt
 | Backlinks | ✅ | |
 | Unlinked mentions with one-click linking | ✅ | `src/core/link-suggestions.ts` |
 | Graph view, with neighbours highlighted on hover/select | ✅ | Also a 3D graph ➕ |
+| Local graph of one page | ✅ | Under each page's backlinks (#106) |
 | Daily notes with a calendar | ✅ | |
 | Tags with offline suggestions | ✅ | |
 | Quick switcher / command palette (`Ctrl+K`) | ✅ | |
@@ -63,12 +64,12 @@ Legend: ✅ Noesis has it · 🟡 partial · ❌ missing · ➕ Noesis goes furt
 | Works offline, data stays on your PC | ✅ | SQLite in the app data folder rather than plain `.md` files 🟡 |
 | Plain Markdown folder as the live storage | ❌ | Export all writes a Markdown folder zip; two-way folder sync is not built |
 | Sync between your own PCs | ✅ | Encrypted shared folder, no account needed ➕ |
-| Canvas (free-form board of cards and links) | ❌ | Planned |
-| Page embeds (`![[page]]`) and block references | ❌ | Planned (see embeds above) |
+| Canvas (free-form board of cards and links) | ✅ | **Canvas** block; imports/exports JSON Canvas `.canvas` files (#104) |
+| Page embeds (`![[page]]`) and block references | 🟡 | Page embeds yes (#98); block references not yet |
 | Page aliases | ❌ | |
 | Custom hotkeys | ❌ | Fixed shortcuts only |
 | Community plugins | ❌ | MCP connection lets external AI tools read and write notes ➕ |
-| Slides from a note | ❌ | |
+| Slides from a note | ✅ | **Present as slides** (#105) |
 
 ## Research notebooks (compared with NotebookLM)
 
@@ -84,7 +85,7 @@ Legend: ✅ Noesis has it · 🟡 partial · ❌ missing · ➕ Noesis goes furt
 | Save answers as editable notes | ✅ | |
 | Ask across the whole workspace (notes + sources) | ✅ | |
 | Works with local models (Ollama) or no AI at all | ✅ ➕ | |
-| Mind map of a notebook's sources | ❌ | Planned |
+| Mind map of a notebook's sources | ✅ | Foldable, with clickable citations and SVG export (#99) |
 | Video overview | ⛔ | Needs a video generation service |
 | Discover sources by web search | ⛔ | Needs a search API; the web clipper covers manual collection |
 | Share a notebook with other people | ⛔ | Hosted service |
@@ -105,12 +106,14 @@ Legend: ✅ Noesis has it · 🟡 partial · ❌ missing · ➕ Noesis goes furt
 
 ## Roadmap from this comparison
 
-Most valuable first, each shipped as its own pull request with tests:
+Shipped from the first round: page embeds (#98), mind maps (#99), diagrams (#100), chart view (#101), template variables (#102), footnotes (#103), canvas (#104), slides (#105), local graph (#106).
 
-1. Page embeds (show another page live inside a page).
-2. Mind map of a notebook's sources.
-3. Text diagrams (flowcharts) in the editor.
-4. Footnotes.
-5. Database chart view.
-6. Canvas.
-7. Template variables (`{{date}}`, `{{title}}`), page aliases, page lock.
+Next, most valuable first, each as its own pull request with tests:
+
+1. Block references (link to and embed a single block).
+2. Page lock (read-only pages).
+3. Page aliases (other names that links and search recognise).
+4. Multi-column layout.
+5. Database form view for adding rows.
+6. Local comments on blocks (margin notes).
+7. Custom hotkeys.
