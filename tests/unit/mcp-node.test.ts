@@ -1,11 +1,12 @@
 // Runs in the plain Node environment on purpose: the sidecar has no DOM in production.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { LATEST_VERSION } from '../../src/core/db/migrations';
 import { NodeDriver } from '../../src/core/db/node-driver';
 import { openStore } from '../../src/core/store';
+import { serveStdio } from '../../src/mcp/node/main';
 import { maskDeep, maskSecrets } from '../../src/mcp/node/mask';
 import { clientName, openSidecar, type Sidecar } from '../../src/mcp/node/sidecar';
 
@@ -52,6 +53,66 @@ beforeEach(() => {
 afterEach(async () => {
   while (opened.length) await opened.pop()!.close();
   rmSync(dir, { recursive: true, force: true });
+});
+
+describe('Node MCP stdio framing', () => {
+  it('bounds frame bytes and resumes at the next line after an oversized frame', async () => {
+    const limit = 4 * 1024 * 1024;
+    const exact = Buffer.from('{"id":1}' + ' '.repeat(limit - 8));
+    const valid = Buffer.from('{"id":2,"text":"ışık"}');
+    const split = valid.indexOf(Buffer.from('ı')) + 1;
+    async function* input() {
+      yield exact;
+      yield Buffer.from('\r\n');
+      yield exact;
+      yield Buffer.from('X');
+      yield Buffer.concat([Buffer.from('\n'), valid.subarray(0, split)]);
+      yield valid.subarray(split);
+    }
+    const handle = vi.fn<Sidecar['handle']>().mockResolvedValue(null);
+    const send = vi.fn<(message: unknown) => Promise<void>>().mockResolvedValue(undefined);
+    await serveStdio(input(), handle, send);
+    expect(handle.mock.calls).toEqual([[{ id: 1 }], [{ id: 2, text: 'ışık' }]]);
+    expect(send.mock.calls).toEqual([[expect.objectContaining({ id: null, error: expect.objectContaining({ code: -32600 }) })]]);
+  });
+
+  it('waits for request processing and stdout before taking another frame', async () => {
+    let pulled = 0;
+    async function* input() {
+      pulled++;
+      yield Buffer.from('{"id":1}\n{"id":2}\n');
+      pulled++;
+      yield Buffer.from('{"id":3}\n');
+    }
+    function gate() {
+      let resolve!: () => void;
+      const promise = new Promise<void>((release) => { resolve = release; });
+      return { promise, resolve };
+    }
+    const handling = gate();
+    const entered = gate();
+    const flushing = gate();
+    const writing = gate();
+    const handle = vi.fn<Sidecar['handle']>().mockImplementationOnce(async () => {
+      entered.resolve();
+      await handling.promise;
+      return { jsonrpc: '2.0', id: 1, result: {} };
+    }).mockResolvedValue(null);
+    const done = serveStdio(input(), handle, async () => {
+      writing.resolve();
+      await flushing.promise;
+    });
+    await entered.promise;
+    expect(handle).toHaveBeenCalledTimes(1);
+    expect(pulled).toBe(1);
+    handling.resolve();
+    await writing.promise;
+    expect(handle).toHaveBeenCalledTimes(1);
+    expect(pulled).toBe(1);
+    flushing.resolve();
+    await done;
+    expect(handle.mock.calls).toEqual([[{ id: 1 }], [{ id: 2 }], [{ id: 3 }]]);
+  });
 });
 
 describe('client names', () => {

@@ -382,14 +382,15 @@ async fn sync_folder_write(state: State<'_, AppState>, request: tauri::ipc::Requ
 struct McpState {
     shared: std::sync::Arc<mcp::Shared>,
     server: Mutex<Option<mcp::Server>>,
+    clipper_token: std::sync::OnceLock<String>,
 }
 
 struct EventForwarder(tauri::AppHandle);
 
 impl mcp::Forwarder for EventForwarder {
-    fn forward(&self, request_id: u64, client: &str, message: &str) {
+    fn forward(&self, request_id: u64, client: &str, message: &str) -> bool {
         use tauri::Emitter;
-        let _ = self.0.emit("mcp-request", serde_json::json!({ "rid": request_id, "client": client, "message": message }));
+        self.0.emit("mcp-request", serde_json::json!({ "rid": request_id, "client": client, "message": message })).is_ok()
     }
 }
 
@@ -402,45 +403,28 @@ struct McpStatus {
     token: Option<String>,
 }
 
-/// Token shared with AI clients through mcp.json; created once, kept across restarts.
-fn mcp_token(data_dir: &std::path::Path) -> Result<String, String> {
-    let file = data_dir.join("mcp-token");
-    if let Ok(t) = std::fs::read_to_string(&file) {
-        if t.trim().len() >= 32 {
-            return Ok(t.trim().to_string());
-        }
-    }
-    let token = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
-    files::atomic_write(&file, token.as_bytes())?;
-    Ok(token)
-}
-
 #[tauri::command]
 fn mcp_start(app: tauri::AppHandle, state: State<'_, AppState>, mcp_state: State<'_, McpState>) -> Result<McpStatus, String> {
     let mut server = mcp_state.server.lock().map_err(|_| "lock poisoned")?;
+    let token = mcp_state.clipper_token.get_or_init(|| format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple()));
     if server.is_none() {
-        let token = mcp_token(&state.data_dir)?;
-        *server = Some(mcp::start(&mcp::endpoint_file(&state.data_dir), token, mcp_state.shared.clone(), std::sync::Arc::new(EventForwarder(app)))?);
+        *server = Some(mcp::start(&mcp::endpoint_file(&state.data_dir), token.clone(), mcp_state.shared.clone(), std::sync::Arc::new(EventForwarder(app)))?);
     }
-    let ep = server.as_ref().map(|s| s.endpoint.clone());
-    Ok(McpStatus { running: true, port: ep.as_ref().map(|e| e.port), exe: exe_path(), token: ep.map(|e| e.token) })
+    Ok(McpStatus { running: true, port: server.as_ref().map(|s| s.port), exe: exe_path(), token: Some(token.clone()) })
 }
 
 #[tauri::command]
 fn mcp_stop(state: State<'_, AppState>, mcp_state: State<'_, McpState>) -> Result<(), String> {
-    mcp_state.server.lock().map_err(|_| "lock poisoned")?.take();
-    // Without the endpoint file the stdio bridge will not auto-start the app either.
-    match std::fs::remove_file(mcp::endpoint_file(&state.data_dir)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
-        _ => Ok(()),
-    }
+    let mut server = mcp_state.server.lock().map_err(|_| "lock poisoned")?;
+    server.take();
+    mcp::disable(&mcp::endpoint_file(&state.data_dir)).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn mcp_status(mcp_state: State<'_, McpState>) -> McpStatus {
-    let server = mcp_state.server.lock().ok();
-    let ep = server.as_ref().and_then(|s| s.as_ref().map(|s| s.endpoint.clone()));
-    McpStatus { running: ep.is_some(), port: ep.as_ref().map(|e| e.port), exe: exe_path(), token: ep.map(|e| e.token) }
+    let port = mcp_state.server.lock().ok().and_then(|server| server.as_ref().map(|s| s.port));
+    let token = port.and_then(|_| mcp_state.clipper_token.get().cloned());
+    McpStatus { running: port.is_some(), port, exe: exe_path(), token }
 }
 
 #[tauri::command]
@@ -669,8 +653,15 @@ pub fn run() {
             recovery_raw,
             recovery_open_backups
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Noesis");
+        .build(tauri::generate_context!())
+        .expect("error while building Noesis")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                if let Ok(mut server) = app.state::<McpState>().server.lock() {
+                    server.take();
+                }
+            }
+        });
 }
 
 #[cfg(test)]
