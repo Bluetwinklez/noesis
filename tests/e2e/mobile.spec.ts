@@ -288,3 +288,27 @@ test('swiping a phone note row left moves it to the trash, and a short swipe spr
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(row).toHaveCount(1);
 });
+
+test('a note opens at its top, and going back returns to the same place in the list', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 560 });
+  await onboardOnPhone(page);
+  for (let i = 1; i <= 9; i++) {
+    await page.getByRole('button', { name: 'New page' }).click();
+    await page.getByLabel('Page title').fill(`Shelf ${i}`);
+    await page.getByRole('button', { name: 'Back', exact: true }).first().click();
+  }
+  const main = page.locator('#main-scroll');
+  const top = () => main.evaluate((el) => el.scrollTop);
+  await main.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  const listTop = await top();
+  expect(listTop).toBeGreaterThan(100);
+
+  const notes = page.getByRole('list', { name: 'Notes' });
+  await notes.getByRole('button', { name: /Shelf 1\b/ }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Shelf 1');
+  expect(await top()).toBe(0);
+
+  await page.getByRole('button', { name: 'Back', exact: true }).first().click();
+  await expect(notes.getByRole('button', { name: /Shelf 1\b/ })).toBeVisible();
+  await expect.poll(top).toBeGreaterThan(listTop - 5);
+});
