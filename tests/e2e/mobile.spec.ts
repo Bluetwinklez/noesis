@@ -4,6 +4,7 @@ import { test, expect, type Page } from '@playwright/test';
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
 const editor = (page: Page) => page.getByLabel('Page content');
+const ONE_PIXEL_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
 async function onboardOnPhone(page: Page) {
   await page.goto(`/?db=e2e-mobile-${Date.now()}`);
@@ -162,6 +163,13 @@ test('formatting buttons replace the tab bar while a note has the keyboard', asy
   await bar.getByRole('button', { name: 'Undo' }).click();
   await expect(editor(page)).not.toContainText('Bread');
 
+  // A photo from the camera or library goes in at the cursor.
+  const chooser = page.waitForEvent('filechooser');
+  await bar.getByRole('button', { name: 'Add a photo' }).click();
+  await (await chooser).setFiles({ name: 'shelf.png', mimeType: 'image/png', buffer: Buffer.from(ONE_PIXEL_PNG, 'base64') });
+  await expect(editor(page).locator('img[alt="shelf.png"]')).toHaveCount(1);
+
+  await editor(page).click();
   await bar.getByRole('button', { name: 'Hide keyboard' }).click();
   await expect(bar).toHaveCount(0);
   await expect(tabs).toBeVisible();
