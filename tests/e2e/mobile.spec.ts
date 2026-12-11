@@ -323,3 +323,30 @@ test('a note opens at its top, and going back returns to the same place in the l
   await page.getByRole('navigation', { name: 'Main sections' }).getByRole('button', { name: 'Notes' }).click();
   await expect.poll(top).toBe(0);
 });
+
+test('the search screen offers searches that led somewhere, and they can be cleared', async ({ page }) => {
+  await onboardOnPhone(page);
+  await page.getByRole('button', { name: 'New page' }).click();
+  await page.getByLabel('Page title').fill('Harbour walk');
+  await editor(page).click();
+  await page.keyboard.type('Seagulls near the pier');
+  await page.getByRole('button', { name: 'Back', exact: true }).first().click();
+
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  const full = page.getByRole('searchbox', { name: 'Search pages, notes, documents, tasks…' });
+  await full.fill('seagulls');
+  await page.getByRole('option', { name: /Harbour walk/ }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Harbour walk');
+  await page.getByRole('button', { name: 'Back', exact: true }).first().click();
+
+  const recent = page.getByRole('region', { name: 'Recent searches' });
+  await full.fill('');
+  await expect(recent.getByRole('button', { name: 'seagulls' })).toBeVisible();
+  await recent.getByRole('button', { name: 'seagulls' }).click();
+  await expect(full).toHaveValue('seagulls');
+  await expect(page.getByRole('option', { name: /Harbour walk/ })).toBeVisible();
+
+  await full.fill('');
+  await recent.getByRole('button', { name: 'Clear recent searches' }).click();
+  await expect(recent).toHaveCount(0);
+});
