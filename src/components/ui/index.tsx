@@ -67,7 +67,9 @@ export const IconButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTM
         aria-label={label}
         title={label}
         className={cx(
-          'inline-flex items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg disabled:opacity-40',
+          'relative inline-flex items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg disabled:opacity-40',
+          // On touch screens the tappable area reaches past the drawn button (32 px → 44 px) without moving anything.
+          "pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5 pointer-coarse:after:content-['']",
           size === 'sm' ? 'size-6' : 'size-8',
           active && 'bg-active text-fg',
           className,
@@ -438,7 +440,10 @@ export function MenuButton({ items, children, label, align = 'start', className 
         title={open ? undefined : label}
         aria-haspopup="menu"
         aria-expanded={open}
-        className={cx('inline-flex items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg', className ?? 'size-8')}
+        className={cx(
+          "relative inline-flex items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5 pointer-coarse:after:content-['']",
+          className ?? 'size-8',
+        )}
         onClick={(e) => {
           e.stopPropagation();
           setOpen((o) => !o);

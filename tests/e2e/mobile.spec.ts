@@ -219,3 +219,14 @@ test('an empty phone notes list offers a new note and today’s note', async ({ 
   await page.getByRole('button', { name: 'New note', exact: true }).click();
   await expect(page.getByLabel('Page title')).toBeVisible();
 });
+
+test('phone text fields are big enough not to zoom, and the back button is easy to tap', async ({ page }) => {
+  await onboardOnPhone(page);
+  // iOS zooms into a field whose text is under 16 px.
+  const size = await page.getByRole('searchbox', { name: 'Search' }).evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(size).toBeGreaterThanOrEqual(16);
+  await page.getByRole('button', { name: 'New page' }).click();
+  const box = await page.getByRole('button', { name: 'Back', exact: true }).first().boundingBox();
+  expect(box?.width).toBeGreaterThanOrEqual(44);
+  expect(box?.height).toBeGreaterThanOrEqual(44);
+});
