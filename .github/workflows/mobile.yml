@@ -67,6 +67,18 @@ jobs:
         run: |
           export NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
           npx tauri android init --ci
+      - name: Put the Noesis icons in the Android project
+        # The generated project starts with Tauri's own icon. With src-tauri/gen present, `tauri icon`
+        # writes the launcher icons there; the desktop sizes go to a scratch folder that is not used.
+        run: |
+          npx tauri icon "$PWD/src-tauri/icons/mobile/icon.json" -o "$PWD/src-tauri/.icons-scratch"
+          test -f src-tauri/gen/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png
+          test -f src-tauri/gen/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_monochrome.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: noesis-android-icons
+          path: src-tauri/gen/android/app/src/main/res/mipmap-*/*
+          if-no-files-found: error
       - name: Build the debug APK (arm64)
         env:
           # Client ID of the owner's Microsoft app registration for OneDrive sign-in (docs/mobile.md).
@@ -106,6 +118,17 @@ jobs:
         run: |
           command -v xcodegen >/dev/null || brew install xcodegen
           npx tauri ios init --ci
+      - name: Put the Noesis icons in the Xcode project
+        # As for Android: with src-tauri/gen present, the App Store and home screen sizes go into the
+        # project's AppIcon set. The 1024 px App Store icon must have no transparency; app-icon.svg has none.
+        run: |
+          npx tauri icon "$PWD/src-tauri/icons/mobile/icon.json" -o "$PWD/src-tauri/.icons-scratch"
+          test -f src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: noesis-ios-icons
+          path: src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset/*
+          if-no-files-found: error
       - name: Build an unsigned IPA (arm64)
         env:
           # Client ID of the owner's Microsoft app registration for OneDrive sign-in (docs/mobile.md).

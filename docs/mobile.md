@@ -37,6 +37,13 @@ Store or Google Play yet.
     with a debug key, so it can be installed on an Android phone by hand.
   - iOS: an unsigned arm64 IPA, uploaded as `noesis-ios-unsigned`. An unsigned IPA cannot be
     installed on an iPhone; it only shows that the app builds.
+- **App icons.** `src-tauri/icons/mobile/` holds the phone icon sources: `app-icon.svg` (full
+  bleed, no transparency, for iOS where the system rounds the corners), and for Android an adaptive
+  icon in three layers (`android-bg.svg`, `android-fg.svg` with the art inside the safe circle, and
+  `android-monochrome.svg` for Android 13 themed icons). `icon.json` ties them together. CI runs
+  `tauri icon` on it after generating each project, so the APK and IPA carry the Noesis icon
+  instead of Tauri's, and uploads the generated sizes as `noesis-android-icons` and
+  `noesis-ios-icons` to look at.
 - **Tests.** `tests/e2e/mobile.spec.ts` runs the app on a 390 × 844 touch screen (iPhone size):
   write a note, reopen it, quick note, search, today's note, settings, search inside notes,
   favorites, tasks, databases, the trash and the sync chip, with no sideways scrolling.
