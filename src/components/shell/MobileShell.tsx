@@ -16,6 +16,7 @@ import { PullToRefresh } from './PullToRefresh';
 import { NoteRow } from './NoteRow';
 import { groupByDay, sortNotes } from '../../lib/notesSort';
 import { savePrefs } from '../../app/services';
+import { findDailyNoteId } from '../../features/daily-notes/daily';
 
 const PageView = lazy(() => import('../../features/pages/PageView').then((m) => ({ default: m.PageView })));
 const SettingsPage = lazy(() => import('../../features/settings/SettingsPage'));
@@ -66,7 +67,20 @@ export function MobileShell() {
     const atRoot = () => !PHONE_SCREENS.has(useApp.getState().route.name);
     return watchEdgeSwipe(phoneBack, () => backAction(currentState(atRoot)) === 'previousScreen');
   }, []);
-  const tab = route.name === 'settings' ? 'settings' : PHONE_SCREENS.has(route.name) ? null : 'notes';
+  // Today's tab lights up while today's note is the open page.
+  const pageId = route.name === 'page' ? route.id : null;
+  const [todayId, setTodayId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!pageId) return undefined;
+    let live = true;
+    findDailyNoteId(repos(), wsId(), new Date())
+      .then((id) => live && setTodayId(id))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [pageId]);
+  const tab = route.name === 'settings' ? 'settings' : pageId && pageId === todayId ? 'today' : PHONE_SCREENS.has(route.name) ? null : 'notes';
 
   let view: ReactNode;
   if (route.name === 'page') view = <PageView id={route.id} />;
@@ -105,7 +119,7 @@ export function MobileShell() {
       ) : (
         <nav aria-label={t('mobile.tabs')} className="grid shrink-0 grid-cols-4 border-t border-line bg-elevated pb-[env(safe-area-inset-bottom)]">
           <TabButton icon={<FileText className="size-5" />} label={t('nav.notes')} active={tab === 'notes'} onClick={() => navigate({ name: 'notes' })} />
-          <TabButton icon={<CalendarDays className="size-5" />} label={t('common.today')} onClick={() => void openDailyNote()} />
+          <TabButton icon={<CalendarDays className="size-5" />} label={t('common.today')} active={tab === 'today'} onClick={() => void openDailyNote()} />
           <TabButton icon={<Zap className="size-5" />} label={t('capture.title')} onClick={openQuickCapture} />
           <TabButton icon={<Settings className="size-5" />} label={t('nav.settings')} active={tab === 'settings'} onClick={() => navigate({ name: 'settings' })} />
         </nav>

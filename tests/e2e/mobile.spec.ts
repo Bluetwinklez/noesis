@@ -58,6 +58,8 @@ test('phone layout: write a note, reopen it, quick note, search, today and setti
 
   await tabs.getByRole('button', { name: 'Today' }).click();
   await expect(page.getByLabel('Page title')).toBeVisible();
+  await expect(tabs.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-current', 'page');
+  await expect(tabs.getByRole('button', { name: 'Notes' })).not.toHaveAttribute('aria-current', 'page');
 
   await tabs.getByRole('button', { name: 'Settings' }).click();
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();

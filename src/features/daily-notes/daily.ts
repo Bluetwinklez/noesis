@@ -27,6 +27,12 @@ export function dailyTitles(date: Date): string[] {
   return (['en', 'tr'] as const).flatMap((lang) => (['iso', 'short', 'long'] as const).map((format) => formatDailyTitle(date, format, lang)));
 }
 
+/** The id of the day's note if one already exists, without creating it. */
+export async function findDailyNoteId(repos: Repos, workspaceId: string, date: Date): Promise<string | null> {
+  const row = await repos.db.get<{ page_id: string }>('SELECT page_id FROM daily_notes WHERE workspace_id = ? AND day = ?', [workspaceId, localDayKey(date)]);
+  return row?.page_id ?? null;
+}
+
 const pending = new WeakMap<Repos, Map<string, Promise<Page>>>();
 
 export function monthGrid(year: number, month: number, weekStart: 0 | 1): Array<Date | null> {
