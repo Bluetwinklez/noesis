@@ -18,7 +18,7 @@ const MOVE_SLOP = 10;
  * as the context menu does in the desktop sidebar. Swiping it left past the red trash mark moves it
  * to the trash, with Undo in the toast.
  */
-export function NoteRow({ page: p }: { page: PageMeta }) {
+export function NoteRow({ page: p, snippet }: { page: PageMeta; snippet?: string }) {
   const t = useT();
   const lang = useApp((s) => s.lang);
   const navigate = useApp((s) => s.navigate);
@@ -120,9 +120,10 @@ export function NoteRow({ page: p }: { page: PageMeta }) {
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate font-medium">{p.title || t('page.untitled')}</span>
-            <span className="block text-xs text-muted">
+            <span className="block truncate text-xs text-muted">
               {p.kind === 'database' ? `${t('mobile.database')} · ` : ''}
               {relativeTime(p.updated_at, lang)}
+              {snippet ? <span className="text-faint"> · {snippet}</span> : null}
             </span>
           </span>
           {p.is_favorite ? <Star className="size-4 shrink-0 fill-amber-400 text-amber-400" aria-label={t('nav.favorites')} /> : null}

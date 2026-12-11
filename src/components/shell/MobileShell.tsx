@@ -16,6 +16,7 @@ import { PullToRefresh } from './PullToRefresh';
 import { NoteRow } from './NoteRow';
 import { groupByDay, sortNotes } from '../../lib/notesSort';
 import { savePrefs } from '../../app/services';
+import { snippetOf } from '../../lib/snippet';
 import { findDailyNoteId } from '../../features/daily-notes/daily';
 
 const PageView = lazy(() => import('../../features/pages/PageView').then((m) => ({ default: m.PageView })));
@@ -148,6 +149,7 @@ function MobileNotes() {
   const navigate = useApp((s) => s.navigate);
   const [q, setQ] = useState('');
   const { data } = useAsync(async () => repos().pages.listTree(wsId()), [version]);
+  const { data: snippets } = useAsync(async () => new Map((await repos().pages.listSnippets(wsId())).map((r): [string, string] => [r.id, snippetOf(r.snippet)])), [version]);
   const lang = useApp((s) => s.lang);
   const sort = useApp((s) => s.prefs.phoneNotesSort);
   const list = useMemo(() => sortNotes(data ?? [], q, sort, lang), [data, q, sort, lang]);
@@ -230,11 +232,11 @@ function MobileNotes() {
                       <h2 className="text-xs font-semibold uppercase tracking-wide text-faint">{t(`mobile.day.${group}`)}</h2>
                     </li>
                     {pages.map((p) => (
-                      <NoteRow key={p.id} page={p} />
+                      <NoteRow key={p.id} page={p} snippet={snippets?.get(p.id)} />
                     ))}
                   </Fragment>
                 ))
-              : list.map((p) => <NoteRow key={p.id} page={p} />)}
+              : list.map((p) => <NoteRow key={p.id} page={p} snippet={snippets?.get(p.id)} />)}
           </ul>
         </>
       )}

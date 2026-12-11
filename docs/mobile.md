@@ -42,6 +42,9 @@ Store or Google Play yet.
 - **Sorting.** **Recent** / **A–Z** above the list; Recent groups notes under Today, Yesterday,
   Previous 7 days, Previous 30 days and Older; A–Z follows the app language's alphabet and
   orders numbers by value (`src/lib/notesSort.ts`).
+- **Note previews.** Under each note's title, the list shows when it was edited and the start of
+  its text on one line, stopping before any `<private>` section (`src/lib/snippet.ts`,
+  `listSnippets` in `src/core/repos/pages.ts`).
 - **Row menu.** Each note in the list has a ⋯ button; holding a row for half a second opens the
   same menu (favorite, move to trash with Undo), and a finger that moves is left to scroll
   (`src/components/shell/NoteRow.tsx`). Swiping a row left past the red trash mark moves it to the

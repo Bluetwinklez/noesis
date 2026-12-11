@@ -53,6 +53,8 @@ test('phone layout: write a note, reopen it, quick note, search, today and setti
 
   await tabs.getByRole('button', { name: 'Notes' }).click();
   await expect(notes.getByRole('button', { name: /Idea from the bus/ })).toBeVisible();
+  // Each row previews the start of its note.
+  await expect(notes.getByRole('button', { name: /Phone note/ })).toContainText('Written on a phone');
   await page.getByRole('searchbox', { name: 'Search' }).fill('bus');
   await expect(notes.getByRole('listitem')).toHaveCount(1);
 
