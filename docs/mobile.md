@@ -145,6 +145,8 @@ set `VITE_MS_TENANT=consumers` for the build.
 - Offline on a phone: turn on flight mode, write a note, check the chip says offline, turn flight
   mode off, and see the note reach the PC. The chip and the round on reconnect have been tested
   only in logic and in a browser.
+- Add a photo from the formatting bar on both phones: take a picture with the camera and pick one
+  from the library; Android's file chooser in the web view has not been tried yet.
 - iPhone edge swipe: open a note, swipe in from the left edge and see the notes list; with a menu
   open the swipe should do nothing; a vertical scroll near the edge should not go back.
 - Page menu on both phones: **Copy as Markdown** should paste into Notes or WhatsApp; also try

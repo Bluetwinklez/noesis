@@ -1,8 +1,9 @@
 import { useEffect, useReducer, useState, type ReactNode } from 'react';
 import type { Editor } from '@tiptap/react';
-import { Bold, Heading2, Italic, KeyboardOff, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, ListTodo, Plus, Redo2, Undo2 } from 'lucide-react';
+import { Bold, Heading2, Image as ImageIcon, Italic, KeyboardOff, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, ListTodo, Plus, Redo2, Undo2 } from 'lucide-react';
 import { useT } from '../../i18n';
 import { cx } from '../ui';
+import { reportError } from '../../app/services';
 
 /**
  * How far the on-screen keyboard covers the bottom of the layout. Android shrinks the page for the
@@ -65,6 +66,13 @@ export function KeyboardBar({ editor }: { editor: Editor }) {
   const run = (fn: (e: Editor) => void) => () => fn(editor);
   const buttons: { id: string; label: string; icon: ReactNode; onPress: () => void; active?: boolean; disabled?: boolean }[] = [
     { id: 'block', label: t('mobile.kb.block'), icon: <Plus className="size-5" />, onPress: run(openSlashMenu) },
+    {
+      id: 'image',
+      label: t('mobile.kb.photo'),
+      icon: <ImageIcon className="size-5" />,
+      // Loaded on press: the editor module is already there while a note is open.
+      onPress: run((e) => void import('../../editor/Editor').then((m) => m.insertImage(e)).catch(reportError)),
+    },
     {
       id: 'todo',
       label: t('editor.slash.todo'),

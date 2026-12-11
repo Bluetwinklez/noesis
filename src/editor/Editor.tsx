@@ -98,7 +98,8 @@ async function storeFile(file: { name: string; bytes: Uint8Array; mime: string }
   });
 }
 
-async function insertImage(editor: TEditor) {
+/** Picks a picture (on a phone: the camera or the photo library) and puts it at the cursor. */
+export async function insertImage(editor: TEditor) {
   const [file] = await pickFiles('image/*', false);
   if (!file) return;
   const att = await storeFile(file);

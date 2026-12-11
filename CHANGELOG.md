@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The phone's formatting bar has **Add a photo**, which opens the camera or photo library and puts the picture at the cursor (`src/components/shell/KeyboardBar.tsx`, `insertImage` in `src/editor/Editor.tsx`; e2e test in `tests/e2e/mobile.spec.ts`).
 - The phone's notes list, sorted by last edit and not filtered, comes under day headings: Today, Yesterday, Previous 7 days, Previous 30 days and Older (`groupByDay` in `src/lib/notesSort.ts`; tests in `tests/unit/notesSort.test.ts` and `tests/e2e/mobile.spec.ts`).
 - On iPhone, swiping in from the left edge goes back to the previous screen, as in other iOS apps, unless a dialog, menu or the scanner is open (`src/app/edgeSwipe.ts`, `src/lib/edgeSwipe.ts`, `tests/unit/edgeSwipe.test.ts`).
 - The page menu has **Copy as Markdown**, which puts the note (title and text) on the clipboard to paste into another app; on phones this is the simplest way to send a note elsewhere (`src/features/pages/PageView.tsx`; e2e test in `tests/e2e/mobile.spec.ts`).
