@@ -49,6 +49,8 @@ Store or Google Play yet.
 - **Scroll position.** Each screen opens at its top the first time; coming back to the list or a
   note returns to where it was left (`src/lib/scrollMemory.ts`). A link to a block in a note is
   left to the editor's own scrolling. Tapping Notes while on the list goes back to its top.
+- **Long lists.** Rows off screen are skipped until scrolled to (`content-visibility: auto`), so a
+  list of thousands of notes stays quick to open and scroll.
 - **Note previews.** Under each note's title, the list shows when it was edited and the start of
   its text on one line, stopping before any `<private>` section (`src/lib/snippet.ts`,
   `listSnippets` in `src/core/repos/pages.ts`).

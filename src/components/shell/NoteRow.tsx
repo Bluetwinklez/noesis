@@ -80,7 +80,7 @@ export function NoteRow({ page: p, snippet }: { page: PageMeta; snippet?: string
   ];
 
   return (
-    <li ref={row} className="relative -mx-4 overflow-hidden">
+    <li ref={row} className="relative -mx-4 overflow-hidden [contain-intrinsic-size:auto_4rem] [content-visibility:auto]">
       <div
         aria-hidden="true"
         className={cx('absolute inset-0 flex items-center justify-end pr-5 text-white', offset <= -TRASH_DISTANCE ? 'bg-danger' : 'bg-danger/70', offset === 0 && 'hidden')}
