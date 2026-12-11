@@ -9,6 +9,8 @@ import { openQuickCapture } from '../../features/capture/QuickCapture';
 import { relativeTime } from '../../lib/util';
 import { isAndroidApp } from '../../lib/platform';
 import { phoneBack, watchAndroidBack } from '../../app/androidBack';
+import { useActiveEditor } from '../../editor/activeEditor';
+import { KeyboardBar } from './KeyboardBar';
 
 const PageView = lazy(() => import('../../features/pages/PageView').then((m) => ({ default: m.PageView })));
 const SettingsPage = lazy(() => import('../../features/settings/SettingsPage'));
@@ -50,6 +52,7 @@ export function MobileShell() {
   const route = useApp((s) => s.route);
   const navigate = useApp((s) => s.navigate);
   const back = phoneBack;
+  const editing = useActiveEditor((s) => s.editor);
   // Android's back button steps back through these screens instead of closing the app.
   useEffect(() => (isAndroidApp() ? watchAndroidBack(() => !PHONE_SCREENS.has(useApp.getState().route.name)) : undefined), []);
   const tab = route.name === 'settings' ? 'settings' : PHONE_SCREENS.has(route.name) ? null : 'notes';
@@ -85,12 +88,17 @@ export function MobileShell() {
           <ErrorBoundary key={route.name === 'page' ? `page-${route.id}` : route.name}>{view}</ErrorBoundary>
         </Suspense>
       </main>
-      <nav aria-label={t('mobile.tabs')} className="grid shrink-0 grid-cols-4 border-t border-line bg-elevated pb-[env(safe-area-inset-bottom)]">
-        <TabButton icon={<FileText className="size-5" />} label={t('nav.notes')} active={tab === 'notes'} onClick={() => navigate({ name: 'notes' })} />
-        <TabButton icon={<CalendarDays className="size-5" />} label={t('common.today')} onClick={() => void openDailyNote()} />
-        <TabButton icon={<Zap className="size-5" />} label={t('capture.title')} onClick={openQuickCapture} />
-        <TabButton icon={<Settings className="size-5" />} label={t('nav.settings')} active={tab === 'settings'} onClick={() => navigate({ name: 'settings' })} />
-      </nav>
+      {/* While a note has the keyboard, formatting buttons take the tab bar's place. */}
+      {editing ? (
+        <KeyboardBar editor={editing} />
+      ) : (
+        <nav aria-label={t('mobile.tabs')} className="grid shrink-0 grid-cols-4 border-t border-line bg-elevated pb-[env(safe-area-inset-bottom)]">
+          <TabButton icon={<FileText className="size-5" />} label={t('nav.notes')} active={tab === 'notes'} onClick={() => navigate({ name: 'notes' })} />
+          <TabButton icon={<CalendarDays className="size-5" />} label={t('common.today')} onClick={() => void openDailyNote()} />
+          <TabButton icon={<Zap className="size-5" />} label={t('capture.title')} onClick={openQuickCapture} />
+          <TabButton icon={<Settings className="size-5" />} label={t('nav.settings')} active={tab === 'settings'} onClick={() => navigate({ name: 'settings' })} />
+        </nav>
+      )}
     </div>
   );
 }

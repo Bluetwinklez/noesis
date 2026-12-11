@@ -22,6 +22,12 @@ Store or Google Play yet.
   dialog, onboarding and settings are the same components as on the PC, made to fit a narrow
   screen. Notebooks, graph and sources stay on the PC for now. Tablets and PCs keep the desktop
   layout.
+- **Formatting above the keyboard.** While a note has the keyboard, a bar of buttons takes the tab
+  bar's place: the block menu ("/"), to-do, bulleted and numbered lists, a heading, bold, italic,
+  outdent and indent, undo and redo, and a button that puts the keyboard away. The buttons keep the
+  editor's focus, so the keyboard stays up. On iOS, where the keyboard covers the page, the bar
+  moves up by the keyboard's height (`visualViewport`); Android shrinks the page instead
+  (`src/components/shell/KeyboardBar.tsx`, `src/editor/activeEditor.ts`).
 - **Android back button.** Noesis keeps its own screen history, so the back button or gesture
   would otherwise close the app from any screen. While the QR scanner, a dialog or menu, or any
   screen other than the notes list is open, the app takes the button over and closes or steps back
@@ -129,6 +135,8 @@ set `VITE_MS_TENANT=consumers` for the build.
 - Offline on a phone: turn on flight mode, write a note, check the chip says offline, turn flight
   mode off, and see the note reach the PC. The chip and the round on reconnect have been tested
   only in logic and in a browser.
+- Formatting bar: on both phones, that it sits right on top of the keyboard and moves with it
+  (iOS keyboards with a suggestion row, Android with gesture navigation).
 - Android back button: open a note, a dialog, the scanner and a menu, and press back each time; on
   the notes list, back should leave the app.
 - Android Keystore: the build compiles it, but saving, reading after a restart and removing the

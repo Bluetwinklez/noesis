@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Phones show formatting buttons above the keyboard while a note is being written (block menu, to-do, lists, heading, bold, italic, indent, outdent, undo, redo, hide keyboard), in place of the tab bar (`src/components/shell/KeyboardBar.tsx`, `src/editor/activeEditor.ts`; e2e test in `tests/e2e/mobile.spec.ts`).
 - Android's back button steps back through Noesis (closes the QR scanner, a dialog or menu, then returns to the previous screen) instead of closing the app; on the notes list it leaves the app as usual (`src/app/androidBack.ts`, `src/lib/backAction.ts`, `tests/unit/backAction.test.ts`).
 - Phone builds use the Noesis icon instead of Tauri's (`src-tauri/icons/mobile/`): a full-bleed iOS icon and an Android adaptive icon with background, foreground and a monochrome layer for themed icons, put into the generated projects by `tauri icon` in `.github/workflows/mobile.yml`.
 - Android keeps the sync code and the OneDrive sign-in in the Android Keystore instead of a plain file (`android_secrets` in `src-tauri/src/lib.rs`, crates `android-native-keyring-store` and `keyring-core`): values are encrypted with a Keystore AES key and stored in the app's SharedPreferences; an older `secrets.json` is moved in on first use and then removed. Not yet run on a phone.
