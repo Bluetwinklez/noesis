@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { docFromParagraphs } from '../../src/core/doc';
-import { ensureDailyNote, formatDailyTitle, localDayKey, monthGrid } from '../../src/features/daily-notes/daily';
+import { ensureDailyNote, findDailyNoteId, formatDailyTitle, localDayKey, monthGrid } from '../../src/features/daily-notes/daily';
 import { memoryBlobs, memoryStore } from '../helpers';
 import { exportWorkspace } from '../../src/export/exporter';
 import { importWorkspace } from '../../src/import/importer';
@@ -32,6 +32,17 @@ describe('daily notes', () => {
     expect(first.content_text).toBe('Prompt');
     const parent = await repos.pages.get(first.parent_id!);
     expect(parent?.title).toBe('Daily notes');
+  });
+
+  it('finds an existing day note without creating one', async () => {
+    const repos = await memoryStore();
+    const workspace = await repos.workspaces.create('Daily lookup');
+    const date = new Date(2026, 10, 2, 12);
+    expect(await findDailyNoteId(repos, workspace.id, date)).toBeNull();
+    expect(await repos.pages.listAllLive(workspace.id)).toHaveLength(0);
+    const note = await ensureDailyNote(repos, workspace.id, date, { format: 'iso', lang: 'en' });
+    expect(await findDailyNoteId(repos, workspace.id, new Date(2026, 10, 2, 23, 30))).toBe(note.id);
+    expect(await findDailyNoteId(repos, workspace.id, new Date(2026, 10, 3, 0, 5))).toBeNull();
   });
 
   it('reopens the same day after changing language and format, including simultaneous requests', async () => {
