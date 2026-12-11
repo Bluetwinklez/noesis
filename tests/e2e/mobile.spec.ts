@@ -220,6 +220,9 @@ test('a note row on the phone can be added to favorites and moved to the trash',
   await page.getByRole('menuitem', { name: 'Add to favorites' }).click();
   await expect(row.getByLabel('Favorites')).toBeVisible();
 
+  // Rows off screen are skipped until scrolled to, so long lists stay quick on a phone.
+  expect(await row.evaluate((el) => getComputedStyle(el).contentVisibility)).toBe('auto');
+
   // A pinned note waits under its own heading at the top of the list.
   const list = page.getByRole('list', { name: 'Notes' });
   await row.getByRole('button', { name: 'Page actions' }).click();
