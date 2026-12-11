@@ -72,6 +72,13 @@ export function applyTheme(prefs: Prefs) {
   const root = document.documentElement;
   const dark = prefs.theme === 'dark' || (prefs.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   root.classList.toggle('dark', dark);
+  // theme-early.js painted a plain colour before the styles loaded; the stylesheet takes over now.
+  root.style.background = '';
+  try {
+    localStorage.setItem('noesis.earlyTheme', prefs.theme);
+  } catch {
+    // Storage may be unavailable (private mode); the first frame then follows the system.
+  }
   applyVisualTheme(root, prefs.visualTheme);
   applyPalette(root, prefs.palette, dark);
   root.style.setProperty('--accent-h', String(prefs.accentHue));
