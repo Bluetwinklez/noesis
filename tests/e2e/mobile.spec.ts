@@ -96,6 +96,13 @@ test('phone reaches search inside notes, favorites, tasks, databases and the tra
   await box.press('Enter');
   await expect(page.getByText(/Shopping/).first()).toBeVisible();
   await noHorizontalScroll(page);
+  // The keyboard's Search key hides the keyboard so the results show, and opens nothing.
+  const full = page.getByRole('searchbox', { name: 'Search pages, notes, documents, tasks…' });
+  await expect(full).toHaveAttribute('enterkeyhint', 'search');
+  await full.focus();
+  await full.press('Enter');
+  await expect(full).not.toBeFocused();
+  await expect(full).toHaveValue('lighthouse');
   await back.click();
 
   for (const [shortcut, heading] of [
