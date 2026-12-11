@@ -19,3 +19,34 @@ export function sortNotes<T extends Pick<PageMeta, 'title' | 'updated_at'>>(page
   }
   return hits.sort((a, b) => b.updated_at - a.updated_at);
 }
+
+export type DayGroup = 'today' | 'yesterday' | 'week' | 'month' | 'older';
+
+/** Which heading a note edited at `at` goes under, by calendar day in the device's time zone. */
+export function dayGroup(at: number, now: number): DayGroup {
+  const startOfDay = (ms: number) => {
+    const d = new Date(ms);
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  };
+  const today = startOfDay(now);
+  const day = startOfDay(at);
+  if (day >= today) return 'today';
+  const daysAgo = Math.round((today - day) / 86_400_000);
+  if (daysAgo === 1) return 'yesterday';
+  if (daysAgo < 7) return 'week';
+  if (daysAgo < 30) return 'month';
+  return 'older';
+}
+
+/** Splits a list already sorted by last edit into runs under one heading each. */
+export function groupByDay<T extends Pick<PageMeta, 'updated_at'>>(pages: readonly T[], now: number): { group: DayGroup; pages: T[] }[] {
+  const out: { group: DayGroup; pages: T[] }[] = [];
+  for (const p of pages) {
+    const group = dayGroup(p.updated_at, now);
+    const last = out[out.length - 1];
+    if (last?.group === group) last.pages.push(p);
+    else out.push({ group, pages: [p] });
+  }
+  return out;
+}

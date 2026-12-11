@@ -208,7 +208,10 @@ test('the phone notes list sorts by last edit or by title', async ({ page }) => 
   const sort = page.getByRole('group', { name: 'Sort notes' });
   await expect(sort.getByRole('button', { name: 'Recent' })).toHaveAttribute('aria-pressed', 'true');
   await expect(rows.first()).toContainText('Banana notes');
+  // Recent notes come under day headings.
+  await expect(page.getByRole('list', { name: 'Notes' }).getByRole('heading', { name: 'Today' })).toBeVisible();
   await sort.getByRole('button', { name: 'A–Z' }).click();
+  await expect(page.getByRole('list', { name: 'Notes' }).getByRole('heading')).toHaveCount(0);
   await expect(sort.getByRole('button', { name: 'A–Z' })).toHaveAttribute('aria-pressed', 'true');
   await expect(rows.first()).toContainText('Apple notes');
 });
