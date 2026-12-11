@@ -1,6 +1,6 @@
 import { lazy, Suspense, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { ArrowLeft, CalendarDays, FileText, Plus, Settings, Zap } from 'lucide-react';
-import { repos, useApp, wsId } from '../../app/state';
+import { ArrowLeft, CalendarDays, CheckSquare, FileText, Plus, Search, Settings, Star, Table2, Trash2, Zap } from 'lucide-react';
+import { repos, useApp, wsId, type Route } from '../../app/state';
 import { useT } from '../../i18n';
 import { EmptyState, IconButton, Input, Spinner, cx, useAsync } from '../ui';
 import { ErrorBoundary } from '../ErrorBoundary';
@@ -10,6 +10,13 @@ import { relativeTime } from '../../lib/util';
 
 const PageView = lazy(() => import('../../features/pages/PageView').then((m) => ({ default: m.PageView })));
 const SettingsPage = lazy(() => import('../../features/settings/SettingsPage'));
+const SearchPage = lazy(() => import('../../features/search/SearchPage'));
+const TasksPage = lazy(() => import('../../features/tasks/TasksPage'));
+const FavoritesPage = lazy(() => import('../../features/pages/FavoritesPage'));
+const TrashPage = lazy(() => import('../../features/pages/TrashPage'));
+const DatabasesPage = lazy(() => import('../../features/databases/DatabasesPage'));
+// Sync code loads on its own, as on the PC, so the first screen does not wait for it.
+const SyncChip = lazy(() => import('./SyncChip'));
 
 /**
  * Touch screens whose shorter side is under 640 px (phones, upright or sideways) get the mobile
@@ -24,13 +31,17 @@ function subscribePhone(onChange: () => void) {
   return () => mq.removeEventListener('change', onChange);
 }
 
+/** Screens the phone opens over the notes list, with a back button. */
+const PHONE_SCREENS = new Set<Route['name']>(['page', 'settings', 'search', 'tasks', 'favorites', 'trash', 'databases']);
+
 export function useIsPhone(): boolean {
   return useSyncExternalStore(subscribePhone, () => window.matchMedia(PHONE_QUERY).matches, () => false);
 }
 
 /**
- * The phone layout: a list of notes, one open note at a time and a tab bar for today's note,
- * a quick note and settings. Everything else (databases, notebooks, graph) stays on the PC for now.
+ * The phone layout: a list of notes, one open screen at a time and a tab bar for today's note,
+ * a quick note and settings. Search, tasks, favorites, databases and the trash open from the notes
+ * list; notebooks, sources and the graph stay on the PC for now and fall back to the notes list.
  */
 export function MobileShell() {
   const t = useT();
@@ -38,16 +49,22 @@ export function MobileShell() {
   const navigate = useApp((s) => s.navigate);
   const goBack = useApp((s) => s.goBack);
   const back = () => (useApp.getState().back.length ? goBack() : navigate({ name: 'notes' }));
-  const tab = route.name === 'settings' ? 'settings' : route.name === 'page' ? null : 'notes';
+  const tab = route.name === 'settings' ? 'settings' : PHONE_SCREENS.has(route.name) ? null : 'notes';
 
   let view: ReactNode;
   if (route.name === 'page') view = <PageView id={route.id} />;
   else if (route.name === 'settings') view = <SettingsPage section={route.section} />;
+  else if (route.name === 'search') view = <SearchPage initial={route.q} />;
+  else if (route.name === 'tasks') view = <TasksPage />;
+  else if (route.name === 'favorites') view = <FavoritesPage />;
+  else if (route.name === 'trash') view = <TrashPage />;
+  else if (route.name === 'databases') view = <DatabasesPage />;
   else view = <MobileNotes />;
+  const withBack = PHONE_SCREENS.has(route.name);
 
   return (
     <div className="flex h-full flex-col bg-bg pt-[env(safe-area-inset-top)]" data-testid="mobile-shell">
-      {route.name === 'page' || route.name === 'settings' ? (
+      {withBack ? (
         <header className="flex h-12 shrink-0 items-center border-b border-line px-2">
           <IconButton label={t('common.back')} onClick={back}>
             <ArrowLeft className="size-5" aria-hidden="true" />
@@ -95,30 +112,55 @@ function MobileNotes() {
   const version = useApp((s) => s.version);
   const navigate = useApp((s) => s.navigate);
   const [q, setQ] = useState('');
-  const { data } = useAsync(async () => (await repos().pages.listTree(wsId())).filter((p) => p.kind === 'page'), [version]);
+  const { data } = useAsync(async () => repos().pages.listTree(wsId()), [version]);
   const list = useMemo(() => {
     const needle = q.trim().toLocaleLowerCase();
     return (data ?? []).filter((p) => (p.title || '').toLocaleLowerCase().includes(needle)).sort((a, b) => b.updated_at - a.updated_at);
   }, [data, q]);
+  const searchInside = () => navigate({ name: 'search', q: q.trim() || undefined });
 
   return (
     <div className="px-4 pb-24 pt-4">
-      <h1 className="mb-3 font-display text-2xl font-bold">{t('nav.notes')}</h1>
-      <Input type="search" aria-label={t('common.search')} placeholder={t('common.search')} value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h1 className="font-display text-2xl font-bold">{t('nav.notes')}</h1>
+        <Suspense fallback={null}>
+          <SyncChip />
+        </Suspense>
+      </div>
+      <form
+        role="search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          searchInside();
+        }}
+      >
+        <Input type="search" enterKeyHint="search" aria-label={t('common.search')} placeholder={t('common.search')} value={q} onChange={(e) => setQ(e.target.value)} />
+      </form>
+      <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1" aria-label={t('mobile.more')} role="group">
+        <Shortcut icon={<Search className="size-4" />} label={q.trim() ? t('mobile.searchInside') : t('nav.search')} onClick={searchInside} />
+        <Shortcut icon={<Star className="size-4" />} label={t('nav.favorites')} onClick={() => navigate({ name: 'favorites' })} />
+        <Shortcut icon={<CheckSquare className="size-4" />} label={t('nav.tasks')} onClick={() => navigate({ name: 'tasks' })} />
+        <Shortcut icon={<Table2 className="size-4" />} label={t('nav.databases')} onClick={() => navigate({ name: 'databases' })} />
+        <Shortcut icon={<Trash2 className="size-4" />} label={t('nav.trash')} onClick={() => navigate({ name: 'trash' })} />
+      </div>
       {data && !list.length ? (
-        <EmptyState icon={<FileText className="size-5" />} title={t('home.empty')} />
+        <EmptyState icon={<FileText className="size-5" />} title={q.trim() ? t('mobile.noTitleMatch') : t('home.empty')} />
       ) : (
         <ul className="mt-2 divide-y divide-line" aria-label={t('nav.notes')}>
           {list.map((p) => (
             <li key={p.id}>
               <button type="button" className="flex w-full items-center gap-3 py-3 text-left" onClick={() => navigate({ name: 'page', id: p.id })}>
                 <span className="w-6 shrink-0 text-center text-faint" aria-hidden="true">
-                  {p.icon ?? <FileText className="mx-auto size-4" />}
+                  {p.icon ?? (p.kind === 'database' ? <Table2 className="mx-auto size-4" /> : <FileText className="mx-auto size-4" />)}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{p.title || t('page.untitled')}</span>
-                  <span className="block text-xs text-muted">{relativeTime(p.updated_at, lang)}</span>
+                  <span className="block text-xs text-muted">
+                    {p.kind === 'database' ? `${t('mobile.database')} · ` : ''}
+                    {relativeTime(p.updated_at, lang)}
+                  </span>
                 </span>
+                {p.is_favorite ? <Star className="size-4 shrink-0 fill-amber-400 text-amber-400" aria-label={t('nav.favorites')} /> : null}
               </button>
             </li>
           ))}
@@ -133,5 +175,16 @@ function MobileNotes() {
         <Plus className="size-6" aria-hidden="true" />
       </button>
     </div>
+  );
+}
+
+function Shortcut({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-line bg-elevated px-3.5 text-sm font-medium">
+      <span className="text-muted" aria-hidden="true">
+        {icon}
+      </span>
+      {label}
+    </button>
   );
 }

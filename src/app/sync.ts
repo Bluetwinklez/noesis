@@ -24,6 +24,7 @@ import {
   type SyncSecret,
 } from '../core/sync/folder';
 import { canonicalSyncCode, InvalidSyncCodeError } from '../core/sync/syncCode';
+import { isNetworkFailure } from '../core/sync/onedrive';
 import { chunkSourcePages } from '../ingestion/chunker';
 import { localHashEmbed } from '../search/vectors';
 import type { Repos } from '../core/store';
@@ -59,9 +60,21 @@ export interface SyncUiState {
   kind: SyncFolderKind | null;
   /** Set when syncing stopped until the user types the sync code or passphrase. */
   needs: SyncSecretNeeded;
+  /** A phone with no connection: rounds wait until it is back online instead of failing. */
+  offline: boolean;
 }
 
-export const useSync = create<SyncUiState>(() => ({ running: false, lastSyncAt: null, lastError: null, conflicts: [], unreadable: 0, rounds: 0, kind: null, needs: null }));
+export const useSync = create<SyncUiState>(() => ({
+  running: false,
+  lastSyncAt: null,
+  lastError: null,
+  conflicts: [],
+  unreadable: 0,
+  rounds: 0,
+  kind: null,
+  needs: null,
+  offline: false,
+}));
 
 let session: { root: string; s: SyncFolderSession } | null = null;
 
@@ -70,6 +83,11 @@ export function syncTarget(): Pick<typeof syncFolder, 'current' | 'forget' | 'fi
   return usesOneDrive() ? oneDriveSyncTarget : syncFolder;
 }
 let inFlight: Promise<void> | null = null;
+
+/** Only the OneDrive target needs the network; a local folder syncs offline too. */
+function waitingForNetwork(): boolean {
+  return usesOneDrive() && typeof navigator !== 'undefined' && navigator.onLine === false;
+}
 
 function repos(): Repos {
   const r = useApp.getState().repos;
@@ -189,6 +207,12 @@ export function syncNow(): Promise<void> {
     try {
       const r = repos();
       if ((await syncStatus(r.db)).mode !== 'on') return;
+      // Notes keep saving on the phone; they go out with the first round after the connection is back.
+      if (waitingForNetwork()) {
+        useSync.setState({ offline: true });
+        return;
+      }
+      useSync.setState({ offline: false });
       const s = await openSession();
       // Typing not yet saved goes out with this round instead of being replaced by a merge.
       await flushAllWrites();
@@ -208,6 +232,11 @@ export function syncNow(): Promise<void> {
       }));
     } catch (e) {
       session = null;
+      if (usesOneDrive() && isNetworkFailure(e)) {
+        // A dropped connection is not a sync problem to show; the next round retries.
+        useSync.setState({ offline: true });
+        return;
+      }
       useSync.setState((st) => ({ lastError: (e as Error).message, needs: secretNeededBy(e, st.kind) }));
       throw e;
     } finally {
@@ -238,12 +267,12 @@ export async function leaveSync() {
   await secrets.remove(SYNC_CODE_KEY);
   await syncTarget().forget();
   session = null;
-  useSync.setState({ lastSyncAt: null, lastError: null, conflicts: [], unreadable: 0, kind: null, needs: null });
+  useSync.setState({ lastSyncAt: null, lastError: null, conflicts: [], unreadable: 0, kind: null, needs: null, offline: false });
   useSync.setState((st) => ({ rounds: st.rounds + 1 }));
 }
 
 let loopStarted = false;
-/** Syncs every two minutes and when the window comes back into focus, while sync is on. */
+/** Syncs every two minutes, when the window comes back into focus and when a phone is back online, while sync is on. */
 export function startSyncLoop() {
   if (loopStarted || typeof window === 'undefined') return;
   loopStarted = true;
@@ -257,5 +286,9 @@ export function startSyncLoop() {
   // Phones rarely fire focus; coming back to the app is the moment to catch up.
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') tick();
+  });
+  window.addEventListener('online', tick);
+  window.addEventListener('offline', () => {
+    if (usesOneDrive()) useSync.setState({ offline: true });
   });
 }

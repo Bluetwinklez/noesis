@@ -21,7 +21,7 @@ export default function TrashPage() {
     }
   };
   return (
-    <div className="mx-auto max-w-[820px] px-8 py-10">
+    <div className="mx-auto max-w-[820px] px-4 py-6 sm:px-8 sm:py-10">
       <PageHeader
         icon={<Trash2 className="size-5" />}
         title={t('trash.title')}

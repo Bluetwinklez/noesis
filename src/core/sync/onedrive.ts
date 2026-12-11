@@ -50,6 +50,11 @@ export interface DeviceCodePrompt {
 }
 
 /** Sign-in failed for good (declined, expired, or the app registration is wrong). */
+/** fetch() rejects with a TypeError ("Failed to fetch", "Load failed", "NetworkError …") when there is no connection. */
+export function isNetworkFailure(e: unknown): boolean {
+  return e instanceof TypeError && /fetch|load failed|network/i.test(e.message);
+}
+
 export class OneDriveAuthError extends Error {
   readonly code: string;
   constructor(code: string, message: string) {
