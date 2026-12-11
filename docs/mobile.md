@@ -42,6 +42,9 @@ Store or Google Play yet.
 - **Sorting.** **Recent** / **A–Z** above the list; Recent groups notes under Today, Yesterday,
   Previous 7 days, Previous 30 days and Older; A–Z follows the app language's alphabet and
   orders numbers by value (`src/lib/notesSort.ts`).
+- **Scroll position.** Each screen opens at its top the first time; coming back to the list or a
+  note returns to where it was left (`src/lib/scrollMemory.ts`). A link to a block in a note is
+  left to the editor's own scrolling.
 - **Note previews.** Under each note's title, the list shows when it was edited and the start of
   its text on one line, stopping before any `<private>` section (`src/lib/snippet.ts`,
   `listSnippets` in `src/core/repos/pages.ts`).
@@ -159,6 +162,8 @@ set `VITE_MS_TENANT=consumers` for the build.
 - Tap into the search box and a note's title on an iPhone: the page should not zoom in.
 - Hold a note in the list: the menu should open without the system's text selection or link
   preview, and scrolling the list should never open it.
+- Scroll far down the list, open a note and go back (button, Android back, iOS edge swipe): the
+  list should come back at the same place, and the note should have opened at its top.
 - Swipe a note left on both phones: it should follow the finger, go to the trash past the red mark
   and spring back otherwise; scrolling up and down, and the iOS swipe back from the left edge,
   should never drag a row.

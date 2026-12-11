@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ArrowLeft, CalendarDays, CheckSquare, FileText, Plus, Search, Settings, Star, Table2, Trash2, Zap } from 'lucide-react';
 import { repos, useApp, wsId, type Route } from '../../app/state';
 import { useT } from '../../i18n';
@@ -16,6 +16,7 @@ import { PullToRefresh } from './PullToRefresh';
 import { NoteRow } from './NoteRow';
 import { groupByDay, sortNotes } from '../../lib/notesSort';
 import { savePrefs } from '../../app/services';
+import { restoreScroll, scrollKey } from '../../lib/scrollMemory';
 import { snippetOf } from '../../lib/snippet';
 import { findDailyNoteId } from '../../features/daily-notes/daily';
 
@@ -82,6 +83,24 @@ export function MobileShell() {
     };
   }, [pageId]);
   const tab = route.name === 'settings' ? 'settings' : pageId && pageId === todayId ? 'today' : PHONE_SCREENS.has(route.name) ? null : 'notes';
+
+  // Each screen opens at the top the first time, and where it was left when you come back to it,
+  // so going back from a note returns to the same place in the list.
+  const key = scrollKey(route);
+  const positions = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const el = document.getElementById('main-scroll');
+    if (!el || !key) return undefined;
+    const map = positions.current;
+    const stop = restoreScroll(el, map.get(key) ?? 0);
+    // Saved as it changes: by the time this screen is replaced, the next one is already in place.
+    const save = () => map.set(key, el.scrollTop);
+    el.addEventListener('scroll', save, { passive: true });
+    return () => {
+      stop();
+      el.removeEventListener('scroll', save);
+    };
+  }, [key]);
 
   let view: ReactNode;
   if (route.name === 'page') view = <PageView id={route.id} />;
