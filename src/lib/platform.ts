@@ -13,6 +13,9 @@ const MOBILE_PLATFORMS = ['ios', 'android'];
 /** True in the iOS and Android apps. The Tauri CLI sets TAURI_ENV_PLATFORM at build time. */
 export const isMobileApp = (): boolean => isTauri() && MOBILE_PLATFORMS.includes(import.meta.env.TAURI_ENV_PLATFORM ?? '');
 
+/** True in the Android app, the one with a system back button. */
+export const isAndroidApp = (): boolean => isTauri() && import.meta.env.TAURI_ENV_PLATFORM === 'android';
+
 /** True in the Windows desktop app: tray, updater, close-to-tray and the global shortcut exist only there. */
 export const isDesktopApp = (): boolean => isTauri() && !isMobileApp();
 

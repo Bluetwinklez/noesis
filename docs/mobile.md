@@ -22,6 +22,11 @@ Store or Google Play yet.
   dialog, onboarding and settings are the same components as on the PC, made to fit a narrow
   screen. Notebooks, graph and sources stay on the PC for now. Tablets and PCs keep the desktop
   layout.
+- **Android back button.** Noesis keeps its own screen history, so the back button or gesture
+  would otherwise close the app from any screen. While the QR scanner, a dialog or menu, or any
+  screen other than the notes list is open, the app takes the button over and closes or steps back
+  in that order; on the notes list with nothing open it leaves the button to Android
+  (`src/app/androidBack.ts`, `onBackButtonPress` from `@tauri-apps/api/app`).
 - **Sync status and offline.** Once sync is set up, a chip next to the Notes heading says where it
   stands: syncing, synced and when, offline, paused, waiting for the sync code, a problem, or how
   many conflicts there are; tapping it opens Settings → Sync, which lists the conflicts. With no
@@ -124,6 +129,8 @@ set `VITE_MS_TENANT=consumers` for the build.
 - Offline on a phone: turn on flight mode, write a note, check the chip says offline, turn flight
   mode off, and see the note reach the PC. The chip and the round on reconnect have been tested
   only in logic and in a browser.
+- Android back button: open a note, a dialog, the scanner and a menu, and press back each time; on
+  the notes list, back should leave the app.
 - Android Keystore: the build compiles it, but saving, reading after a restart and removing the
   sync code and the OneDrive sign-in have not run on a phone. Check: set up sync, close the app
   fully, open it again and see that it syncs without asking for the code.

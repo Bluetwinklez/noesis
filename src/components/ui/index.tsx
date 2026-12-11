@@ -359,6 +359,7 @@ export function Popover({
   return createPortal(
     <div
       ref={ref}
+      data-popover=""
       className={cx('fixed z-[60] min-w-[200px] rounded-lg border border-line bg-elevated p-1 shadow-pop animate-in', className)}
       style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999 }}
     >
