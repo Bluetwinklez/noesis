@@ -87,6 +87,7 @@ test('phone reaches search inside notes, favorites, tasks, databases and the tra
   const box = page.getByRole('searchbox', { name: 'Search' });
   await box.fill('lighthouse');
   await expect(page.getByText('No titles match. Search inside notes to look in the text too.')).toBeVisible();
+  await expect(page.getByText('No titles match “lighthouse”')).toBeVisible();
   await box.press('Enter');
   await expect(page.getByText(/Shopping/).first()).toBeVisible();
   await noHorizontalScroll(page);
@@ -210,4 +211,11 @@ test('the phone notes list sorts by last edit or by title', async ({ page }) => 
   await sort.getByRole('button', { name: 'A–Z' }).click();
   await expect(sort.getByRole('button', { name: 'A–Z' })).toHaveAttribute('aria-pressed', 'true');
   await expect(rows.first()).toContainText('Apple notes');
+});
+
+test('an empty phone notes list offers a new note and today’s note', async ({ page }) => {
+  await onboardOnPhone(page);
+  await expect(page.getByText('No notes yet')).toBeVisible();
+  await page.getByRole('button', { name: 'New note', exact: true }).click();
+  await expect(page.getByLabel('Page title')).toBeVisible();
 });
