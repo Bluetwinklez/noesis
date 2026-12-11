@@ -25,7 +25,7 @@ Store or Google Play yet.
   screen. Notebooks, graph and sources stay on the PC for now. Tablets and PCs keep the desktop
   layout.
 - **Formatting above the keyboard.** While a note has the keyboard, a bar of buttons takes the tab
-  bar's place: the block menu ("/"), to-do, bulleted and numbered lists, a heading, bold, italic,
+  bar's place: the block menu ("/"), a link to another note ("[["), to-do, bulleted and numbered lists, a heading, bold, italic,
   outdent and indent, undo and redo, and a button that puts the keyboard away. The buttons keep the
   editor's focus, so the keyboard stays up. On iOS, where the keyboard covers the page, the bar
   moves up by the keyboard's height (`visualViewport`); Android shrinks the page instead

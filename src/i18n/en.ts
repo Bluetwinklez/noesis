@@ -34,6 +34,7 @@ export const en = {
   'mobile.kb.indent': 'Indent',
   'mobile.kb.outdent': 'Outdent',
   'mobile.kb.done': 'Hide keyboard',
+  'mobile.kb.link': 'Link to a note',
   'mobile.kb.photo': 'Add a photo',
   'mobile.pull.pull': 'Pull to refresh',
   'mobile.pull.release': 'Release to refresh',

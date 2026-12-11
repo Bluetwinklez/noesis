@@ -1,6 +1,21 @@
 import { useEffect, useReducer, useState, type ReactNode } from 'react';
 import type { Editor } from '@tiptap/react';
-import { Bold, Heading2, Image as ImageIcon, Italic, KeyboardOff, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, ListTodo, Plus, Redo2, Undo2 } from 'lucide-react';
+import {
+  Bold,
+  Heading2,
+  Image as ImageIcon,
+  Italic,
+  KeyboardOff,
+  Link2,
+  List,
+  ListIndentDecrease,
+  ListIndentIncrease,
+  ListOrdered,
+  ListTodo,
+  Plus,
+  Redo2,
+  Undo2,
+} from 'lucide-react';
 import { useT } from '../../i18n';
 import { cx } from '../ui';
 import { reportError } from '../../app/services';
@@ -34,19 +49,19 @@ function listItemType(editor: Editor): 'taskItem' | 'listItem' | null {
   return null;
 }
 
-/** Types "/" to open the block menu, with a space first when the cursor follows a word. */
-function openSlashMenu(editor: Editor) {
+/** Types `chars` to open one of the editor's menus ("/" for blocks, "[[" for notes), with a space first when the cursor follows a word. */
+function typeTrigger(editor: Editor, chars: string) {
   const { $from } = editor.state.selection;
   const before = $from.parent.textBetween(Math.max(0, $from.parentOffset - 1), $from.parentOffset);
   editor
     .chain()
     .focus()
-    .insertContent(before && !/\s/.test(before) ? ' /' : '/')
+    .insertContent(before && !/\s/.test(before) ? ` ${chars}` : chars)
     .run();
 }
 
 /**
- * Formatting buttons above the phone keyboard while a note is being written: the slash menu, to-do,
+ * Formatting buttons above the phone keyboard while a note is being written: the slash menu, a link to another note, to-do,
  * bullet and numbered lists, a heading, bold, italic, indent and outdent, undo and redo, and a
  * button that puts the keyboard away. Buttons keep the editor's focus, so the keyboard stays up.
  */
@@ -65,7 +80,8 @@ export function KeyboardBar({ editor }: { editor: Editor }) {
   const item = listItemType(editor);
   const run = (fn: (e: Editor) => void) => () => fn(editor);
   const buttons: { id: string; label: string; icon: ReactNode; onPress: () => void; active?: boolean; disabled?: boolean }[] = [
-    { id: 'block', label: t('mobile.kb.block'), icon: <Plus className="size-5" />, onPress: run(openSlashMenu) },
+    { id: 'block', label: t('mobile.kb.block'), icon: <Plus className="size-5" />, onPress: run((e) => typeTrigger(e, '/')) },
+    { id: 'link', label: t('mobile.kb.link'), icon: <Link2 className="size-5" />, onPress: run((e) => typeTrigger(e, '[[')) },
     {
       id: 'image',
       label: t('mobile.kb.photo'),

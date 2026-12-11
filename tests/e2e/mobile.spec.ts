@@ -174,6 +174,17 @@ test('formatting buttons replace the tab bar while a note has the keyboard', asy
   await bar.getByRole('button', { name: 'Undo' }).click();
   await expect(editor(page)).not.toContainText('Bread');
 
+  // A link to another note, without typing brackets on the phone keyboard.
+  await page.keyboard.type('See');
+  await bar.getByRole('button', { name: 'Link to a note' }).click();
+  await expect(editor(page)).toContainText('See [[');
+  await page.keyboard.type('Pantry');
+  await page
+    .getByRole('listbox')
+    .getByRole('option', { name: /\+ Pantry/ })
+    .click();
+  await expect(editor(page).locator('[data-type="page-mention"]')).toHaveText('Pantry');
+
   // A photo from the camera or library goes in at the cursor.
   const chooser = page.waitForEvent('filechooser');
   await bar.getByRole('button', { name: 'Add a photo' }).click();
