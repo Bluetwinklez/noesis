@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { isTauri } from '../lib/platform';
+import { isDesktopApp, isTauri } from '../lib/platform';
 import { flushAllWrites } from './pendingWrites';
 import { useApp } from './state';
 import { savePrefs } from './services';
@@ -24,7 +24,7 @@ interface UpdateState {
 }
 
 export const useUpdates = create<UpdateState>(() => ({
-  status: isTauri() ? 'idle' : 'unsupported',
+  status: isDesktopApp() ? 'idle' : 'unsupported',
   current: null,
   available: null,
   progress: 0,
@@ -46,7 +46,7 @@ export async function currentVersion(): Promise<string> {
 
 /** Checks GitHub for a newer signed build and downloads it in the background. */
 export async function checkForUpdates(opts: { manual?: boolean } = {}): Promise<void> {
-  if (!isTauri() || busy) return;
+  if (!isDesktopApp() || busy) return;
   busy = true;
   const set = useUpdates.setState;
   try {
@@ -105,7 +105,8 @@ export const installOnClose = (): boolean => !!pending && useApp.getState().pref
 export function startUpdateLoop(): void {
   if (!isTauri()) return;
   void currentVersion().then((v) => useUpdates.setState({ current: v }));
-  if (!useApp.getState().prefs.checkUpdates) return;
+  // Phone apps are updated by the App Store and Google Play, not by the built-in updater.
+  if (!isDesktopApp() || !useApp.getState().prefs.checkUpdates) return;
   setTimeout(() => void checkForUpdates(), 15_000);
   setInterval(() => {
     if (useApp.getState().prefs.checkUpdates) void checkForUpdates();

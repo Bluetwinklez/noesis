@@ -323,13 +323,26 @@ fn sync_root(state: &AppState) -> Result<std::path::PathBuf, String> {
     syncfolder::load_root(&state.data_dir).ok_or_else(|| "No sync folder is chosen.".to_string())
 }
 
+/// The native folder dialog. Returns None when the user cancels.
+#[cfg(desktop)]
+fn pick_folder(app: &tauri::AppHandle) -> Result<Option<std::path::PathBuf>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let Some(chosen) = app.dialog().file().blocking_pick_folder() else { return Ok(None) };
+    chosen.into_path().map(Some).map_err(|e| e.to_string())
+}
+
+/// iOS and Android have no folder picker that gives a lasting path; phone sync will use the
+/// cloud provider's API instead (see docs/architecture/sync-design.md).
+#[cfg(mobile)]
+fn pick_folder(_app: &tauri::AppHandle) -> Result<Option<std::path::PathBuf>, String> {
+    Err("Choosing a folder is not available on phones yet.".into())
+}
+
 /// Shows the native folder dialog; the chosen folder gets a `Noesis Sync` subfolder that holds
 /// everything. The path never comes from the WebView. Returns None when the user cancels.
 #[tauri::command]
 async fn sync_folder_choose(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Option<String>, String> {
-    use tauri_plugin_dialog::DialogExt;
-    let Some(chosen) = app.dialog().file().blocking_pick_folder() else { return Ok(None) };
-    let base = chosen.into_path().map_err(|e| e.to_string())?;
+    let Some(base) = pick_folder(&app)? else { return Ok(None) };
     if !base.is_absolute() || !base.is_dir() {
         return Err("the chosen folder is not available".into());
     }
@@ -387,9 +400,7 @@ fn md_root(state: &AppState) -> Result<std::path::PathBuf, String> {
 /// holds the copy. The path never comes from the WebView. Returns None when the user cancels.
 #[tauri::command]
 async fn md_folder_choose(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Option<String>, String> {
-    use tauri_plugin_dialog::DialogExt;
-    let Some(chosen) = app.dialog().file().blocking_pick_folder() else { return Ok(None) };
-    let base = chosen.into_path().map_err(|e| e.to_string())?;
+    let Some(base) = pick_folder(&app)? else { return Ok(None) };
     if !base.is_absolute() || !base.is_dir() {
         return Err("the chosen folder is not available".into());
     }

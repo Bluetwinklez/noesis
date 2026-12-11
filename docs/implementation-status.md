@@ -4,6 +4,10 @@ Last updated: 2026-12-08 · Version 0.1.x (continuous builds) · Machine-readabl
 
 Status values: `done` (implemented and covered by an automated test or recorded evidence) · `in-progress` · `partial` · `not-started` · `blocked`.
 
+## iOS and Android, first step (unreleased, 2026-12-11)
+
+Status: `in-progress`. Phone layout (`MobileShell`), mobile Tauri config, desktop-only code compiled out, and a CI workflow that builds an unsigned iOS IPA and an Android debug APK. Covered by `tests/e2e/mobile.spec.ts` (iPhone-sized touch screen). Not verified locally: the workflow and `tsc`/Playwright ran only in CI, and the apps have not been run on a real phone. Phone sync, Android secret storage and store signing are open; see [mobile.md](mobile.md).
+
 ## Repository hardening (2026-11-03)
 
 Security scanning, immutable action references and an English audit were added. The calendar regression uses a fixed date and scoped navigation. Local typecheck, 138 unit tests, all 30 browser E2E scenarios, four mock AI evaluation cases, two benchmarks and production build passed. Native Rust checks could not complete because this Linux environment lacks GLib/GTK development metadata; no new Windows-native result is claimed. See [the audit](../SECURITY_AUDIT.md) for browser-run evidence and remaining limits.
