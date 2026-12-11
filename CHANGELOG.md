@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Each note in the phone's list has a ⋯ button, and holding a row opens the same menu: add to or remove from favorites, or move to the trash with Undo (`src/components/shell/NoteRow.tsx`; e2e test in `tests/e2e/mobile.spec.ts`).
 - With a dark theme, Noesis is dark from its first frame instead of showing a light screen while it starts, which stood out most on phones: a small script (`public/theme-early.js`) applies the theme remembered by `applyTheme` before the app loads (e2e test in `tests/e2e/mobile.spec.ts`).
 - Pulling the phone's notes list down from the top syncs now (when sync is on) and reloads the list, with a "Pull to refresh" / "Release to refresh" hint (`src/components/shell/PullToRefresh.tsx`, `tests/unit/pullToRefresh.test.ts`).
 - Phones show formatting buttons above the keyboard while a note is being written (block menu, to-do, lists, heading, bold, italic, indent, outdent, undo, redo, hide keyboard), in place of the tab bar (`src/components/shell/KeyboardBar.tsx`, `src/editor/activeEditor.ts`; e2e test in `tests/e2e/mobile.spec.ts`).

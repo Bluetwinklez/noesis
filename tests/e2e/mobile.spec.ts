@@ -53,7 +53,7 @@ test('phone layout: write a note, reopen it, quick note, search, today and setti
   await tabs.getByRole('button', { name: 'Notes' }).click();
   await expect(notes.getByRole('button', { name: /Idea from the bus/ })).toBeVisible();
   await page.getByRole('searchbox', { name: 'Search' }).fill('bus');
-  await expect(notes.getByRole('button')).toHaveCount(1);
+  await expect(notes.getByRole('listitem')).toHaveCount(1);
 
   await tabs.getByRole('button', { name: 'Today' }).click();
   await expect(page.getByLabel('Page title')).toBeVisible();
@@ -176,4 +176,22 @@ test('a dark theme is dark from the first frame, before the app has loaded', asy
   await page.reload();
   await expect(page.locator('html')).toHaveClass(/\bdark\b/);
   expect(await page.evaluate(() => document.documentElement.style.background)).toContain('rgb(23, 23, 26)');
+});
+
+test('a note row on the phone can be added to favorites and moved to the trash', async ({ page }) => {
+  await onboardOnPhone(page);
+  await page.getByRole('button', { name: 'New page' }).click();
+  await page.getByLabel('Page title').fill('Row actions');
+  await page.getByRole('button', { name: 'Back', exact: true }).first().click();
+  const row = page.getByRole('list', { name: 'Notes' }).getByRole('listitem').filter({ hasText: 'Row actions' });
+
+  await row.getByRole('button', { name: 'Page actions' }).click();
+  await page.getByRole('menuitem', { name: 'Add to favorites' }).click();
+  await expect(row.getByLabel('Favorites')).toBeVisible();
+
+  await row.getByRole('button', { name: 'Page actions' }).click();
+  await page.getByRole('menuitem', { name: 'Move to trash' }).click();
+  await expect(row).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(row).toHaveCount(1);
 });
