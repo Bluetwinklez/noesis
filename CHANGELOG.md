@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The search screen offers the last few searches that led to a result, kept on the device only and never one with a `<private>` section; **Clear** forgets them (`src/lib/recentSearches.ts`, `src/features/search/SearchPage.tsx`; tests in `tests/unit/recentSearches.test.ts` and `tests/e2e/mobile.spec.ts`).
 - On a phone, the search screen's keyboard shows a Search key, which hides the keyboard to show the results instead of opening the first one (`src/features/search/SearchPage.tsx`; e2e test in `tests/e2e/mobile.spec.ts`).
 - Tapping the Notes tab while on the phone's list goes back to its top (`src/components/shell/MobileShell.tsx`; e2e test in `tests/e2e/mobile.spec.ts`).
 - On the phone, a note opens at its top even when the list was scrolled down, and going back returns to the same place in the list (`src/lib/scrollMemory.ts`; tests in `tests/unit/scrollMemory.test.ts` and `tests/e2e/mobile.spec.ts`).
