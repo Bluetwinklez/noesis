@@ -102,7 +102,7 @@ Legend: ✅ Noesis has it · 🟡 partial · ❌ missing · ➕ Noesis goes furt
 | Automatic backups and pre-update backups | ✅ ➕ | |
 | Signed automatic updates | ✅ | Also installed and updated by Lantern |
 | Connect AI assistants over MCP | ✅ ➕ | |
-| Mobile app | ❌ | Windows only |
+| Mobile app | 🟡 | iOS and Android builds with a phone layout; not in the stores yet, no phone sync yet ([mobile.md](mobile.md)) |
 
 ## Roadmap from this comparison
 

@@ -275,7 +275,7 @@ export function Modal({
   }, [open]);
   if (!open) return null;
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 p-6 pt-[10vh] backdrop-blur-[2px]" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 p-3 pt-[max(10vh,env(safe-area-inset-top))] backdrop-blur-[2px] sm:p-6 sm:pt-[10vh]" onMouseDown={onClose}>
       <div
         ref={ref}
         role="dialog"

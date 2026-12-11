@@ -18,6 +18,7 @@ export const tr: Record<keyof typeof en, string> = {
   'app.name': 'Noesis',
   'nav.home': 'Ana sayfa',
   'nav.workspace': 'Çalışma alanım',
+  'mobile.tabs': 'Ana bölümler',
   'nav.notes': 'Notlar',
   'notes.pdfImport': 'PDF’den not oluştur',
   'notes.pdfHelp': 'Yerel PDF’deki seçilebilir metni yeni bir nota aktar. Kaynak PDF değişmez. Taranmış sayfalar için Kaynaklar bölümünde OCR kullan.',

@@ -16,6 +16,7 @@ export const en = {
   'app.name': 'Noesis',
   'nav.home': 'Home',
   'nav.workspace': 'My Workspace',
+  'mobile.tabs': 'Main sections',
   'nav.notes': 'Notes',
   'notes.pdfImport': 'Import PDF as note',
   'notes.pdfHelp': 'Copy selectable text from a local PDF into a new editable note. The source PDF stays unchanged. For scanned pages, use Sources for OCR.',
