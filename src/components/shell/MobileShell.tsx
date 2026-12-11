@@ -11,8 +11,12 @@ import { relativeTime } from '../../lib/util';
 const PageView = lazy(() => import('../../features/pages/PageView').then((m) => ({ default: m.PageView })));
 const SettingsPage = lazy(() => import('../../features/settings/SettingsPage'));
 
-/** Phone-sized screens get the mobile shell; tablets and PCs keep the sidebar layout. */
-export const PHONE_QUERY = '(max-width: 639px)';
+/**
+ * Touch screens whose shorter side is under 640 px (phones, upright or sideways) get the mobile
+ * shell; tablets and PCs keep the sidebar layout. Requiring a coarse pointer keeps a narrow PC
+ * window, or a passing resize, from swapping the whole layout and losing what is open.
+ */
+export const PHONE_QUERY = '(pointer: coarse) and (max-width: 639px), (pointer: coarse) and (max-height: 639px)';
 
 function subscribePhone(onChange: () => void) {
   const mq = window.matchMedia(PHONE_QUERY);

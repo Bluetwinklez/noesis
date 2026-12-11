@@ -63,8 +63,10 @@ test('phone layout: write a note, reopen it, quick note, search, today and setti
   await noHorizontalScroll(page);
 });
 
-test('a wide window keeps the desktop layout', async ({ page }) => {
+test('a sideways phone keeps the phone layout and a tablet-sized screen gets the desktop layout', async ({ page }) => {
   await onboardOnPhone(page);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.getByTestId('mobile-shell')).toBeVisible();
   await page.setViewportSize({ width: 1024, height: 768 });
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toBeVisible();
   await expect(page.getByTestId('mobile-shell')).toHaveCount(0);

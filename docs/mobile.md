@@ -11,7 +11,8 @@ or Google Play yet, and phone sync is the next step.
   `isDesktopApp()` (`src/lib/platform.ts`) switch the updater and the quit handler off. On a phone,
   pending edits are saved whenever the app leaves the screen, because iOS and Android may stop an
   app in the background without warning.
-- **Phone layout.** On screens narrower than 640 px, `MobileShell`
+- **Phone layout.** On touch screens whose shorter side is under 640 px (phones, upright or
+  sideways), `MobileShell`
   (`src/components/shell/MobileShell.tsx`) replaces the sidebar layout. It has a searchable list
   of notes, one open note with a back button, and a tab bar with Notes, Today, Quick note and
   Settings. The note editor, quick note dialog, onboarding and settings are the same components as
