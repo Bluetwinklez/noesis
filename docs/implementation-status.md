@@ -1,6 +1,6 @@
 # Implementation status
 
-Last updated: 2026-12-08 · Version 0.1.x (continuous builds) · Machine-readable block at the end.
+Last updated: 2026-12-11 · Version 0.1.x (continuous builds) · Machine-readable block at the end.
 
 Status values: `done` (implemented and covered by an automated test or recorded evidence) · `in-progress` · `partial` · `not-started` · `blocked`.
 
@@ -125,6 +125,16 @@ Security scanning, immutable action references and an English audit were added. 
 - `src/app/sync.ts` and Settings → Sync between PCs: setup with a backup first, passphrase in the credential store, rounds every two minutes and on focus, pause/resume/leave, status, conflicts; sources changed elsewhere are re-chunked with local vectors.
 - Tests: `tests/unit/sync-folder.test.ts` (6), Rust `syncfolder` tests (3), e2e `sync between PCs`.
 - Not yet tested: a real OneDrive folder on two PCs (Files On-Demand placeholders, slow uploads).
+
+### Sync code instead of a passphrase (unreleased)
+
+- Modelled on Brave Sync v2 (brave-core `components/brave_sync`): the secret is 32 random bytes that the app makes, shown as 24 BIP39 words, never a password the user picks. `src/core/sync/syncCode.ts` encodes and checks codes (BIP39 checksum; capitals, numbering, punctuation and four-letter abbreviations accepted).
+- Folder format 2 (`src/core/sync/folder.ts`): `workspace.json` holds an HKDF-SHA256 salt and the folder's random data key sealed with the code key (`keys.data`), plus the old passphrase key (`keys.legacy`) when the folder was switched from format 1. New files are `NSY2` (data key), older files `NSY1` (passphrase key); each file is opened with the key its header names.
+- `switchToSyncCode` converts a format-1 folder in place without rewriting batches. PCs still running a session with the passphrase keep writing `NSY1` files that the others can read; after a restart they ask for the code (`SyncCodeNeededError`), or to update Noesis if they are older than this change.
+- Settings → Sync between PCs: new folders show the code (copy button, "I have written down the sync code" checkbox), existing folders ask for it (live word count and validity), **Show sync code** for adding a PC, **Switch to a sync code** for format-1 folders. The code is kept in the credential store (`sync-code`); the passphrase entry is removed after a switch.
+- Not taken from Brave: the time-limited 25th word and the 30-minute QR code (the code itself is the key here, so an expiry could only be enforced by the app's own UI, and Noesis runs on PCs without cameras), the sync server and its Ed25519 sign-in (Noesis has no server), and server-side device removal.
+- Tests: `tests/unit/sync-code.test.ts` (5), `tests/unit/sync-folder.test.ts` (10, including a fixture written by the previous release), e2e `sync between PCs: set up an encrypted folder with a sync code, sync, pause and leave`.
+- Not yet tested: the switch on two real Windows PCs with OneDrive.
 
 ### Markdown folder: live one-way copy (unreleased)
 
