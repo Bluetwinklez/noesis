@@ -40,4 +40,12 @@ describe('dayGroup and groupByDay', () => {
       ['older', 1],
     ]);
   });
+  it('gathers pinned notes first, whenever they were edited', () => {
+    const groups = groupByDay([{ updated_at: at(0) }, { updated_at: at(3), is_pinned: 1 }, { updated_at: at(4) }, { updated_at: at(60), is_pinned: 1 }], now);
+    expect(groups.map((g) => [g.group, g.pages.map((p) => p.updated_at)])).toEqual([
+      ['pinned', [at(3), at(60)]],
+      ['today', [at(0)]],
+      ['week', [at(4)]],
+    ]);
+  });
 });

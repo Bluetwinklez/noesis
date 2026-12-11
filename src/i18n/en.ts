@@ -41,6 +41,7 @@ export const en = {
   'mobile.sort.label': 'Sort notes',
   'mobile.sort.recent': 'Recent',
   'mobile.sort.title': 'A–Z',
+  'mobile.day.pinned': 'Pinned',
   'mobile.day.today': 'Today',
   'mobile.day.yesterday': 'Yesterday',
   'mobile.day.week': 'Previous 7 days',

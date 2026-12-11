@@ -39,10 +39,19 @@ export function dayGroup(at: number, now: number): DayGroup {
   return 'older';
 }
 
-/** Splits a list already sorted by last edit into runs under one heading each. */
-export function groupByDay<T extends Pick<PageMeta, 'updated_at'>>(pages: readonly T[], now: number): { group: DayGroup; pages: T[] }[] {
-  const out: { group: DayGroup; pages: T[] }[] = [];
+/** A heading in the phone's notes list: pinned notes first, then one per stretch of days. */
+export type NoteGroup = 'pinned' | DayGroup;
+
+/**
+ * Splits a list already sorted by last edit into runs under one heading each, with pinned notes
+ * gathered first under their own heading.
+ */
+export function groupByDay<T extends Pick<PageMeta, 'updated_at'> & Partial<Pick<PageMeta, 'is_pinned'>>>(pages: readonly T[], now: number): { group: NoteGroup; pages: T[] }[] {
+  const out: { group: NoteGroup; pages: T[] }[] = [];
+  const pinned = pages.filter((p) => p.is_pinned);
+  if (pinned.length) out.push({ group: 'pinned', pages: pinned });
   for (const p of pages) {
+    if (p.is_pinned) continue;
     const group = dayGroup(p.updated_at, now);
     const last = out[out.length - 1];
     if (last?.group === group) last.pages.push(p);

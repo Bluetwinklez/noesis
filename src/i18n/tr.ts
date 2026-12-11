@@ -43,6 +43,7 @@ export const tr: Record<keyof typeof en, string> = {
   'mobile.sort.label': 'Notları sırala',
   'mobile.sort.recent': 'Son düzenlenen',
   'mobile.sort.title': 'A–Z',
+  'mobile.day.pinned': 'Sabitlenenler',
   'mobile.day.today': 'Bugün',
   'mobile.day.yesterday': 'Dün',
   'mobile.day.week': 'Son 7 gün',

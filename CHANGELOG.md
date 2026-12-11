@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Notes can be pinned from a row's menu on the phone; pinned notes come first in the list under their own heading (`groupByDay` in `src/lib/notesSort.ts`, `src/components/shell/NoteRow.tsx`; tests in `tests/unit/notesSort.test.ts` and `tests/e2e/mobile.spec.ts`).
 - The search screen offers the last few searches that led to a result, kept on the device only and never one with a `<private>` section; **Clear** forgets them (`src/lib/recentSearches.ts`, `src/features/search/SearchPage.tsx`; tests in `tests/unit/recentSearches.test.ts` and `tests/e2e/mobile.spec.ts`).
 - On a phone, the search screen's keyboard shows a Search key, which hides the keyboard to show the results instead of opening the first one (`src/features/search/SearchPage.tsx`; e2e test in `tests/e2e/mobile.spec.ts`).
 - Tapping the Notes tab while on the phone's list goes back to its top (`src/components/shell/MobileShell.tsx`; e2e test in `tests/e2e/mobile.spec.ts`).
