@@ -39,6 +39,8 @@ Store or Google Play yet.
   connection, a phone skips sync rounds instead of reporting an error (`navigator.onLine`, and a
   failed request is treated the same); notes keep saving on the phone and go out with the first
   round after the connection is back, which starts as soon as the phone is online again.
+- **Pull to refresh.** Pulling the notes list down from the top and letting go past 72 px syncs
+  now when sync is on, and reloads the list either way (`src/components/shell/PullToRefresh.tsx`).
 - **Mobile config.** `src-tauri/tauri.ios.conf.json` and `src-tauri/tauri.android.conf.json` set
   the bundle identifier `app.noesis.mobile` (the desktop app keeps `app.noesis.desktop`, so its
   data folder does not move), iOS 15 or later, and Android 8 (API 26) or later.
@@ -135,6 +137,8 @@ set `VITE_MS_TENANT=consumers` for the build.
 - Offline on a phone: turn on flight mode, write a note, check the chip says offline, turn flight
   mode off, and see the note reach the PC. The chip and the round on reconnect have been tested
   only in logic and in a browser.
+- Pull to refresh: on both phones, pull the notes list down from the top and let go; it should sync
+  and reload without fighting the iOS rubber-band scroll.
 - Formatting bar: on both phones, that it sits right on top of the keyboard and moves with it
   (iOS keyboards with a suggestion row, Android with gesture navigation).
 - Android back button: open a note, a dialog, the scanner and a menu, and press back each time; on

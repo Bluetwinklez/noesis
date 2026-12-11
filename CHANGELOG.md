@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Pulling the phone's notes list down from the top syncs now (when sync is on) and reloads the list, with a "Pull to refresh" / "Release to refresh" hint (`src/components/shell/PullToRefresh.tsx`, `tests/unit/pullToRefresh.test.ts`).
 - Phones show formatting buttons above the keyboard while a note is being written (block menu, to-do, lists, heading, bold, italic, indent, outdent, undo, redo, hide keyboard), in place of the tab bar (`src/components/shell/KeyboardBar.tsx`, `src/editor/activeEditor.ts`; e2e test in `tests/e2e/mobile.spec.ts`).
 - Android's back button steps back through Noesis (closes the QR scanner, a dialog or menu, then returns to the previous screen) instead of closing the app; on the notes list it leaves the app as usual (`src/app/androidBack.ts`, `src/lib/backAction.ts`, `tests/unit/backAction.test.ts`).
 - Phone builds use the Noesis icon instead of Tauri's (`src-tauri/icons/mobile/`): a full-bleed iOS icon and an Android adaptive icon with background, foreground and a monochrome layer for themed icons, put into the generated projects by `tauri icon` in `.github/workflows/mobile.yml`.
