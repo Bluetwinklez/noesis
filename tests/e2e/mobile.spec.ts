@@ -165,3 +165,15 @@ test('formatting buttons replace the tab bar while a note has the keyboard', asy
   await expect(bar).toHaveCount(0);
   await expect(tabs).toBeVisible();
 });
+
+test('a dark theme is dark from the first frame, before the app has loaded', async ({ page }) => {
+  await onboardOnPhone(page);
+  // The app remembers the theme for the next start.
+  expect(await page.evaluate(() => localStorage.getItem('noesis.earlyTheme'))).toBe('system');
+  await page.evaluate(() => localStorage.setItem('noesis.earlyTheme', 'dark'));
+  // Keep the app itself from loading, so only theme-early.js has run.
+  await page.route('**/src/main.tsx*', (route) => route.abort());
+  await page.reload();
+  await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+  expect(await page.evaluate(() => document.documentElement.style.background)).toContain('rgb(23, 23, 26)');
+});
