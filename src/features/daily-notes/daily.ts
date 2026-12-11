@@ -33,6 +33,25 @@ export async function findDailyNoteId(repos: Repos, workspaceId: string, date: D
   return row?.page_id ?? null;
 }
 
+/** The local date a `YYYY-MM-DD` day key stands for, at noon so that moving by whole days never lands on a clock change. */
+export function dateFromDayKey(key: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12) : null;
+}
+
+/** The same time `days` calendar days later (or earlier, for a negative number). */
+export function shiftDay(date: Date, days: number): Date {
+  const next = new Date(date);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+/** The day a daily note is for, or null when the page is not a daily note. */
+export async function dailyNoteDate(repos: Repos, pageId: string): Promise<Date | null> {
+  const row = await repos.db.get<{ day: string }>('SELECT day FROM daily_notes WHERE page_id = ?', [pageId]);
+  return row ? dateFromDayKey(row.day) : null;
+}
+
 const pending = new WeakMap<Repos, Map<string, Promise<Page>>>();
 
 export function monthGrid(year: number, month: number, weekStart: 0 | 1): Array<Date | null> {

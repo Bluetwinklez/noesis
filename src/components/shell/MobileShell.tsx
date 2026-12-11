@@ -1,5 +1,5 @@
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { ArrowLeft, CalendarDays, CheckSquare, FileText, Plus, Search, Settings, Star, Table2, Trash2, Zap } from 'lucide-react';
+import { ArrowLeft, CalendarDays, CheckSquare, ChevronLeft, ChevronRight, FileText, Plus, Search, Settings, Star, Table2, Trash2, Zap } from 'lucide-react';
 import { repos, useApp, wsId, type Route } from '../../app/state';
 import { useT } from '../../i18n';
 import { Button, EmptyState, IconButton, Input, Spinner, cx, useAsync } from '../ui';
@@ -18,7 +18,7 @@ import { groupByDay, sortNotes } from '../../lib/notesSort';
 import { savePrefs } from '../../app/services';
 import { restoreScroll, scrollKey } from '../../lib/scrollMemory';
 import { snippetOf } from '../../lib/snippet';
-import { findDailyNoteId } from '../../features/daily-notes/daily';
+import { dailyNoteDate, findDailyNoteId, shiftDay } from '../../features/daily-notes/daily';
 
 const PageView = lazy(() => import('../../features/pages/PageView').then((m) => ({ default: m.PageView })));
 const SettingsPage = lazy(() => import('../../features/settings/SettingsPage'));
@@ -120,6 +120,7 @@ export function MobileShell() {
           <IconButton label={t('common.back')} onClick={back} className="size-11">
             <ArrowLeft className="size-5" aria-hidden="true" />
           </IconButton>
+          {pageId ? <DailyNav pageId={pageId} /> : null}
         </header>
       ) : null}
       <main className="min-h-0 flex-1 overflow-y-auto" id="main-scroll">
@@ -149,6 +150,27 @@ export function MobileShell() {
           <TabButton icon={<Settings className="size-5" />} label={t('nav.settings')} active={tab === 'settings'} onClick={() => navigate({ name: 'settings' })} />
         </nav>
       )}
+    </div>
+  );
+}
+
+/** On a daily note, steps to the day before or after; that day's note is made if it doesn't exist yet, as from the calendar on the PC. */
+function DailyNav({ pageId }: { pageId: string }) {
+  const t = useT();
+  const lang = useApp((s) => s.lang);
+  const version = useApp((s) => s.version);
+  const { data: day } = useAsync(async () => dailyNoteDate(repos(), pageId), [pageId, version]);
+  if (!day) return null;
+  const label = new Intl.DateTimeFormat(lang === 'tr' ? 'tr-TR' : 'en-US', { weekday: 'short', month: 'short', day: 'numeric' }).format(day);
+  return (
+    <div className="ml-auto flex items-center" data-testid="daily-nav">
+      <IconButton label={t('daily.previousDay')} onClick={() => void openDailyNote(shiftDay(day, -1))} className="size-11">
+        <ChevronLeft className="size-5" aria-hidden="true" />
+      </IconButton>
+      <span className="min-w-24 text-center text-sm font-medium">{label}</span>
+      <IconButton label={t('daily.nextDay')} onClick={() => void openDailyNote(shiftDay(day, 1))} className="size-11">
+        <ChevronRight className="size-5" aria-hidden="true" />
+      </IconButton>
     </div>
   );
 }

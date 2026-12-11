@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { docFromParagraphs } from '../../src/core/doc';
-import { ensureDailyNote, findDailyNoteId, formatDailyTitle, localDayKey, monthGrid } from '../../src/features/daily-notes/daily';
+import { dailyNoteDate, dateFromDayKey, ensureDailyNote, findDailyNoteId, formatDailyTitle, shiftDay, localDayKey, monthGrid } from '../../src/features/daily-notes/daily';
 import { memoryBlobs, memoryStore } from '../helpers';
 import { exportWorkspace } from '../../src/export/exporter';
 import { importWorkspace } from '../../src/import/importer';
@@ -32,6 +32,24 @@ describe('daily notes', () => {
     expect(first.content_text).toBe('Prompt');
     const parent = await repos.pages.get(first.parent_id!);
     expect(parent?.title).toBe('Daily notes');
+  });
+
+  it('steps between days by the calendar', () => {
+    const day = dateFromDayKey('2026-03-29')!;
+    expect(localDayKey(day)).toBe('2026-03-29');
+    expect(localDayKey(shiftDay(day, -1))).toBe('2026-03-28');
+    expect(localDayKey(shiftDay(day, 3))).toBe('2026-04-01');
+    expect(localDayKey(shiftDay(dateFromDayKey('2026-12-31')!, 1))).toBe('2027-01-01');
+    expect(dateFromDayKey('not a day')).toBeNull();
+  });
+
+  it('knows which day a daily note is for, and that other pages are not daily notes', async () => {
+    const repos = await memoryStore();
+    const workspace = await repos.workspaces.create('Daily days');
+    const note = await ensureDailyNote(repos, workspace.id, new Date(2026, 10, 2, 8), { format: 'iso', lang: 'en' });
+    const other = await repos.pages.create({ workspaceId: workspace.id, title: 'Other' });
+    expect(localDayKey((await dailyNoteDate(repos, note.id))!)).toBe('2026-11-02');
+    expect(await dailyNoteDate(repos, other.id)).toBeNull();
   });
 
   it('finds an existing day note without creating one', async () => {
