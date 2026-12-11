@@ -209,6 +209,8 @@ export const tr: Record<keyof typeof en, string> = {
   'page.suggestTags.askAiHint': "Bu sayfa için yeni veya mevcut etiketler önermesini AI'a sor.",
   'page.suggestTags.aiHint': 'AI tarafından önerildi. Eklemek için tıkla.',
   'page.suggestTags.aiNone': 'AI önerecek yeni bir etiket bulamadı.',
+  'page.copyMd': 'Markdown olarak kopyala',
+  'page.copiedMd': 'Markdown olarak kopyalandı. İstediğin uygulamaya yapıştırabilirsin.',
   'page.exportMd': 'Markdown olarak dışa aktar',
   'page.exportDocx': 'Word (.docx) olarak dışa aktar',
   'page.exportHtml': 'HTML olarak dışa aktar',
