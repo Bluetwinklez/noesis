@@ -13,7 +13,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{Manager, State};
 
-#[cfg_attr(target_os = "android", allow(dead_code))]
 const KEYRING_SERVICE: &str = "app.noesis.desktop";
 
 struct AppState {
@@ -59,48 +58,74 @@ fn entry(key: &str) -> Result<keyring::Entry, String> {
 }
 
 // Android has no credential store the keyring crate can reach (it falls back to memory, so the
-// sync code would be lost on every restart). Secrets go to a file in the app's private data
-// folder instead, which other apps cannot read; it is not hardware-backed like the Keystore.
+// sync code would be lost on every restart). Secrets go to the app's own SharedPreferences,
+// encrypted with an AES key that the Android Keystore keeps (in the phone's secure hardware where
+// it has one): the key never leaves the Keystore, and other apps cannot read either.
 #[cfg(target_os = "android")]
 mod android_secrets {
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
 
-    static LOCK: Mutex<()> = Mutex::new(());
+    use keyring_core::{CredentialStore, Entry, Error};
 
-    fn file(dir: &Path) -> PathBuf {
+    static LOCK: Mutex<bool> = Mutex::new(false);
+
+    /// The plain file that earlier test builds used; read once, moved into the Keystore, then removed.
+    fn old_file(dir: &Path) -> PathBuf {
         dir.join("secrets.json")
     }
 
-    fn load(dir: &Path) -> BTreeMap<String, String> {
-        std::fs::read(file(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    fn entry(key: &str) -> Result<Entry, String> {
+        Entry::new(crate::KEYRING_SERVICE, key).map_err(|e| format!("credential store error: {e}"))
     }
 
-    fn save(dir: &Path, map: &BTreeMap<String, String>) -> Result<(), String> {
-        let bytes = serde_json::to_vec(map).map_err(|e| e.to_string())?;
-        crate::files::atomic_write(&file(dir), &bytes)
+    /// Opens the Keystore-backed store once (Tauri has already given the crate the app's context),
+    /// and moves secrets out of the old plain file while it is still there.
+    fn ready(dir: &Path) -> Result<std::sync::MutexGuard<'static, bool>, String> {
+        let mut opened = LOCK.lock().map_err(|_| "secret lock poisoned")?;
+        if !*opened {
+            let store: Arc<CredentialStore> = android_native_keyring_store::Store::new().map_err(|e| format!("Android Keystore unavailable: {e}"))?;
+            keyring_core::set_default_store(store);
+            *opened = true;
+        }
+        migrate(dir)?;
+        Ok(opened)
+    }
+
+    fn migrate(dir: &Path) -> Result<(), String> {
+        let path = old_file(dir);
+        let Ok(bytes) = std::fs::read(&path) else { return Ok(()) };
+        let old: BTreeMap<String, String> = serde_json::from_slice(&bytes).unwrap_or_default();
+        for (key, value) in &old {
+            if crate::files::valid_secret_key(key) {
+                entry(key)?.set_password(value).map_err(|e| format!("credential store error: {e}"))?;
+            }
+        }
+        // Only once every secret is in the Keystore does the plain copy go.
+        std::fs::remove_file(&path).map_err(|e| e.to_string())
     }
 
     pub fn get(dir: &Path, key: &str) -> Result<Option<String>, String> {
-        let _g = LOCK.lock().map_err(|_| "secret lock poisoned")?;
-        Ok(load(dir).get(key).cloned())
+        let _g = ready(dir)?;
+        match entry(key)?.get_password() {
+            Ok(v) => Ok(Some(v)),
+            Err(Error::NoEntry) => Ok(None),
+            Err(e) => Err(format!("credential store error: {e}")),
+        }
     }
 
     pub fn set(dir: &Path, key: &str, value: &str) -> Result<(), String> {
-        let _g = LOCK.lock().map_err(|_| "secret lock poisoned")?;
-        let mut map = load(dir);
-        map.insert(key.to_string(), value.to_string());
-        save(dir, &map)
+        let _g = ready(dir)?;
+        entry(key)?.set_password(value).map_err(|e| format!("credential store error: {e}"))
     }
 
     pub fn delete(dir: &Path, key: &str) -> Result<(), String> {
-        let _g = LOCK.lock().map_err(|_| "secret lock poisoned")?;
-        let mut map = load(dir);
-        if map.remove(key).is_some() {
-            save(dir, &map)?;
+        let _g = ready(dir)?;
+        match entry(key)?.delete_credential() {
+            Ok(()) | Err(Error::NoEntry) => Ok(()),
+            Err(e) => Err(format!("credential store error: {e}")),
         }
-        Ok(())
     }
 }
 

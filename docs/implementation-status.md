@@ -6,7 +6,7 @@ Status values: `done` (implemented and covered by an automated test or recorded 
 
 ## iOS and Android, first step (unreleased, 2026-12-11)
 
-Status: `in-progress`. Phone layout (`MobileShell`: notes and databases, full-text search, favorites, tasks, databases, trash, a sync status chip and offline-aware sync), mobile Tauri config, desktop-only code compiled out, and a CI workflow that builds an unsigned iOS IPA and an Android debug APK. Covered by `tests/e2e/mobile.spec.ts` (iPhone-sized touch screen). Not verified locally: the workflow and `tsc`/Playwright ran only in CI, and the apps have not been run on a real phone. Phone sync through OneDrive (Microsoft Graph, device code sign-in, sync code typed or scanned from a QR code on a PC) and Android secret storage are in; they need the owner's Microsoft app registration and have not run on a real phone. Store signing is open; see [mobile.md](mobile.md).
+Status: `in-progress`. Phone layout (`MobileShell`: notes and databases, full-text search, favorites, tasks, databases, trash, a sync status chip and offline-aware sync), mobile Tauri config, desktop-only code compiled out, and a CI workflow that builds an unsigned iOS IPA and an Android debug APK. Covered by `tests/e2e/mobile.spec.ts` (iPhone-sized touch screen). Not verified locally: the workflow and `tsc`/Playwright ran only in CI, and the apps have not been run on a real phone. Phone sync through OneDrive (Microsoft Graph, device code sign-in, sync code typed or scanned from a QR code on a PC) and Android secret storage in the Android Keystore are in; they need the owner's Microsoft app registration and have not run on a real phone. Store signing is open; see [mobile.md](mobile.md).
 
 ## Repository hardening (2026-11-03)
 

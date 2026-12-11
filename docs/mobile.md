@@ -70,9 +70,13 @@ The folder format, the encryption (format 2) and the 24-word sync code are the s
   transparent page and a Cancel button; iOS asks for the camera with the text in
   `src-tauri/Info.ios.plist`. Typing the 24 words still works everywhere.
 - **Secrets on Android.** The `keyring` crate has no Android store and kept secrets only in
-  memory. On Android, `secret_get/set/delete` now keep them in `secrets.json` in the app's private
-  data folder, which other apps cannot read. It is not hardware-backed like the Android Keystore;
-  a Keystore plugin would be a further step. iOS keeps using the Keychain.
+  memory. On Android, `secret_get/set/delete` keep them with `android-native-keyring-store` (by
+  the keyring authors): each value is encrypted with an AES key held in the Android Keystore, in
+  the phone's secure hardware where it has one, and the encrypted value sits in the app's own
+  SharedPreferences. The key never leaves the Keystore, and other apps can read neither. Secrets
+  that earlier test builds kept in a plain `secrets.json` are moved into the Keystore on first use,
+  and the file is then removed. Without a working Keystore the app reports an error instead of
+  falling back to a plain file. iOS keeps using the Keychain.
 - **When it syncs.** Every two minutes while open, when the app comes back to the screen, and with
   **Sync now**. Edits are saved when the app leaves the screen and go out in the next round.
 - **Tests.** `tests/unit/onedrive.test.ts` runs sign-in, token refresh, throttling, paging, large
@@ -113,6 +117,9 @@ set `VITE_MS_TENANT=consumers` for the build.
 - Offline on a phone: turn on flight mode, write a note, check the chip says offline, turn flight
   mode off, and see the note reach the PC. The chip and the round on reconnect have been tested
   only in logic and in a browser.
+- Android Keystore: the build compiles it, but saving, reading after a restart and removing the
+  sync code and the OneDrive sign-in have not run on a phone. Check: set up sync, close the app
+  fully, open it again and see that it syncs without asking for the code.
 
 ## What the owner must do before store builds
 
