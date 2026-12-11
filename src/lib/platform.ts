@@ -16,6 +16,9 @@ export const isMobileApp = (): boolean => isTauri() && MOBILE_PLATFORMS.includes
 /** True in the Android app, the one with a system back button. */
 export const isAndroidApp = (): boolean => isTauri() && import.meta.env.TAURI_ENV_PLATFORM === 'android';
 
+/** True in the iOS app, where people go back by swiping in from the left edge. */
+export const isIosApp = (): boolean => isTauri() && import.meta.env.TAURI_ENV_PLATFORM === 'ios';
+
 /** True in the Windows desktop app: tray, updater, close-to-tray and the global shortcut exist only there. */
 export const isDesktopApp = (): boolean => isTauri() && !isMobileApp();
 

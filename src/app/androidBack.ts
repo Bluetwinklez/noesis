@@ -13,7 +13,7 @@ import { backAction, type BackState } from '../lib/backAction';
 /** Dialogs and menus all close on Escape, as on the PC. */
 const OVERLAY_SELECTOR = '[role="dialog"], [role="alertdialog"], [data-popover]';
 
-function currentState(isRoot: () => boolean): BackState {
+export function currentState(isRoot: () => boolean): BackState {
   return {
     scanning: document.documentElement.classList.contains('qr-scanning'),
     overlayOpen: !!document.querySelector(OVERLAY_SELECTOR),

@@ -6,8 +6,10 @@ import { Button, EmptyState, IconButton, Input, Spinner, cx, useAsync } from '..
 import { ErrorBoundary } from '../ErrorBoundary';
 import { createPage, openDailyNote } from '../../features/actions';
 import { openQuickCapture } from '../../features/capture/QuickCapture';
-import { isAndroidApp } from '../../lib/platform';
-import { phoneBack, watchAndroidBack } from '../../app/androidBack';
+import { isAndroidApp, isIosApp } from '../../lib/platform';
+import { currentState, phoneBack, watchAndroidBack } from '../../app/androidBack';
+import { backAction } from '../../lib/backAction';
+import { watchEdgeSwipe } from '../../app/edgeSwipe';
 import { useActiveEditor } from '../../editor/activeEditor';
 import { KeyboardBar } from './KeyboardBar';
 import { PullToRefresh } from './PullToRefresh';
@@ -58,6 +60,12 @@ export function MobileShell() {
   const editing = useActiveEditor((s) => s.editor);
   // Android's back button steps back through these screens instead of closing the app.
   useEffect(() => (isAndroidApp() ? watchAndroidBack(() => !PHONE_SCREENS.has(useApp.getState().route.name)) : undefined), []);
+  // iOS: swipe in from the left edge to go back to the previous screen, unless something is open on top.
+  useEffect(() => {
+    if (!isIosApp()) return undefined;
+    const atRoot = () => !PHONE_SCREENS.has(useApp.getState().route.name);
+    return watchEdgeSwipe(phoneBack, () => backAction(currentState(atRoot)) === 'previousScreen');
+  }, []);
   const tab = route.name === 'settings' ? 'settings' : PHONE_SCREENS.has(route.name) ? null : 'notes';
 
   let view: ReactNode;
