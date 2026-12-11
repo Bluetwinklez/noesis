@@ -6,12 +6,12 @@ import { EmptyState, IconButton, Input, Spinner, cx, useAsync } from '../ui';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { createPage, openDailyNote } from '../../features/actions';
 import { openQuickCapture } from '../../features/capture/QuickCapture';
-import { relativeTime } from '../../lib/util';
 import { isAndroidApp } from '../../lib/platform';
 import { phoneBack, watchAndroidBack } from '../../app/androidBack';
 import { useActiveEditor } from '../../editor/activeEditor';
 import { KeyboardBar } from './KeyboardBar';
 import { PullToRefresh } from './PullToRefresh';
+import { NoteRow } from './NoteRow';
 
 const PageView = lazy(() => import('../../features/pages/PageView').then((m) => ({ default: m.PageView })));
 const SettingsPage = lazy(() => import('../../features/settings/SettingsPage'));
@@ -120,7 +120,6 @@ function TabButton({ icon, label, active, onClick }: { icon: ReactNode; label: s
 
 function MobileNotes() {
   const t = useT();
-  const lang = useApp((s) => s.lang);
   const version = useApp((s) => s.version);
   const navigate = useApp((s) => s.navigate);
   const [q, setQ] = useState('');
@@ -167,21 +166,7 @@ function MobileNotes() {
       ) : (
         <ul className="mt-2 divide-y divide-line" aria-label={t('nav.notes')}>
           {list.map((p) => (
-            <li key={p.id}>
-              <button type="button" className="flex w-full items-center gap-3 py-3 text-left" onClick={() => navigate({ name: 'page', id: p.id })}>
-                <span className="w-6 shrink-0 text-center text-faint" aria-hidden="true">
-                  {p.icon ?? (p.kind === 'database' ? <Table2 className="mx-auto size-4" /> : <FileText className="mx-auto size-4" />)}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{p.title || t('page.untitled')}</span>
-                  <span className="block text-xs text-muted">
-                    {p.kind === 'database' ? `${t('mobile.database')} · ` : ''}
-                    {relativeTime(p.updated_at, lang)}
-                  </span>
-                </span>
-                {p.is_favorite ? <Star className="size-4 shrink-0 fill-amber-400 text-amber-400" aria-label={t('nav.favorites')} /> : null}
-              </button>
-            </li>
+            <NoteRow key={p.id} page={p} />
           ))}
         </ul>
       )}

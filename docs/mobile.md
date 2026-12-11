@@ -39,6 +39,9 @@ Store or Google Play yet.
   connection, a phone skips sync rounds instead of reporting an error (`navigator.onLine`, and a
   failed request is treated the same); notes keep saving on the phone and go out with the first
   round after the connection is back, which starts as soon as the phone is online again.
+- **Row menu.** Each note in the list has a ⋯ button; holding a row for half a second opens the
+  same menu (favorite, move to trash with Undo), and a finger that moves is left to scroll
+  (`src/components/shell/NoteRow.tsx`).
 - **No light flash at start.** `public/theme-early.js` applies the last theme before the app loads,
   so a dark theme stays dark while the database opens.
 - **Pull to refresh.** Pulling the notes list down from the top and letting go past 72 px syncs
@@ -139,6 +142,8 @@ set `VITE_MS_TENANT=consumers` for the build.
 - Offline on a phone: turn on flight mode, write a note, check the chip says offline, turn flight
   mode off, and see the note reach the PC. The chip and the round on reconnect have been tested
   only in logic and in a browser.
+- Hold a note in the list: the menu should open without the system's text selection or link
+  preview, and scrolling the list should never open it.
 - Start in dark mode on both phones: the native launch screen before the web view is still the
   system default and may show briefly; the app itself should not flash light.
 - Pull to refresh: on both phones, pull the notes list down from the top and let go; it should sync
