@@ -48,6 +48,7 @@ export async function loadSettings() {
   const stored = await r.settings.get<Partial<Prefs>>('prefs', {});
   const prefs = { ...DEFAULT_PREFS, ...stored };
   prefs.visualTheme = visualThemeById(stored.visualTheme).id;
+  prefs.phoneNotesSort = stored.phoneNotesSort === 'title' ? 'title' : 'recent';
   prefs.dailyNoteTitleFormat = stored.dailyNoteTitleFormat === 'short' || stored.dailyNoteTitleFormat === 'long' ? stored.dailyNoteTitleFormat : 'iso';
   prefs.dailyNoteTemplateId = typeof stored.dailyNoteTemplateId === 'string' && stored.dailyNoteTemplateId ? stored.dailyNoteTemplateId : null;
   prefs.mcpPermissions = normalizeMcpPermissions(stored.mcpPermissions);

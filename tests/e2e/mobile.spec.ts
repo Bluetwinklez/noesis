@@ -195,3 +195,19 @@ test('a note row on the phone can be added to favorites and moved to the trash',
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(row).toHaveCount(1);
 });
+
+test('the phone notes list sorts by last edit or by title', async ({ page }) => {
+  await onboardOnPhone(page);
+  for (const title of ['Apple notes', 'Banana notes']) {
+    await page.getByRole('button', { name: 'New page' }).click();
+    await page.getByLabel('Page title').fill(title);
+    await page.getByRole('button', { name: 'Back', exact: true }).first().click();
+  }
+  const rows = page.getByRole('list', { name: 'Notes' }).getByRole('listitem');
+  const sort = page.getByRole('group', { name: 'Sort notes' });
+  await expect(sort.getByRole('button', { name: 'Recent' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows.first()).toContainText('Banana notes');
+  await sort.getByRole('button', { name: 'A–Z' }).click();
+  await expect(sort.getByRole('button', { name: 'A–Z' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows.first()).toContainText('Apple notes');
+});

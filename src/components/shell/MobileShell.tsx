@@ -12,6 +12,8 @@ import { useActiveEditor } from '../../editor/activeEditor';
 import { KeyboardBar } from './KeyboardBar';
 import { PullToRefresh } from './PullToRefresh';
 import { NoteRow } from './NoteRow';
+import { sortNotes } from '../../lib/notesSort';
+import { savePrefs } from '../../app/services';
 
 const PageView = lazy(() => import('../../features/pages/PageView').then((m) => ({ default: m.PageView })));
 const SettingsPage = lazy(() => import('../../features/settings/SettingsPage'));
@@ -124,10 +126,9 @@ function MobileNotes() {
   const navigate = useApp((s) => s.navigate);
   const [q, setQ] = useState('');
   const { data } = useAsync(async () => repos().pages.listTree(wsId()), [version]);
-  const list = useMemo(() => {
-    const needle = q.trim().toLocaleLowerCase();
-    return (data ?? []).filter((p) => (p.title || '').toLocaleLowerCase().includes(needle)).sort((a, b) => b.updated_at - a.updated_at);
-  }, [data, q]);
+  const lang = useApp((s) => s.lang);
+  const sort = useApp((s) => s.prefs.phoneNotesSort);
+  const list = useMemo(() => sortNotes(data ?? [], q, sort, lang), [data, q, sort, lang]);
   const searchInside = () => navigate({ name: 'search', q: q.trim() || undefined });
   // Pulling the list down syncs now when sync is on, and reloads the list either way.
   const refresh = async () => {
@@ -164,11 +165,28 @@ function MobileNotes() {
       {data && !list.length ? (
         <EmptyState icon={<FileText className="size-5" />} title={q.trim() ? t('mobile.noTitleMatch') : t('home.empty')} />
       ) : (
-        <ul className="mt-2 divide-y divide-line" aria-label={t('nav.notes')}>
-          {list.map((p) => (
-            <NoteRow key={p.id} page={p} />
-          ))}
-        </ul>
+        <>
+          <div className="mt-3 flex justify-end">
+            <div role="group" aria-label={t('mobile.sort.label')} className="inline-flex rounded-lg bg-inset p-0.5 text-xs font-medium">
+              {(['recent', 'title'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={sort === mode}
+                  onClick={() => void savePrefs({ phoneNotesSort: mode })}
+                  className={cx('min-h-8 rounded-md px-3', sort === mode ? 'bg-elevated text-fg shadow-sm' : 'text-muted')}
+                >
+                  {t(`mobile.sort.${mode}`)}
+                </button>
+              ))}
+            </div>
+          </div>
+          <ul className="mt-1 divide-y divide-line" aria-label={t('nav.notes')}>
+            {list.map((p) => (
+              <NoteRow key={p.id} page={p} />
+            ))}
+          </ul>
+        </>
       )}
       <button
         type="button"
