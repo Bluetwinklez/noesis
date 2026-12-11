@@ -149,7 +149,7 @@ function MobileNotes() {
   const navigate = useApp((s) => s.navigate);
   const [q, setQ] = useState('');
   const { data } = useAsync(async () => repos().pages.listTree(wsId()), [version]);
-  const { data: snippets } = useAsync(async () => new Map((await repos().pages.listSnippets(wsId())).map((r) => [r.id, snippetOf(r.snippet)])), [version]);
+  const { data: snippets } = useAsync(async () => new Map((await repos().pages.listSnippets(wsId())).map((r): [string, string] => [r.id, snippetOf(r.snippet)])), [version]);
   const lang = useApp((s) => s.lang);
   const sort = useApp((s) => s.prefs.phoneNotesSort);
   const list = useMemo(() => sortNotes(data ?? [], q, sort, lang), [data, q, sort, lang]);
