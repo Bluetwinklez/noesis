@@ -75,7 +75,7 @@ export function MobileShell() {
     <div className="flex h-full flex-col bg-bg pt-[env(safe-area-inset-top)]" data-testid="mobile-shell">
       {withBack ? (
         <header className="flex h-12 shrink-0 items-center border-b border-line px-2">
-          <IconButton label={t('common.back')} onClick={back}>
+          <IconButton label={t('common.back')} onClick={back} className="size-11">
             <ArrowLeft className="size-5" aria-hidden="true" />
           </IconButton>
         </header>
