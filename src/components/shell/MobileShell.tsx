@@ -11,6 +11,7 @@ import { isAndroidApp } from '../../lib/platform';
 import { phoneBack, watchAndroidBack } from '../../app/androidBack';
 import { useActiveEditor } from '../../editor/activeEditor';
 import { KeyboardBar } from './KeyboardBar';
+import { PullToRefresh } from './PullToRefresh';
 
 const PageView = lazy(() => import('../../features/pages/PageView').then((m) => ({ default: m.PageView })));
 const SettingsPage = lazy(() => import('../../features/settings/SettingsPage'));
@@ -129,9 +130,16 @@ function MobileNotes() {
     return (data ?? []).filter((p) => (p.title || '').toLocaleLowerCase().includes(needle)).sort((a, b) => b.updated_at - a.updated_at);
   }, [data, q]);
   const searchInside = () => navigate({ name: 'search', q: q.trim() || undefined });
+  // Pulling the list down syncs now when sync is on, and reloads the list either way.
+  const refresh = async () => {
+    const { syncNow } = await import('../../app/sync');
+    await syncNow();
+    useApp.getState().bump();
+  };
 
   return (
     <div className="px-4 pb-24 pt-4">
+      <PullToRefresh scrollId="main-scroll" onRefresh={refresh} />
       <div className="mb-3 flex items-center justify-between gap-2">
         <h1 className="font-display text-2xl font-bold">{t('nav.notes')}</h1>
         <Suspense fallback={null}>
