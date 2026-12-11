@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ArrowLeft, CalendarDays, CheckSquare, FileText, Plus, Search, Settings, Star, Table2, Trash2, Zap } from 'lucide-react';
 import { repos, useApp, wsId, type Route } from '../../app/state';
 import { useT } from '../../i18n';
@@ -7,6 +7,8 @@ import { ErrorBoundary } from '../ErrorBoundary';
 import { createPage, openDailyNote } from '../../features/actions';
 import { openQuickCapture } from '../../features/capture/QuickCapture';
 import { relativeTime } from '../../lib/util';
+import { isAndroidApp } from '../../lib/platform';
+import { phoneBack, watchAndroidBack } from '../../app/androidBack';
 
 const PageView = lazy(() => import('../../features/pages/PageView').then((m) => ({ default: m.PageView })));
 const SettingsPage = lazy(() => import('../../features/settings/SettingsPage'));
@@ -47,8 +49,9 @@ export function MobileShell() {
   const t = useT();
   const route = useApp((s) => s.route);
   const navigate = useApp((s) => s.navigate);
-  const goBack = useApp((s) => s.goBack);
-  const back = () => (useApp.getState().back.length ? goBack() : navigate({ name: 'notes' }));
+  const back = phoneBack;
+  // Android's back button steps back through these screens instead of closing the app.
+  useEffect(() => (isAndroidApp() ? watchAndroidBack(() => !PHONE_SCREENS.has(useApp.getState().route.name)) : undefined), []);
   const tab = route.name === 'settings' ? 'settings' : PHONE_SCREENS.has(route.name) ? null : 'notes';
 
   let view: ReactNode;
