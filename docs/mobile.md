@@ -144,6 +144,8 @@ set `VITE_MS_TENANT=consumers` for the build.
 - Offline on a phone: turn on flight mode, write a note, check the chip says offline, turn flight
   mode off, and see the note reach the PC. The chip and the round on reconnect have been tested
   only in logic and in a browser.
+- Page menu on both phones: **Copy as Markdown** should paste into Notes or WhatsApp; also try
+  **Export as Markdown**, whose native save dialog has not been tried on a phone yet.
 - Tap into the search box and a note's title on an iPhone: the page should not zoom in.
 - Hold a note in the list: the menu should open without the system's text selection or link
   preview, and scrolling the list should never open it.

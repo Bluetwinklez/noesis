@@ -207,6 +207,8 @@ export const en = {
   'page.suggestTags.askAiHint': 'Ask AI to suggest new or existing tags for this page.',
   'page.suggestTags.aiHint': 'Suggested by AI. Click to add.',
   'page.suggestTags.aiNone': 'AI did not find any new tags to suggest.',
+  'page.copyMd': 'Copy as Markdown',
+  'page.copiedMd': 'Copied as Markdown. Paste it into any app.',
   'page.exportMd': 'Export as Markdown',
   'page.exportDocx': 'Export as Word (.docx)',
   'page.exportHtml': 'Export as HTML',

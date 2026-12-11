@@ -538,6 +538,16 @@ function PageHeaderBar({
       onSelect: () => setPresenting((editorRef.current?.getJSON() ?? null) as DocNode | null),
     },
     { separator: true, label: '' },
+    {
+      label: t('page.copyMd'),
+      icon: <Copy className="size-3.5" />,
+      disabled: page.kind !== 'page',
+      onSelect: () =>
+        void navigator.clipboard
+          .writeText(`# ${name}\n\n${htmlToMarkdown(html())}`)
+          .then(() => useApp.getState().toast(t('page.copiedMd'), 'success'))
+          .catch(reportError),
+    },
     { label: t('page.exportMd'), icon: <Download className="size-3.5" />, disabled: page.kind !== 'page', onSelect: () => void saveFile(`${name}.md`, `# ${name}\n\n${htmlToMarkdown(html())}`, [{ name: 'Markdown', extensions: ['md'] }]).catch(reportError) },
     { label: t('page.exportHtml'), icon: <Download className="size-3.5" />, disabled: page.kind !== 'page', onSelect: () => void saveFile(`${name}.html`, standaloneHtml(name, withFootnotes(html())), [{ name: 'HTML', extensions: ['html'] }]).catch(reportError) },
     {

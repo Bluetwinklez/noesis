@@ -230,3 +230,18 @@ test('phone text fields are big enough not to zoom, and the back button is easy 
   expect(box?.width).toBeGreaterThanOrEqual(44);
   expect(box?.height).toBeGreaterThanOrEqual(44);
 });
+
+test('a note can be copied as Markdown from its menu on the phone', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await onboardOnPhone(page);
+  await page.getByRole('button', { name: 'New page' }).click();
+  await page.getByLabel('Page title').fill('Packing list');
+  await editor(page).click();
+  await page.keyboard.type('Charger');
+  await page.getByRole('button', { name: 'Page menu' }).click();
+  await page.getByRole('menuitem', { name: 'Copy as Markdown' }).click();
+  await expect(page.getByText('Copied as Markdown. Paste it into any app.')).toBeVisible();
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  expect(text).toContain('# Packing list');
+  expect(text).toContain('Charger');
+});

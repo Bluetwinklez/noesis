@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The page menu has **Copy as Markdown**, which puts the note (title and text) on the clipboard to paste into another app; on phones this is the simplest way to send a note elsewhere (`src/features/pages/PageView.tsx`; e2e test in `tests/e2e/mobile.spec.ts`).
 - Phones: text fields use at least 16 px text so iOS no longer zooms the page when one is focused (`src/styles/index.css`); icon buttons get a 44 px touch area on touch screens without changing their look (`IconButton`, `MenuButton`), and the phone's Back button is 44 px (e2e test in `tests/e2e/mobile.spec.ts`).
 - The phone's empty notes list says so plainly and offers **New note** and **Today's note**; a title filter with no match names what was typed and points to Search inside notes (`src/components/shell/MobileShell.tsx`; e2e tests in `tests/e2e/mobile.spec.ts`).
 - The phone's notes list can be sorted by last edit or by title (A–Z in the reader's language, numbers by value, untitled last); the choice is kept (`phoneNotesSort` in prefs, `src/lib/notesSort.ts`; tests in `tests/unit/notesSort.test.ts` and `tests/e2e/mobile.spec.ts`).
