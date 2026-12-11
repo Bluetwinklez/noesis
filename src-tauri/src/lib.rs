@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{Manager, State};
 
+#[cfg_attr(target_os = "android", allow(dead_code))]
 const KEYRING_SERVICE: &str = "app.noesis.desktop";
 
 struct AppState {
@@ -49,6 +50,7 @@ fn db_integrity(state: State<'_, AppState>) -> Result<Vec<String>, String> {
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
 }
 
+#[cfg(not(target_os = "android"))]
 fn entry(key: &str) -> Result<keyring::Entry, String> {
     if !files::valid_secret_key(key) {
         return Err("invalid secret key name".into());
@@ -56,28 +58,107 @@ fn entry(key: &str) -> Result<keyring::Entry, String> {
     keyring::Entry::new(KEYRING_SERVICE, key).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-fn secret_get(key: String) -> Result<Option<String>, String> {
-    match entry(&key)?.get_password() {
-        Ok(v) => Ok(Some(v)),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(format!("credential store error: {e}")),
+// Android has no credential store the keyring crate can reach (it falls back to memory, so the
+// sync code would be lost on every restart). Secrets go to a file in the app's private data
+// folder instead, which other apps cannot read; it is not hardware-backed like the Keystore.
+#[cfg(target_os = "android")]
+mod android_secrets {
+    use std::collections::BTreeMap;
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+
+    static LOCK: Mutex<()> = Mutex::new(());
+
+    fn file(dir: &Path) -> PathBuf {
+        dir.join("secrets.json")
+    }
+
+    fn load(dir: &Path) -> BTreeMap<String, String> {
+        std::fs::read(file(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+
+    fn save(dir: &Path, map: &BTreeMap<String, String>) -> Result<(), String> {
+        let bytes = serde_json::to_vec(map).map_err(|e| e.to_string())?;
+        crate::files::atomic_write(&file(dir), &bytes)
+    }
+
+    pub fn get(dir: &Path, key: &str) -> Result<Option<String>, String> {
+        let _g = LOCK.lock().map_err(|_| "secret lock poisoned")?;
+        Ok(load(dir).get(key).cloned())
+    }
+
+    pub fn set(dir: &Path, key: &str, value: &str) -> Result<(), String> {
+        let _g = LOCK.lock().map_err(|_| "secret lock poisoned")?;
+        let mut map = load(dir);
+        map.insert(key.to_string(), value.to_string());
+        save(dir, &map)
+    }
+
+    pub fn delete(dir: &Path, key: &str) -> Result<(), String> {
+        let _g = LOCK.lock().map_err(|_| "secret lock poisoned")?;
+        let mut map = load(dir);
+        if map.remove(key).is_some() {
+            save(dir, &map)?;
+        }
+        Ok(())
     }
 }
 
 #[tauri::command]
-fn secret_set(key: String, value: String) -> Result<(), String> {
+fn secret_get(state: State<'_, AppState>, key: String) -> Result<Option<String>, String> {
+    #[cfg(target_os = "android")]
+    {
+        if !files::valid_secret_key(&key) {
+            return Err("invalid secret key name".into());
+        }
+        return android_secrets::get(&state.data_dir, &key);
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = &state;
+        match entry(&key)?.get_password() {
+            Ok(v) => Ok(Some(v)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(format!("credential store error: {e}")),
+        }
+    }
+}
+
+#[tauri::command]
+fn secret_set(state: State<'_, AppState>, key: String, value: String) -> Result<(), String> {
     if value.len() > 4096 {
         return Err("secret too long".into());
     }
-    entry(&key)?.set_password(&value).map_err(|e| format!("credential store error: {e}"))
+    #[cfg(target_os = "android")]
+    {
+        if !files::valid_secret_key(&key) {
+            return Err("invalid secret key name".into());
+        }
+        return android_secrets::set(&state.data_dir, &key, &value);
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = &state;
+        entry(&key)?.set_password(&value).map_err(|e| format!("credential store error: {e}"))
+    }
 }
 
 #[tauri::command]
-fn secret_delete(key: String) -> Result<(), String> {
-    match entry(&key)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(format!("credential store error: {e}")),
+fn secret_delete(state: State<'_, AppState>, key: String) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        if !files::valid_secret_key(&key) {
+            return Err("invalid secret key name".into());
+        }
+        return android_secrets::delete(&state.data_dir, &key);
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = &state;
+        match entry(&key)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(format!("credential store error: {e}")),
+        }
     }
 }
 
@@ -323,13 +404,26 @@ fn sync_root(state: &AppState) -> Result<std::path::PathBuf, String> {
     syncfolder::load_root(&state.data_dir).ok_or_else(|| "No sync folder is chosen.".to_string())
 }
 
+/// The native folder dialog. Returns None when the user cancels.
+#[cfg(desktop)]
+fn pick_folder(app: &tauri::AppHandle) -> Result<Option<std::path::PathBuf>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let Some(chosen) = app.dialog().file().blocking_pick_folder() else { return Ok(None) };
+    chosen.into_path().map(Some).map_err(|e| e.to_string())
+}
+
+/// iOS and Android have no folder picker that gives a lasting path; phone sync will use the
+/// cloud provider's API instead (see docs/architecture/sync-design.md).
+#[cfg(mobile)]
+fn pick_folder(_app: &tauri::AppHandle) -> Result<Option<std::path::PathBuf>, String> {
+    Err("Choosing a folder is not available on phones yet.".into())
+}
+
 /// Shows the native folder dialog; the chosen folder gets a `Noesis Sync` subfolder that holds
 /// everything. The path never comes from the WebView. Returns None when the user cancels.
 #[tauri::command]
 async fn sync_folder_choose(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Option<String>, String> {
-    use tauri_plugin_dialog::DialogExt;
-    let Some(chosen) = app.dialog().file().blocking_pick_folder() else { return Ok(None) };
-    let base = chosen.into_path().map_err(|e| e.to_string())?;
+    let Some(base) = pick_folder(&app)? else { return Ok(None) };
     if !base.is_absolute() || !base.is_dir() {
         return Err("the chosen folder is not available".into());
     }
@@ -387,9 +481,7 @@ fn md_root(state: &AppState) -> Result<std::path::PathBuf, String> {
 /// holds the copy. The path never comes from the WebView. Returns None when the user cancels.
 #[tauri::command]
 async fn md_folder_choose(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Option<String>, String> {
-    use tauri_plugin_dialog::DialogExt;
-    let Some(chosen) = app.dialog().file().blocking_pick_folder() else { return Ok(None) };
-    let base = chosen.into_path().map_err(|e| e.to_string())?;
+    let Some(base) = pick_folder(&app)? else { return Ok(None) };
     if !base.is_absolute() || !base.is_dir() {
         return Err("the chosen folder is not available".into());
     }
@@ -651,6 +743,11 @@ pub fn run() {
         // A second launch (Start menu, file association) must bring the running instance back, even from the tray.
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main_window(app)));
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build()).plugin(tauri_plugin_process::init());
+    }
+    // Phones scan the sync code from a QR code shown on a PC.
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        builder = builder.plugin(tauri_plugin_barcode_scanner::init());
     }
     builder
         .plugin(tauri_plugin_http::init())

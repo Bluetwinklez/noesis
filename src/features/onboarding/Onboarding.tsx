@@ -44,8 +44,8 @@ export function Onboarding() {
   };
 
   return (
-    <div className="flex h-full items-center justify-center bg-gradient-to-br from-accent-soft via-bg to-bg p-6">
-      <div className="w-full max-w-[560px] rounded-2xl border border-line bg-elevated p-8 shadow-pop animate-in">
+    <div className="flex h-full overflow-y-auto bg-gradient-to-br from-accent-soft via-bg to-bg p-4 pt-[max(1rem,env(safe-area-inset-top))] sm:p-6">
+      <div className="m-auto w-full max-w-[560px] rounded-2xl border border-line bg-elevated p-5 shadow-pop animate-in sm:p-8">
         <div className="mb-6 flex gap-1" aria-hidden>
           {STEPS.map((s, i) => (
             <div key={s} className={cx('h-1 flex-1 rounded-full', i <= idx ? 'bg-accent' : 'bg-active')} />
