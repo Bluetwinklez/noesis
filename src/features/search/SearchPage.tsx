@@ -87,7 +87,7 @@ export default function SearchPage({ initial }: { initial?: string }) {
   }, [q, mode, kinds, version, prefs.cloudConsents]);
 
   return (
-    <div className="mx-auto max-w-[860px] px-8 py-10">
+    <div className="mx-auto max-w-[860px] px-4 py-6 sm:px-8 sm:py-10">
       <div className="mb-4 flex items-center gap-3 rounded-xl border border-line-strong bg-elevated px-4 shadow-sm focus-within:border-accent">
         <SearchIcon className="size-5 text-faint" />
         <input

@@ -15,10 +15,19 @@ Store or Google Play yet.
 - **Phone layout.** On touch screens whose shorter side is under 640 px (phones, upright or
   sideways), `MobileShell`
   (`src/components/shell/MobileShell.tsx`) replaces the sidebar layout. It has a searchable list
-  of notes, one open note with a back button, and a tab bar with Notes, Today, Quick note and
-  Settings. The note editor, quick note dialog, onboarding and settings are the same components as
-  on the PC, made to fit a narrow screen. Databases, notebooks, graph and sources stay on the PC
-  for now. Tablets and PCs keep the desktop layout.
+  of notes and databases, one open screen with a back button, and a tab bar with Notes, Today,
+  Quick note and Settings. Typing in the list's search box filters by title; pressing Enter (or
+  **Search inside notes**) opens the full-text search. A row of shortcuts under it opens
+  Favorites, Tasks, Databases and the Trash. The note editor, these screens, the quick note
+  dialog, onboarding and settings are the same components as on the PC, made to fit a narrow
+  screen. Notebooks, graph and sources stay on the PC for now. Tablets and PCs keep the desktop
+  layout.
+- **Sync status and offline.** Once sync is set up, a chip next to the Notes heading says where it
+  stands: syncing, synced and when, offline, paused, waiting for the sync code, a problem, or how
+  many conflicts there are; tapping it opens Settings → Sync, which lists the conflicts. With no
+  connection, a phone skips sync rounds instead of reporting an error (`navigator.onLine`, and a
+  failed request is treated the same); notes keep saving on the phone and go out with the first
+  round after the connection is back, which starts as soon as the phone is online again.
 - **Mobile config.** `src-tauri/tauri.ios.conf.json` and `src-tauri/tauri.android.conf.json` set
   the bundle identifier `app.noesis.mobile` (the desktop app keeps `app.noesis.desktop`, so its
   data folder does not move), iOS 15 or later, and Android 8 (API 26) or later.
@@ -29,7 +38,8 @@ Store or Google Play yet.
   - iOS: an unsigned arm64 IPA, uploaded as `noesis-ios-unsigned`. An unsigned IPA cannot be
     installed on an iPhone; it only shows that the app builds.
 - **Tests.** `tests/e2e/mobile.spec.ts` runs the app on a 390 × 844 touch screen (iPhone size):
-  write a note, reopen it, quick note, search, today's note, settings, and no sideways scrolling.
+  write a note, reopen it, quick note, search, today's note, settings, search inside notes,
+  favorites, tasks, databases, the trash and the sync chip, with no sideways scrolling.
 
 ## Sync on the phone
 
@@ -100,6 +110,9 @@ set `VITE_MS_TENANT=consumers` for the build.
 - To check on a phone after the registration: sign in to OneDrive, pick the PCs' folder, scan the
   QR from a PC, then add a note on the phone and see it on the PC after its OneDrive app has
   synced (and the other way round).
+- Offline on a phone: turn on flight mode, write a note, check the chip says offline, turn flight
+  mode off, and see the note reach the PC. The chip and the round on reconnect have been tested
+  only in logic and in a browser.
 
 ## What the owner must do before store builds
 

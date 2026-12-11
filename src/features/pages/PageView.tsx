@@ -227,7 +227,7 @@ export function PageView({ id }: { id: string }) {
     );
   if (page === null) return <EmptyState icon={<FileText className="size-5" />} title={t('page.notFound')} />;
 
-  const width = prefs.fullWidth || page.kind === 'database' ? 'max-w-none px-12' : 'max-w-[760px] px-6 md:px-0';
+  const width = prefs.fullWidth || page.kind === 'database' ? 'max-w-none px-4 sm:px-12' : 'max-w-[760px] px-6 md:px-0';
   const initial = page.content_json ? (JSON.parse(page.content_json) as DocNode) : null;
 
   return (

@@ -71,3 +71,62 @@ test('a sideways phone keeps the phone layout and a tablet-sized screen gets the
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toBeVisible();
   await expect(page.getByTestId('mobile-shell')).toHaveCount(0);
 });
+
+test('phone reaches search inside notes, favorites, tasks, databases and the trash', async ({ page }) => {
+  await onboardOnPhone(page);
+  const back = page.getByRole('button', { name: 'Back', exact: true }).first();
+  const more = page.getByRole('group', { name: 'More places' });
+
+  await page.getByRole('button', { name: 'New page' }).click();
+  await page.getByLabel('Page title').fill('Shopping');
+  await editor(page).click();
+  await page.keyboard.type('Remember the lighthouse postcard');
+  await back.click();
+
+  // A word that is only in the text: the title filter finds nothing, Enter searches inside the notes.
+  const box = page.getByRole('searchbox', { name: 'Search' });
+  await box.fill('lighthouse');
+  await expect(page.getByText('No titles match. Search inside notes to look in the text too.')).toBeVisible();
+  await box.press('Enter');
+  await expect(page.getByText(/Shopping/).first()).toBeVisible();
+  await noHorizontalScroll(page);
+  await back.click();
+
+  for (const [shortcut, heading] of [
+    ['Favorites', 'Favorites'],
+    ['Tasks', 'Tasks'],
+    ['Databases', 'Databases'],
+    ['Trash', 'Trash'],
+  ] as const) {
+    await box.fill('');
+    await more.getByRole('button', { name: shortcut }).click();
+    await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Main sections' })).toBeVisible();
+    await noHorizontalScroll(page);
+    await back.click();
+    await expect(page.getByRole('list', { name: 'Notes' })).toBeVisible();
+  }
+
+  // A task added on the phone shows on its list.
+  await more.getByRole('button', { name: 'Tasks' }).click();
+  await page.getByLabel('New task').fill('Call the plumber');
+  await page.getByLabel('New task').press('Enter');
+  await expect(page.getByText('Call the plumber').first()).toBeVisible();
+});
+
+test('the sync chip stays hidden until sync is set up and opens the sync settings', async ({ page }) => {
+  await onboardOnPhone(page);
+  await expect(page.getByTestId('sync-chip')).toHaveCount(0);
+  // Pausing needs no sync folder, so it shows the chip without starting a round.
+  await page.evaluate(async () => {
+    const app = (window as unknown as { __noesis: { getState(): { repos: { db: { run(sql: string, args: unknown[]): Promise<unknown> } }; bump(): void } } }).__noesis;
+    const { repos, bump } = app.getState();
+    await repos.db.run("INSERT INTO sync_meta(key, value) VALUES ('mode', 'paused') ON CONFLICT(key) DO UPDATE SET value = excluded.value", []);
+    bump();
+  });
+  const chip = page.getByTestId('sync-chip');
+  await expect(chip).toHaveText('Sync paused');
+  await chip.click();
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
+  await expect(page.getByText('Paused', { exact: true })).toBeVisible();
+});
