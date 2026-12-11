@@ -258,3 +258,31 @@ test('a note can be copied as Markdown from its menu on the phone', async ({ pag
   expect(text).toContain('# Packing list');
   expect(text).toContain('Charger');
 });
+
+test('swiping a phone note row left moves it to the trash, and a short swipe springs back', async ({ page }) => {
+  await onboardOnPhone(page);
+  await page.getByRole('button', { name: 'New page' }).click();
+  await page.getByLabel('Page title').fill('Swipe me');
+  await page.getByRole('button', { name: 'Back', exact: true }).first().click();
+  const row = page.getByRole('list', { name: 'Notes' }).getByRole('listitem').filter({ hasText: 'Swipe me' });
+  const target = row.getByRole('button', { name: /Swipe me/ });
+  const swipe = async (distance: number) => {
+    const box = (await target.boundingBox())!;
+    const y = box.y + box.height / 2;
+    const at = (x: number) => ({ pointerType: 'touch', pointerId: 7, isPrimary: true, clientX: x, clientY: y });
+    const start = box.x + box.width - 20;
+    await target.dispatchEvent('pointerdown', at(start));
+    for (let step = 1; step <= 5; step++) await target.dispatchEvent('pointermove', at(start - (distance * step) / 5));
+    await target.dispatchEvent('pointerup', at(start - distance));
+  };
+
+  await swipe(40);
+  await expect(row).toHaveCount(1);
+  await expect(page.getByLabel('Page title')).toHaveCount(0);
+  await expect(row.getByTestId('note-row-content')).not.toHaveAttribute('style', /translateX/);
+
+  await swipe(160);
+  await expect(row).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(row).toHaveCount(1);
+});
