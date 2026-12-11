@@ -22,3 +22,4 @@ service-account*.json
 credentials.local.json
 
 dist-mcp
+src-tauri/.icons-scratch
