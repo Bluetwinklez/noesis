@@ -1,8 +1,8 @@
 import { useCallback, useRef, useState, type PointerEvent } from 'react';
-import { FileText, MoreHorizontal, Star, Table2, Trash2 } from 'lucide-react';
+import { FileText, MoreHorizontal, Pin, Star, Table2, Trash2 } from 'lucide-react';
 import type { PageMeta } from '../../core/types';
 import { useApp } from '../../app/state';
-import { toggleFavorite, trashPage } from '../../features/actions';
+import { toggleFavorite, togglePinned, trashPage } from '../../features/actions';
 import { useT } from '../../i18n';
 import { relativeTime } from '../../lib/util';
 import { TRASH_DISTANCE, swipeIntent, swipeOffset, type SwipeIntent } from '../../lib/rowSwipe';
@@ -75,6 +75,7 @@ export function NoteRow({ page: p, snippet }: { page: PageMeta; snippet?: string
 
   const items: MenuItem[] = [
     { label: p.is_favorite ? t('page.unfavorite') : t('page.favorite'), icon: <Star className="size-4" />, onSelect: () => void toggleFavorite(p.id, !!p.is_favorite) },
+    { label: p.is_pinned ? t('page.unpin') : t('page.pin'), icon: <Pin className="size-4" />, onSelect: () => void togglePinned(p.id, !!p.is_pinned) },
     { label: t('page.moveToTrash'), icon: <Trash2 className="size-4" />, danger: true, onSelect: () => void trashPage(p.id) },
   ];
 
@@ -126,6 +127,7 @@ export function NoteRow({ page: p, snippet }: { page: PageMeta; snippet?: string
               {snippet ? <span className="text-faint"> · {snippet}</span> : null}
             </span>
           </span>
+          {p.is_pinned ? <Pin className="size-4 shrink-0 text-faint" aria-label={t('nav.pinned')} /> : null}
           {p.is_favorite ? <Star className="size-4 shrink-0 fill-amber-400 text-amber-400" aria-label={t('nav.favorites')} /> : null}
         </button>
         <button

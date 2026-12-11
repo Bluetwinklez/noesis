@@ -209,6 +209,16 @@ test('a note row on the phone can be added to favorites and moved to the trash',
   await page.getByRole('menuitem', { name: 'Add to favorites' }).click();
   await expect(row.getByLabel('Favorites')).toBeVisible();
 
+  // A pinned note waits under its own heading at the top of the list.
+  const list = page.getByRole('list', { name: 'Notes' });
+  await row.getByRole('button', { name: 'Page actions' }).click();
+  await page.getByRole('menuitem', { name: 'Pin', exact: true }).click();
+  await expect(list.getByRole('heading', { name: 'Pinned' })).toBeVisible();
+  await expect(row.getByLabel('Pinned')).toBeVisible();
+  await row.getByRole('button', { name: 'Page actions' }).click();
+  await page.getByRole('menuitem', { name: 'Unpin' }).click();
+  await expect(list.getByRole('heading', { name: 'Pinned' })).toHaveCount(0);
+
   await row.getByRole('button', { name: 'Page actions' }).click();
   await page.getByRole('menuitem', { name: 'Move to trash' }).click();
   await expect(row).toHaveCount(0);

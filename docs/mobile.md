@@ -51,7 +51,8 @@ Store or Google Play yet.
   its text on one line, stopping before any `<private>` section (`src/lib/snippet.ts`,
   `listSnippets` in `src/core/repos/pages.ts`).
 - **Row menu.** Each note in the list has a ⋯ button; holding a row for half a second opens the
-  same menu (favorite, move to trash with Undo), and a finger that moves is left to scroll
+  same menu (favorite, pin, move to trash with Undo); pinned notes wait under their own heading at
+  the top of the list, and a finger that moves is left to scroll
   (`src/components/shell/NoteRow.tsx`). Swiping a row left past the red trash mark moves it to the
   trash with Undo; a shorter swipe springs back, and only a mostly sideways move counts
   (`src/lib/rowSwipe.ts`).
