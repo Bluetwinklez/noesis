@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore, typ
 import { ArrowLeft, CalendarDays, CheckSquare, FileText, Plus, Search, Settings, Star, Table2, Trash2, Zap } from 'lucide-react';
 import { repos, useApp, wsId, type Route } from '../../app/state';
 import { useT } from '../../i18n';
-import { EmptyState, IconButton, Input, Spinner, cx, useAsync } from '../ui';
+import { Button, EmptyState, IconButton, Input, Spinner, cx, useAsync } from '../ui';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { createPage, openDailyNote } from '../../features/actions';
 import { openQuickCapture } from '../../features/capture/QuickCapture';
@@ -163,7 +163,25 @@ function MobileNotes() {
         <Shortcut icon={<Trash2 className="size-4" />} label={t('nav.trash')} onClick={() => navigate({ name: 'trash' })} />
       </div>
       {data && !list.length ? (
-        <EmptyState icon={<FileText className="size-5" />} title={q.trim() ? t('mobile.noTitleMatch') : t('home.empty')} />
+        q.trim() ? (
+          <EmptyState icon={<Search className="size-5" />} title={t('mobile.empty.noMatch', { q: q.trim() })} body={t('mobile.noTitleMatch')} />
+        ) : (
+          <EmptyState
+            icon={<FileText className="size-5" />}
+            title={t('mobile.empty.title')}
+            body={t('mobile.empty.body')}
+            action={
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => void createPage()}>
+                  {t('mobile.empty.newNote')}
+                </Button>
+                <Button icon={<CalendarDays className="size-4" />} onClick={() => void openDailyNote()}>
+                  {t('mobile.empty.today')}
+                </Button>
+              </div>
+            }
+          />
+        )
       ) : (
         <>
           <div className="mt-3 flex justify-end">
