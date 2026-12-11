@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Tapping the Notes tab while on the phone's list goes back to its top (`src/components/shell/MobileShell.tsx`; e2e test in `tests/e2e/mobile.spec.ts`).
 - On the phone, a note opens at its top even when the list was scrolled down, and going back returns to the same place in the list (`src/lib/scrollMemory.ts`; tests in `tests/unit/scrollMemory.test.ts` and `tests/e2e/mobile.spec.ts`).
 - The phone's notes list previews the start of each note under its title, stopping before any `<private>` section (`src/lib/snippet.ts`, `listSnippets` in `src/core/repos/pages.ts`; tests in `tests/unit/snippet.test.ts` and `tests/e2e/mobile.spec.ts`).
 - Swiping a note left in the phone's list moves it to the trash, with Undo; a short swipe springs back (`src/lib/rowSwipe.ts`, `src/components/shell/NoteRow.tsx`; tests in `tests/unit/rowSwipe.test.ts` and `tests/e2e/mobile.spec.ts`).

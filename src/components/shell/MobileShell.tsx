@@ -138,7 +138,12 @@ export function MobileShell() {
         <KeyboardBar editor={editing} />
       ) : (
         <nav aria-label={t('mobile.tabs')} className="grid shrink-0 grid-cols-4 border-t border-line bg-elevated pb-[env(safe-area-inset-bottom)]">
-          <TabButton icon={<FileText className="size-5" />} label={t('nav.notes')} active={tab === 'notes'} onClick={() => navigate({ name: 'notes' })} />
+          <TabButton
+            icon={<FileText className="size-5" />}
+            label={t('nav.notes')}
+            active={tab === 'notes'}
+            onClick={() => (tab === 'notes' ? scrollToTop() : navigate({ name: 'notes' }))}
+          />
           <TabButton icon={<CalendarDays className="size-5" />} label={t('common.today')} active={tab === 'today'} onClick={() => void openDailyNote()} />
           <TabButton icon={<Zap className="size-5" />} label={t('capture.title')} onClick={openQuickCapture} />
           <TabButton icon={<Settings className="size-5" />} label={t('nav.settings')} active={tab === 'settings'} onClick={() => navigate({ name: 'settings' })} />
@@ -146,6 +151,14 @@ export function MobileShell() {
       )}
     </div>
   );
+}
+
+/** Tapping the tab you are already on goes back to the top of its list, as on iOS and Android. */
+function scrollToTop() {
+  const el = document.getElementById('main-scroll');
+  if (!el) return;
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  el.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
 }
 
 function TabButton({ icon, label, active, onClick }: { icon: ReactNode; label: string; active?: boolean; onClick: () => void }) {
