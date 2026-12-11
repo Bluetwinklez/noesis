@@ -92,12 +92,19 @@ export default function SearchPage({ initial }: { initial?: string }) {
         <SearchIcon className="size-5 text-faint" />
         <input
           ref={inputRef}
+          type="search"
+          enterKeyHint="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder={t('search.placeholder')}
           aria-label={t('search.placeholder')}
           className="h-12 flex-1 bg-transparent text-base outline-none"
           onKeyDown={(e) => {
+            // On a touch screen the keyboard's Search key hides the keyboard so the results show.
+            if (e.key === 'Enter' && window.matchMedia('(pointer: coarse)').matches) {
+              e.currentTarget.blur();
+              return;
+            }
             if (!hits?.length) return;
             if (e.key === 'ArrowDown') {
               e.preventDefault();

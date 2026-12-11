@@ -17,7 +17,8 @@ Store or Google Play yet.
   (`src/components/shell/MobileShell.tsx`) replaces the sidebar layout. It has a searchable list
   of notes and databases, one open screen with a back button, and a tab bar with Notes, Today,
   Quick note and Settings; Today stays highlighted while today's note is open. Typing in the list's search box filters by title; pressing Enter (or
-  **Search inside notes**) opens the full-text search. A row of shortcuts under it opens
+  **Search inside notes**) opens the full-text search, where the keyboard's Search key hides the
+  keyboard to show the results. A row of shortcuts under it opens
   Favorites, Tasks, Databases and the Trash. The note editor, these screens, the quick note
   dialog, onboarding and settings are the same components as on the PC, made to fit a narrow
   screen. Notebooks, graph and sources stay on the PC for now. Tablets and PCs keep the desktop
