@@ -311,4 +311,8 @@ test('a note opens at its top, and going back returns to the same place in the l
   await page.getByRole('button', { name: 'Back', exact: true }).first().click();
   await expect(notes.getByRole('button', { name: /Shelf 1\b/ })).toBeVisible();
   await expect.poll(top).toBeGreaterThan(listTop - 5);
+
+  // Tapping Notes while on the list goes back to its top.
+  await page.getByRole('navigation', { name: 'Main sections' }).getByRole('button', { name: 'Notes' }).click();
+  await expect.poll(top).toBe(0);
 });

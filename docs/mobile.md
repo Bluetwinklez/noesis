@@ -44,7 +44,7 @@ Store or Google Play yet.
   orders numbers by value (`src/lib/notesSort.ts`).
 - **Scroll position.** Each screen opens at its top the first time; coming back to the list or a
   note returns to where it was left (`src/lib/scrollMemory.ts`). A link to a block in a note is
-  left to the editor's own scrolling.
+  left to the editor's own scrolling. Tapping Notes while on the list goes back to its top.
 - **Note previews.** Under each note's title, the list shows when it was edited and the start of
   its text on one line, stopping before any `<private>` section (`src/lib/snippet.ts`,
   `listSnippets` in `src/core/repos/pages.ts`).
