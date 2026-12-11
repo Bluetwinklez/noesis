@@ -130,3 +130,38 @@ test('the sync chip stays hidden until sync is set up and opens the sync setting
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
   await expect(page.getByText('Paused', { exact: true })).toBeVisible();
 });
+
+test('formatting buttons replace the tab bar while a note has the keyboard', async ({ page }) => {
+  await onboardOnPhone(page);
+  const tabs = page.getByRole('navigation', { name: 'Main sections' });
+  const bar = page.getByRole('toolbar', { name: 'Formatting' });
+
+  await page.getByRole('button', { name: 'New page' }).click();
+  await page.getByLabel('Page title').fill('Groceries');
+  await expect(bar).toHaveCount(0);
+  await editor(page).click();
+  await expect(bar).toBeVisible();
+  await expect(tabs).toHaveCount(0);
+  await noHorizontalScroll(page);
+
+  // Buttons keep the editor focused, so typing goes on after each tap.
+  await bar.getByRole('button', { name: 'To-do list' }).click();
+  await page.keyboard.type('Milk');
+  await expect(editor(page).locator('ul[data-type="taskList"]')).toContainText('Milk');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Oat');
+  await bar.getByRole('button', { name: 'Indent' }).click();
+  await expect(editor(page).locator('ul[data-type="taskList"] ul[data-type="taskList"]')).toContainText('Oat');
+  await bar.getByRole('button', { name: 'Outdent' }).click();
+  await expect(editor(page).locator('ul[data-type="taskList"] ul[data-type="taskList"]')).toHaveCount(0);
+
+  await bar.getByRole('button', { name: 'Bold' }).click();
+  await page.keyboard.type('Bread');
+  await expect(editor(page).locator('strong')).toHaveText('Bread');
+  await bar.getByRole('button', { name: 'Undo' }).click();
+  await expect(editor(page)).not.toContainText('Bread');
+
+  await bar.getByRole('button', { name: 'Hide keyboard' }).click();
+  await expect(bar).toHaveCount(0);
+  await expect(tabs).toBeVisible();
+});
