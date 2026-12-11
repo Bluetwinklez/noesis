@@ -823,6 +823,8 @@ export const en = {
   'workspaceAsk.question': 'Question across notebooks and pages',
   'cmd.today': "Open today's note",
   'daily.calendar': 'Daily notes calendar',
+  'daily.previousDay': 'Previous day',
+  'daily.nextDay': 'Next day',
   'daily.previousMonth': 'Previous month',
   'daily.nextMonth': 'Next month',
   'cmd.searchAll': 'Search everything for "{q}"',

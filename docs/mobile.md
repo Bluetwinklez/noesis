@@ -44,6 +44,8 @@ Store or Google Play yet.
 - **Sorting.** **Recent** / **A–Z** above the list; Recent groups notes under Today, Yesterday,
   Previous 7 days, Previous 30 days and Older; A–Z follows the app language's alphabet and
   orders numbers by value (`src/lib/notesSort.ts`).
+- **Daily notes.** On a daily note, the bar at the top shows its date with buttons for the day
+  before and after; a day without a note gets one, as from the calendar on the PC.
 - **Scroll position.** Each screen opens at its top the first time; coming back to the list or a
   note returns to where it was left (`src/lib/scrollMemory.ts`). A link to a block in a note is
   left to the editor's own scrolling. Tapping Notes while on the list goes back to its top.

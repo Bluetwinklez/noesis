@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- On a phone, a daily note's top bar shows its date with buttons for the day before and after (`DailyNav` in `src/components/shell/MobileShell.tsx`, `dailyNoteDate` and `shiftDay` in `src/features/daily-notes/daily.ts`; tests in `tests/unit/daily-notes.test.ts` and `tests/e2e/mobile.spec.ts`).
 - The phone's formatting bar has **Link to a note**, which opens the note picker without typing brackets (`src/components/shell/KeyboardBar.tsx`; e2e test in `tests/e2e/mobile.spec.ts`).
 - Notes can be pinned from a row's menu on the phone; pinned notes come first in the list under their own heading (`groupByDay` in `src/lib/notesSort.ts`, `src/components/shell/NoteRow.tsx`; tests in `tests/unit/notesSort.test.ts` and `tests/e2e/mobile.spec.ts`).
 - The search screen offers the last few searches that led to a result, kept on the device only and never one with a `<private>` section; **Clear** forgets them (`src/lib/recentSearches.ts`, `src/features/search/SearchPage.tsx`; tests in `tests/unit/recentSearches.test.ts` and `tests/e2e/mobile.spec.ts`).

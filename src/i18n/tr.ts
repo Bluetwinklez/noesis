@@ -825,6 +825,8 @@ export const tr: Record<keyof typeof en, string> = {
   'workspaceAsk.question': 'Defterler ve sayfalar hakkında soru',
   'cmd.today': 'Bugünün notunu aç',
   'daily.calendar': 'Günlük notlar takvimi',
+  'daily.previousDay': 'Önceki gün',
+  'daily.nextDay': 'Sonraki gün',
   'daily.previousMonth': 'Önceki ay',
   'daily.nextMonth': 'Sonraki ay',
   'cmd.searchAll': '"{q}" için her yerde ara',

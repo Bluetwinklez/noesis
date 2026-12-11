@@ -371,3 +371,23 @@ test('the search screen offers searches that led somewhere, and they can be clea
   await recent.getByRole('button', { name: 'Clear recent searches' }).click();
   await expect(recent).toHaveCount(0);
 });
+
+test('a daily note on the phone steps to the day before and after', async ({ page }) => {
+  await onboardOnPhone(page);
+  const tabs = page.getByRole('navigation', { name: 'Main sections' });
+  const nav = page.getByTestId('daily-nav');
+
+  await page.getByRole('button', { name: 'New page' }).click();
+  await expect(page.getByLabel('Page title')).toBeVisible();
+  await expect(nav).toHaveCount(0);
+
+  await tabs.getByRole('button', { name: 'Today' }).click();
+  await expect(nav).toBeVisible();
+  const today = (await nav.textContent())!;
+  await nav.getByRole('button', { name: 'Previous day' }).click();
+  await expect(nav).not.toHaveText(today);
+  await expect(tabs.getByRole('button', { name: 'Today' })).not.toHaveAttribute('aria-current', 'page');
+  await nav.getByRole('button', { name: 'Next day' }).click();
+  await expect(nav).toHaveText(today);
+  await expect(tabs.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-current', 'page');
+});
