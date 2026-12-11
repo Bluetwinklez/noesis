@@ -44,7 +44,9 @@ Store or Google Play yet.
   orders numbers by value (`src/lib/notesSort.ts`).
 - **Row menu.** Each note in the list has a ⋯ button; holding a row for half a second opens the
   same menu (favorite, move to trash with Undo), and a finger that moves is left to scroll
-  (`src/components/shell/NoteRow.tsx`).
+  (`src/components/shell/NoteRow.tsx`). Swiping a row left past the red trash mark moves it to the
+  trash with Undo; a shorter swipe springs back, and only a mostly sideways move counts
+  (`src/lib/rowSwipe.ts`).
 - **No light flash at start.** `public/theme-early.js` applies the last theme before the app loads,
   so a dark theme stays dark while the database opens.
 - **Pull to refresh.** Pulling the notes list down from the top and letting go past 72 px syncs
@@ -154,6 +156,9 @@ set `VITE_MS_TENANT=consumers` for the build.
 - Tap into the search box and a note's title on an iPhone: the page should not zoom in.
 - Hold a note in the list: the menu should open without the system's text selection or link
   preview, and scrolling the list should never open it.
+- Swipe a note left on both phones: it should follow the finger, go to the trash past the red mark
+  and spring back otherwise; scrolling up and down, and the iOS swipe back from the left edge,
+  should never drag a row.
 - Start in dark mode on both phones: the native launch screen before the web view is still the
   system default and may show briefly; the app itself should not flash light.
 - Pull to refresh: on both phones, pull the notes list down from the top and let go; it should sync
