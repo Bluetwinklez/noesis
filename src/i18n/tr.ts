@@ -36,6 +36,7 @@ export const tr: Record<keyof typeof en, string> = {
   'mobile.kb.indent': 'İçeri al',
   'mobile.kb.outdent': 'Dışarı al',
   'mobile.kb.done': 'Klavyeyi gizle',
+  'mobile.kb.link': 'Nota bağlantı ekle',
   'mobile.kb.photo': 'Fotoğraf ekle',
   'mobile.pull.pull': 'Yenilemek için çek',
   'mobile.pull.release': 'Yenilemek için bırak',
