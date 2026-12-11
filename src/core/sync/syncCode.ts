@@ -107,3 +107,29 @@ export async function canonicalSyncCode(input: string): Promise<string | null> {
 export async function isValidSyncCode(input: string): Promise<boolean> {
   return (await canonicalSyncCode(input)) !== null;
 }
+
+/** What a sync code QR holds: a tag, then the first four letters of each word (enough for BIP39). */
+export const SYNC_QR_PREFIX = 'NOESIS SYNC ';
+
+/**
+ * The text for a QR code of `code`. Upper case letters and spaces fit the QR alphanumeric mode,
+ * so the 24 words make a small symbol that a phone reads quickly.
+ */
+export async function syncCodeQrText(code: string): Promise<string> {
+  const canonical = await canonicalSyncCode(code);
+  if (!canonical) throw new InvalidSyncCodeError('checksum');
+  return (
+    SYNC_QR_PREFIX +
+    canonical
+      .split(' ')
+      .map((w) => w.slice(0, 4).toUpperCase())
+      .join(' ')
+  );
+}
+
+/** The sync code in a scanned QR, or null when the QR is not a Noesis sync code. */
+export async function syncCodeFromQr(text: string): Promise<string | null> {
+  const t = text.trim();
+  if (!t.toUpperCase().startsWith(SYNC_QR_PREFIX.trim())) return null;
+  return canonicalSyncCode(t.slice(SYNC_QR_PREFIX.trim().length));
+}

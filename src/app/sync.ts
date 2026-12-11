@@ -7,6 +7,7 @@ import { useApp } from './state';
 import { runAutoBackup } from './maintenance';
 import { flushAllWrites } from './pendingWrites';
 import { isTauri, secrets, syncFolder } from '../lib/platform';
+import { oneDriveSyncTarget, usesOneDrive } from './onedrive';
 import { disableSync, enableSync, resetSync, syncStatus, type SyncConflict } from '../core/sync/engine';
 import {
   createSyncFolder,
@@ -63,6 +64,11 @@ export interface SyncUiState {
 export const useSync = create<SyncUiState>(() => ({ running: false, lastSyncAt: null, lastError: null, conflicts: [], unreadable: 0, rounds: 0, kind: null, needs: null }));
 
 let session: { root: string; s: SyncFolderSession } | null = null;
+
+/** Where the sync folder is: a local folder on PCs, OneDrive over the web on phones. */
+export function syncTarget(): Pick<typeof syncFolder, 'current' | 'forget' | 'files'> {
+  return usesOneDrive() ? oneDriveSyncTarget : syncFolder;
+}
 let inFlight: Promise<void> | null = null;
 
 function repos(): Repos {
@@ -96,21 +102,21 @@ function opened(root: string, s: SyncFolderSession): SyncFolderSession {
 }
 
 async function openSession(secret?: SyncSecret): Promise<SyncFolderSession> {
-  const root = await syncFolder.current();
+  const root = await syncTarget().current();
   if (!root) throw new Error('No sync folder is chosen.');
   if (session && session.root === root && !secret) return session.s;
   const use = secret ?? (await storedSecret());
   if (!use) throw new Error(useSync.getState().kind === 'passphrase' ? 'Enter the sync passphrase again to continue syncing.' : 'Enter the sync code again to continue syncing.');
-  return opened(root, await openSyncFolder(syncFolder.files, use));
+  return opened(root, await openSyncFolder(syncTarget().files, use));
 }
 
 /** What the chosen folder holds, so the setup screen can offer a new code or ask for the existing one. */
 export async function inspectChosenFolder(): Promise<SyncFolderKind> {
-  return inspectSyncFolder(syncFolder.files);
+  return inspectSyncFolder(syncTarget().files);
 }
 
 /**
- * Turns sync on with the folder already chosen (`syncFolder.choose`). Takes a backup first.
+ * Turns sync on with the folder already chosen (`syncFolder.choose`, or a OneDrive folder on phones). Takes a backup first.
  * An empty folder is set up with `create` and a new code; a folder that already syncs is joined
  * with its sync code, or with the passphrase of a folder made by an earlier Noesis.
  */
@@ -120,9 +126,9 @@ export async function setupSync(opts: { secret: SyncSecret; deviceName: string; 
   // Checks the secret (or sets up the empty folder) before anything changes on this PC.
   if (opts.create) {
     if (!('code' in secret)) throw new Error('A new sync folder is set up with a sync code.');
-    const root = await syncFolder.current();
+    const root = await syncTarget().current();
     if (!root) throw new Error('No sync folder is chosen.');
-    opened(root, await createSyncFolder(syncFolder.files, secret.code));
+    opened(root, await createSyncFolder(syncTarget().files, secret.code));
   } else {
     await openSession(secret);
   }
@@ -150,14 +156,14 @@ export async function currentSyncCode(): Promise<string | null> {
  * for the code). Changes not yet sent go out first, so nothing waits behind the switch.
  */
 export async function switchSyncToCode(code: string) {
-  const root = await syncFolder.current();
+  const root = await syncTarget().current();
   if (!root) throw new Error('No sync folder is chosen.');
   const passphrase = await secrets.get(SYNC_PASSPHRASE_KEY);
   if (!passphrase) throw new Error('Enter the sync passphrase again to continue syncing.');
   const canonical = await canonicalSyncCode(code);
   if (!canonical) throw new InvalidSyncCodeError('checksum');
   await syncNow();
-  opened(root, await switchToSyncCode(syncFolder.files, passphrase, canonical));
+  opened(root, await switchToSyncCode(syncTarget().files, passphrase, canonical));
   await rememberSecret({ code: canonical });
   await syncNow();
 }
@@ -230,7 +236,7 @@ export async function leaveSync() {
   await r.db.transaction((tx) => resetSync(tx));
   await secrets.remove(SYNC_PASSPHRASE_KEY);
   await secrets.remove(SYNC_CODE_KEY);
-  await syncFolder.forget();
+  await syncTarget().forget();
   session = null;
   useSync.setState({ lastSyncAt: null, lastError: null, conflicts: [], unreadable: 0, kind: null, needs: null });
   useSync.setState((st) => ({ rounds: st.rounds + 1 }));
@@ -248,4 +254,8 @@ export function startSyncLoop() {
   setTimeout(tick, 15_000);
   setInterval(tick, ROUND_MS);
   window.addEventListener('focus', tick);
+  // Phones rarely fire focus; coming back to the app is the moment to catch up.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') tick();
+  });
 }

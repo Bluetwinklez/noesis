@@ -1,7 +1,8 @@
 # Noesis on iOS and Android
 
-Status (2026-12-11): first step. The phone apps build in CI, unsigned. They are not in the App Store
-or Google Play yet, and phone sync is the next step.
+Status (2026-12-11): the phone apps build in CI, unsigned, and can sync with the PCs through
+OneDrive once the owner has made the Microsoft app registration below. They are not in the App
+Store or Google Play yet.
 
 ## What is in this step
 
@@ -30,24 +31,75 @@ or Google Play yet, and phone sync is the next step.
 - **Tests.** `tests/e2e/mobile.spec.ts` runs the app on a 390 × 844 touch screen (iPhone size):
   write a note, reopen it, quick note, search, today's note, settings, and no sideways scrolling.
 
-## Known limits
+## Sync on the phone
 
-- **Sync.** The folder picker is desktop-only (`pick_folder` in `src-tauri/src/lib.rs` returns an
-  error on phones), so "Sync between PCs" cannot be set up on a phone yet. See the plan below.
-- **Secrets on Android.** The `keyring` crate has no Android store and falls back to memory, so an
-  AI key or sync code entered on Android is forgotten when the app closes. iOS uses the Keychain.
-  Fix with an Android Keystore plugin before sync goes to phones.
-- **Not run on a real phone yet.** CI builds the apps, and the layout is tested in a phone-sized
-  browser, not in the iOS or Android WebView.
+The PCs keep syncing through the "Noesis Sync" folder that the OneDrive app keeps on disk. A phone
+has no such folder, so it reads and writes the same files over the internet with Microsoft Graph.
+The folder format, the encryption (format 2) and the 24-word sync code are the same as on the PCs
+(`src/core/sync/folder.ts`); only the transport is new.
 
-## Next step: sync on the phone
+- **Sign-in** (`src/core/sync/onedrive.ts`, `src/app/onedrive.ts`). OAuth 2.0 device code flow:
+  Settings → Sync shows a short code and opens microsoft.com/devicelogin, the user types the code
+  there and agrees, and the app polls for tokens. Scopes: `Files.ReadWrite offline_access`. The
+  refresh token is kept in the phone's secret store; the access token only in memory. There is no
+  client secret (public client).
+- **Folder.** After sign-in the phone looks for folders named "Noesis Sync" (at the top of
+  OneDrive and by search) and lists them with where they are; the user picks the one the PCs use,
+  or makes a new one at the top of OneDrive if no PC syncs yet. The folder is remembered by its
+  OneDrive item id, so moving or renaming it later does not break sync.
+- **Files** (`graphFolderIO`). `workspace.json` and `devices/<id>/…` are read and written by
+  path under that folder; uploads over 4 MB go through an upload session in 5 MB chunks, missing
+  folders are made when OneDrive does not make them itself, and throttling (429/503) is retried
+  after the time Graph asks for. Only names of letters, digits, `.`, `_` and `-` are accepted, so
+  page script cannot reach other files in the user's OneDrive (the token itself can: that is what
+  `Files.ReadWrite` grants).
+- **Sync code.** On the phone, the code field has **Scan QR code**. On a PC, Settings → Sync →
+  **Show sync code** now also shows the code as a QR code (`src/lib/qr.ts`, alphanumeric mode,
+  level M, "NOESIS SYNC" followed by the first four letters of each word, about 41 × 41 modules).
+  Scanning uses the official Tauri barcode-scanner plugin with the camera drawn behind a
+  transparent page and a Cancel button; iOS asks for the camera with the text in
+  `src-tauri/Info.ios.plist`. Typing the 24 words still works everywhere.
+- **Secrets on Android.** The `keyring` crate has no Android store and kept secrets only in
+  memory. On Android, `secret_get/set/delete` now keep them in `secrets.json` in the app's private
+  data folder, which other apps cannot read. It is not hardware-backed like the Android Keystore;
+  a Keystore plugin would be a further step. iOS keeps using the Keychain.
+- **When it syncs.** Every two minutes while open, when the app comes back to the screen, and with
+  **Sync now**. Edits are saved when the app leaves the screen and go out in the next round.
+- **Tests.** `tests/unit/onedrive.test.ts` runs sign-in, token refresh, throttling, paging, large
+  uploads and a PC (folder) and a phone (Graph) syncing pages both ways against a fake Microsoft
+  endpoint. `tests/unit/qr.test.ts` checks the published HELLO WORLD codewords and decodes every
+  generated symbol with the jsQR reader.
 
-The PCs keep using the shared OneDrive folder. The phone reads and writes the same files in that
-folder through the Microsoft Graph API (OAuth sign-in once on the phone), with the same format 2
-encryption and the same 24-word sync code (PR #117). The sync engine already separates "where
-batches go" from the rest (`SyncFolderIO` in `src/core/sync/folder.ts`), so only a Graph-backed
-`SyncFolderIO` is new. The phone has a camera, so the PC can show the sync code as a QR code for
-the phone to scan; Brave Sync does the same.
+## Microsoft app registration (owner's step)
+
+Until this is done, the phone app says "OneDrive sign-in is not set up in this build". Claude
+does not create or change anything in Microsoft or GitHub accounts.
+
+1. Sign in at https://entra.microsoft.com (a personal Microsoft account works) and open
+   **App registrations → New registration**.
+2. Name: `Noesis`. Supported account types: **Accounts in any organizational directory and
+   personal Microsoft accounts**. Redirect URI: leave empty. Register.
+3. **Authentication → Advanced settings → Allow public client flows: Yes**, then Save. The device
+   code sign-in needs this.
+4. **API permissions → Add a permission → Microsoft Graph → Delegated permissions**: add
+   `Files.ReadWrite` and `offline_access` (`User.Read` may already be there; it can stay). No admin
+   consent is needed for a personal account.
+5. Do not create a client secret or certificate; the phone app is a public client.
+6. Copy the **Application (client) ID** from the Overview page and add it to this GitHub
+   repository as an Actions **variable** (Settings → Secrets and variables → Actions → Variables)
+   named `NOESIS_MS_CLIENT_ID`. It is not a secret. The mobile workflow passes it to the build as
+   `VITE_MS_CLIENT_ID`; for a local build, set `VITE_MS_CLIENT_ID` in the environment.
+
+If only personal accounts should sign in, choose "Personal Microsoft accounts only" in step 2 and
+set `VITE_MS_TENANT=consumers` for the build.
+
+## Not tested yet
+
+- Nothing has run on a real phone: CI builds the apps, unit tests run the Graph and QR code, and
+  the layout is tested in a phone-sized browser.
+- To check on a phone after the registration: sign in to OneDrive, pick the PCs' folder, scan the
+  QR from a PC, then add a note on the phone and see it on the PC after its OneDrive app has
+  synced (and the other way round).
 
 ## What the owner must do before store builds
 

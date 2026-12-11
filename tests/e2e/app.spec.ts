@@ -2446,6 +2446,8 @@ test('sync between PCs: set up an encrypted folder with a sync code, sync, pause
   await page.getByRole('button', { name: 'Show sync code' }).click();
   const shown = (await page.getByTestId('sync-code').getByRole('listitem').allInnerTexts()).map((w) => w.replace(/^\d+\.\s*/, '').trim()).join(' ');
   expect(shown).toBe(code);
+  // A phone can scan the same code from a QR code.
+  await expect(page.getByRole('img', { name: 'QR code of the sync code' })).toBeVisible();
   await page.getByRole('button', { name: 'Hide sync code' }).click();
   await expect(page.getByTestId('sync-code')).toHaveCount(0);
 

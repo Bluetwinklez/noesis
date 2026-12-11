@@ -68,6 +68,10 @@ jobs:
           export NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
           npx tauri android init --ci
       - name: Build the debug APK (arm64)
+        env:
+          # Client ID of the owner's Microsoft app registration for OneDrive sign-in (docs/mobile.md).
+          # Not secret; without it the phone app says OneDrive is not set up.
+          VITE_MS_CLIENT_ID: ${{ vars.NOESIS_MS_CLIENT_ID }}
         run: |
           export NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
           npx tauri android build --debug --apk --target aarch64 --ci
@@ -103,6 +107,10 @@ jobs:
           command -v xcodegen >/dev/null || brew install xcodegen
           npx tauri ios init --ci
       - name: Build an unsigned IPA (arm64)
+        env:
+          # Client ID of the owner's Microsoft app registration for OneDrive sign-in (docs/mobile.md).
+          # Not secret; without it the phone app says OneDrive is not set up.
+          VITE_MS_CLIENT_ID: ${{ vars.NOESIS_MS_CLIENT_ID }}
         run: |
           npx tauri ios build --no-sign --target aarch64 --ci
           find src-tauri/gen/apple/build -name '*.ipa' -print | tee ipa-list.txt
