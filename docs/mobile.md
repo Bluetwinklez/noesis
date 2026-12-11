@@ -39,7 +39,8 @@ Store or Google Play yet.
   connection, a phone skips sync rounds instead of reporting an error (`navigator.onLine`, and a
   failed request is treated the same); notes keep saving on the phone and go out with the first
   round after the connection is back, which starts as soon as the phone is online again.
-- **Sorting.** **Recent** / **A–Z** above the list; A–Z follows the app language's alphabet and
+- **Sorting.** **Recent** / **A–Z** above the list; Recent groups notes under Today, Yesterday,
+  Previous 7 days, Previous 30 days and Older; A–Z follows the app language's alphabet and
   orders numbers by value (`src/lib/notesSort.ts`).
 - **Row menu.** Each note in the list has a ⋯ button; holding a row for half a second opens the
   same menu (favorite, move to trash with Undo), and a finger that moves is left to scroll

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ArrowLeft, CalendarDays, CheckSquare, FileText, Plus, Search, Settings, Star, Table2, Trash2, Zap } from 'lucide-react';
 import { repos, useApp, wsId, type Route } from '../../app/state';
 import { useT } from '../../i18n';
@@ -14,7 +14,7 @@ import { useActiveEditor } from '../../editor/activeEditor';
 import { KeyboardBar } from './KeyboardBar';
 import { PullToRefresh } from './PullToRefresh';
 import { NoteRow } from './NoteRow';
-import { sortNotes } from '../../lib/notesSort';
+import { groupByDay, sortNotes } from '../../lib/notesSort';
 import { savePrefs } from '../../app/services';
 
 const PageView = lazy(() => import('../../features/pages/PageView').then((m) => ({ default: m.PageView })));
@@ -208,9 +208,19 @@ function MobileNotes() {
             </div>
           </div>
           <ul className="mt-1 divide-y divide-line" aria-label={t('nav.notes')}>
-            {list.map((p) => (
-              <NoteRow key={p.id} page={p} />
-            ))}
+            {sort === 'recent' && !q.trim()
+              ? groupByDay(list, Date.now()).map(({ group, pages }) => (
+                  <Fragment key={group}>
+                    {/* Presentational so the list still holds only notes; the heading stays a heading. */}
+                    <li role="presentation" className="pt-4 pb-1">
+                      <h2 className="text-xs font-semibold uppercase tracking-wide text-faint">{t(`mobile.day.${group}`)}</h2>
+                    </li>
+                    {pages.map((p) => (
+                      <NoteRow key={p.id} page={p} />
+                    ))}
+                  </Fragment>
+                ))
+              : list.map((p) => <NoteRow key={p.id} page={p} />)}
           </ul>
         </>
       )}
