@@ -116,7 +116,9 @@ export async function exportWorkspace(
   const ids = new Set(pages.map((p) => p.id));
   for (const p of pages) {
     const parent = p.parent_id && ids.has(p.parent_id) ? p.parent_id : null;
-    byParent.set(parent, [...(byParent.get(parent) ?? []), p]);
+    const siblings = byParent.get(parent);
+    if (siblings) siblings.push(p);
+    else byParent.set(parent, [p]);
   }
 
   // 1. Paths: "Parent.md" owns the folder "Parent/" with its children.
