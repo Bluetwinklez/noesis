@@ -89,10 +89,10 @@ Checked against `src/core/db/migrations.ts` (schema v10):
 10. **What does not sync:** derived tables (rebuilt locally), recents, per-PC settings (window
     size, interface scale, start page, backup folder), API keys, MCP permissions. Which settings
     sync is a per-setting decision listed in the implementation PR.
-11. **Encryption:** sync data is encrypted on the PC before it leaves it (end-to-end), with a key
-    derived from a sync passphrase, reusing the envelope design in
-    `docs/security/encryption-design.md`. The cloud folder or server only ever sees ciphertext and
-    file sizes. Losing the passphrase means other PCs cannot join; data on existing PCs stays.
+11. **Encryption:** sync data is encrypted on the PC before it leaves it (end-to-end). The cloud
+    folder or server only ever sees ciphertext, file names and sizes. Since 2026-12-11 the secret
+    is a **sync code** that Noesis makes, not a passphrase the user picks (see "Sync code" below).
+    Losing the code means other PCs cannot join; data on existing PCs stays.
 12. **Safety:** before the first sync and before applying a large batch of remote ops, take an
     automatic backup. A sync status panel shows last sync time, pending ops, conflicts and
     errors. Sync can be paused.
@@ -193,3 +193,44 @@ Defaults for the remaining questions, used unless the owner changes them before 
    implemented yet, and the two protect different things).
 5. Attachments: **sync by default**, with a per-file size limit (proposed 100 MB) above which a
    file is fetched on demand; the limit is a setting.
+
+## Sync code (Brave Sync model, 2026-12-11)
+
+Brave Sync v2 was read from its own sources (brave-core `components/brave_sync/crypto/crypto.cc`,
+`time_limited_words.cc`, `qr_code_data.cc`, the "Brave Sync v2" wiki page and `brave/go-sync`):
+
+- The first device makes a 32-byte random seed and shows it as 24 BIP39 words. Other devices
+  type the words or scan a QR code. There is no account.
+- HKDF-SHA512 of the seed gives an Ed25519 key pair that signs a timestamp to authenticate to
+  Brave's go-sync server (tokens older than a day are refused).
+- Data is encrypted with Chromium's "custom passphrase" feature, the passphrase forced to be the
+  BIP39 words: scrypt (N = 2^13, r = 8, p = 11, salt kept on the server) gives an AES-128-CTR +
+  HMAC key. The server sees only ciphertext plus metadata it needs (device name and type, item
+  ids, versions, times) and deletes data not accessed for 12 months.
+- The code shown on screen has a 25th word: the number of days since 2022-05-10, valid for about
+  a day, so an old photo of the code is refused by the UI. The QR code holds
+  `{"version":"2","sync_code_hex":…,"not_after":<now + 30 min>}`. Both limits are checked by the
+  app only: the 24 words alone still derive every key.
+- The seed is stored on the device encrypted by the operating system.
+
+What Noesis takes, and why:
+
+| Brave | Noesis | Why |
+| --- | --- | --- |
+| 32 random bytes as 24 BIP39 words | Same (`src/core/sync/syncCode.ts`) | 256 bits nobody chose; the checksum catches typos before a key is derived |
+| scrypt over the words, salt on the server | HKDF-SHA256 over the 32 bytes, salt in `workspace.json` | Stretching protects weak secrets; a random 256-bit code needs none, so opening is instant |
+| Key straight from the code | The code key unwraps a random per-folder data key | Lets a passphrase folder switch to a code without rewriting batches, and the code could be changed later without re-encrypting |
+| Seed in OS-encrypted prefs | Code in Windows Credential Manager | Same idea, existing secret store |
+| Words shown again on a synced device | **Show sync code** | Adding a PC needs no other channel |
+
+Left out: the server, its Ed25519 sign-in and server-side device list (option A has no server; a
+PC is removed by leaving sync on it, and a lost PC means making a new folder with a new code);
+the 25th word and the QR code (an expiry would only be checked by our own UI, and Noesis runs on
+PCs without cameras; revisit both with a mobile app).
+
+Folder format 2: `workspace.json` = `{ format, version: 2, kdf: { name: "HKDF-SHA256", salt, info },
+keys: { data, legacy? } }`. `keys.*` are 32-byte keys sealed with the code key (path bound as
+`workspace.json#data` / `#legacy`). Files sealed with the data key start with `NSY2`; files from
+format 1 (`NSY1`) are opened with `keys.legacy`. Switching a format-1 folder rewrites only
+`workspace.json`. Two PCs switching the same folder at once would each make a different data key;
+the UI says to switch on one PC only, and this case is not handled automatically.

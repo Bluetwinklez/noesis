@@ -12,7 +12,7 @@ export default function DatabasesPage() {
   const navigate = useApp((s) => s.navigate);
   const { data } = useAsync(() => repos().databases.listDatabases(wsId()), [version]);
   return (
-    <div className="mx-auto max-w-[980px] px-8 py-10">
+    <div className="mx-auto max-w-[980px] px-4 py-6 sm:px-8 sm:py-10">
       <PageHeader
         icon={<Database className="size-5" />}
         title={t('db.title')}

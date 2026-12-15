@@ -163,6 +163,15 @@ export class PageRepo {
     );
   }
 
+  /** The start of each live note's text, for a one-line preview in the phone's list. */
+  listSnippets(workspaceId: string, length = 200) {
+    return this.db.all<{ id: string; snippet: string }>(
+      `SELECT id, substr(content_text, 1, ?) AS snippet FROM pages
+       WHERE workspace_id = ? AND deleted_at IS NULL AND archived_at IS NULL AND kind = 'page' AND content_text <> ''`,
+      [length, workspaceId],
+    );
+  }
+
   /** Every page that is not in the trash, with content (full export). */
   listAllLive(workspaceId: string) {
     return this.db.all<Page>('SELECT * FROM pages WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY sort_order, created_at', [workspaceId]);

@@ -67,7 +67,9 @@ export const IconButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTM
         aria-label={label}
         title={label}
         className={cx(
-          'inline-flex items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg disabled:opacity-40',
+          'relative inline-flex items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-fg disabled:opacity-40',
+          // On touch screens the tappable area reaches past the drawn button (32 px → 44 px) without moving anything.
+          "pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5 pointer-coarse:after:content-['']",
           size === 'sm' ? 'size-6' : 'size-8',
           active && 'bg-active text-fg',
           className,
@@ -275,7 +277,7 @@ export function Modal({
   }, [open]);
   if (!open) return null;
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 p-6 pt-[10vh] backdrop-blur-[2px]" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 p-3 pt-[max(10vh,env(safe-area-inset-top))] backdrop-blur-[2px] sm:p-6 sm:pt-[10vh]" onMouseDown={onClose}>
       <div
         ref={ref}
         role="dialog"
@@ -359,6 +361,7 @@ export function Popover({
   return createPortal(
     <div
       ref={ref}
+      data-popover=""
       className={cx('fixed z-[60] min-w-[200px] rounded-lg border border-line bg-elevated p-1 shadow-pop animate-in', className)}
       style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999 }}
     >
@@ -437,7 +440,10 @@ export function MenuButton({ items, children, label, align = 'start', className 
         title={open ? undefined : label}
         aria-haspopup="menu"
         aria-expanded={open}
-        className={cx('inline-flex items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg', className ?? 'size-8')}
+        className={cx(
+          "relative inline-flex items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5 pointer-coarse:after:content-['']",
+          className ?? 'size-8',
+        )}
         onClick={(e) => {
           e.stopPropagation();
           setOpen((o) => !o);
@@ -567,7 +573,7 @@ export function PageHeader({ icon, title, subtitle, actions }: { icon?: ReactNod
           {subtitle && <div className="text-sm text-muted">{subtitle}</div>}
         </div>
       </div>
-      {actions && <div className="flex items-center gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }

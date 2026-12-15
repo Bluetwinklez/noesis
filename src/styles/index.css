@@ -609,3 +609,23 @@ button {
   border-bottom: none;
   cursor: text;
 }
+
+/* While the phone camera scans a QR code it is drawn behind the web view: everything but the
+   scan overlay (rendered outside #root) turns transparent so the camera shows through. */
+html.qr-scanning,
+html.qr-scanning body {
+  background: transparent !important;
+}
+html.qr-scanning #root {
+  visibility: hidden;
+}
+
+/* Phones zoom the page into any text field whose text is smaller than 16px, and the page stays
+   zoomed after the keyboard closes. Same query as PHONE_QUERY in MobileShell.tsx. */
+@media (pointer: coarse) and (max-width: 639px), (pointer: coarse) and (max-height: 639px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  textarea,
+  select {
+    font-size: max(16px, 1em) !important;
+  }
+}

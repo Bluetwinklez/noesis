@@ -52,6 +52,8 @@ export function normalizeMcpPermissions(raw: unknown): McpPermissions {
   };
 }
 
+export type NotesSort = 'recent' | 'title';
+
 export interface Prefs {
   theme: ThemePref;
   /** Whole-interface visual style; palette and accent remain independently adjustable. */
@@ -111,6 +113,8 @@ export interface Prefs {
   aiCustomPrompts: CustomPrompt[];
   /** App-wide shortcuts changed by the person (action → combo, '' = off). */
   hotkeys: Partial<Record<HotkeyAction, string>>;
+  /** Order of the phone's notes list. */
+  phoneNotesSort: NotesSort;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -151,6 +155,7 @@ export const DEFAULT_PREFS: Prefs = {
   mcpPermissions: { ...DEFAULT_MCP_PERMISSIONS },
   aiCustomPrompts: [],
   hotkeys: {},
+  phoneNotesSort: 'recent',
 };
 
 export interface Toast {
