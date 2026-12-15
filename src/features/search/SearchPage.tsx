@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Search as SearchIcon } from 'lucide-react';
+import { History, Search as SearchIcon } from 'lucide-react';
 import { repos, useApp, wsId } from '../../app/state';
 import { useT, type MessageKey } from '../../i18n';
 import { cx, EmptyState, Spinner, Tabs } from '../../components/ui';
 import { search, snippetSegments, type SearchHit, type SearchMode } from '../../search/search';
 import type { SearchKind } from '../../core/types';
 import { kindIcon, openHit } from './openHit';
+import { addRecent, loadRecent, saveRecent } from '../../lib/recentSearches';
 import { activeProvider } from '../../app/services';
 
 const KINDS: SearchKind[] = ['page', 'row', 'task', 'notebook', 'note', 'source', 'chunk'];
@@ -47,6 +48,18 @@ export default function SearchPage({ initial }: { initial?: string }) {
   const [busy, setBusy] = useState(false);
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [recent, setRecent] = useState(loadRecent);
+  // A search that led somewhere is worth offering again next time.
+  const open = (hit: SearchHit) => {
+    const next = addRecent(recent, q);
+    saveRecent(next);
+    setRecent(next);
+    void openHit(hit);
+  };
+  const clearRecent = () => {
+    saveRecent([]);
+    setRecent([]);
+  };
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
@@ -87,17 +100,24 @@ export default function SearchPage({ initial }: { initial?: string }) {
   }, [q, mode, kinds, version, prefs.cloudConsents]);
 
   return (
-    <div className="mx-auto max-w-[860px] px-8 py-10">
+    <div className="mx-auto max-w-[860px] px-4 py-6 sm:px-8 sm:py-10">
       <div className="mb-4 flex items-center gap-3 rounded-xl border border-line-strong bg-elevated px-4 shadow-sm focus-within:border-accent">
         <SearchIcon className="size-5 text-faint" />
         <input
           ref={inputRef}
+          type="search"
+          enterKeyHint="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder={t('search.placeholder')}
           aria-label={t('search.placeholder')}
           className="h-12 flex-1 bg-transparent text-base outline-none"
           onKeyDown={(e) => {
+            // On a touch screen the keyboard's Search key hides the keyboard so the results show.
+            if (e.key === 'Enter' && window.matchMedia('(pointer: coarse)').matches) {
+              e.currentTarget.blur();
+              return;
+            }
             if (!hits?.length) return;
             if (e.key === 'ArrowDown') {
               e.preventDefault();
@@ -105,7 +125,7 @@ export default function SearchPage({ initial }: { initial?: string }) {
             } else if (e.key === 'ArrowUp') {
               e.preventDefault();
               setActive((a) => Math.max(0, a - 1));
-            } else if (e.key === 'Enter') void openHit(hits[active]);
+            } else if (e.key === 'Enter') open(hits[active]);
           }}
         />
         {busy && <Spinner />}
@@ -132,7 +152,34 @@ export default function SearchPage({ initial }: { initial?: string }) {
       <p className="mb-5 text-xs text-faint">
         {t('search.hint')} {(mode === 'semantic' || mode === 'hybrid') && t('search.semanticNote')}
       </p>
-      {hits === null ? (
+      {hits === null && recent.length ? (
+        <section aria-labelledby="recent-searches">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 id="recent-searches" className="text-xs font-semibold uppercase tracking-wide text-faint">
+              {t('search.recent')}
+            </h2>
+            <button type="button" onClick={clearRecent} aria-label={t('search.clearRecent')} className="min-h-8 rounded-md px-2 text-xs text-muted hover:bg-hover">
+              {t('search.clear')}
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {recent.map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => {
+                  setQ(r);
+                  inputRef.current?.focus();
+                }}
+                className="flex min-h-9 max-w-full items-center gap-1.5 rounded-full border border-line px-3 text-sm text-muted hover:bg-hover"
+              >
+                <History className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{r}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : hits === null ? (
         <EmptyState icon={<SearchIcon className="size-5" />} title={t('nav.search')} body={t('search.hint')} />
       ) : hits.length === 0 ? (
         <p className="py-10 text-center text-sm text-muted">{t('search.noResults', { q })}</p>
@@ -144,7 +191,7 @@ export default function SearchPage({ initial }: { initial?: string }) {
                 role="option"
                 aria-selected={i === active}
                 onMouseEnter={() => setActive(i)}
-                onClick={() => void openHit(h)}
+                onClick={() => open(h)}
                 className={cx('flex w-full gap-3 rounded-lg px-3 py-2.5 text-left', i === active ? 'bg-hover' : '')}
               >
                 <span className="mt-0.5 text-muted">{kindIcon(h.kind)}</span>

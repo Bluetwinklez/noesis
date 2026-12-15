@@ -60,6 +60,7 @@ import {
 } from 'lucide-react';
 import { Bookmark, Callout, createSuggestionExtension, FileAttachment, imageNodeView, PageMention, type SuggestItem } from './nodes';
 import { cx, MenuList, Popover, promptDialog, type MenuItem } from '../components/ui';
+import { trackFocus } from './activeEditor';
 import { useT, t as tr } from '../i18n';
 import { repos, useApp, wsId } from '../app/state';
 import { blobStore, openExternal, pickFiles } from '../lib/platform';
@@ -97,7 +98,8 @@ async function storeFile(file: { name: string; bytes: Uint8Array; mime: string }
   });
 }
 
-async function insertImage(editor: TEditor) {
+/** Picks a picture (on a phone: the camera or the photo library) and puts it at the cursor. */
+export async function insertImage(editor: TEditor) {
   const [file] = await pickFiles('image/*', false);
   if (!file) return;
   const att = await storeFile(file);
@@ -384,6 +386,8 @@ export function NoteEditor({ pageId, initialContent, onChange, onReady, editable
   useEffect(() => {
     editor?.view.dom.setAttribute('aria-label', tr('editor.content'));
   }, [editor, lang]);
+  // The phone layout shows formatting buttons above the keyboard while this editor has it.
+  useEffect(() => (editor && editable ? trackFocus(editor) : undefined), [editor, editable]);
 
   if (!editor) return null;
   return (

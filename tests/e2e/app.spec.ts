@@ -2418,7 +2418,7 @@ test('accessibility: labelled dialogs, flashcard flip state, status announcement
   await expect(dueCard).toBeFocused();
 });
 
-test('sync between PCs: set up an encrypted folder, sync, pause and leave', async ({ page }) => {
+test('sync between PCs: set up an encrypted folder with a sync code, sync, pause and leave', async ({ page }) => {
   await freshApp(page);
   await onboard(page);
   await newPage(page, 'Synced note');
@@ -2430,17 +2430,26 @@ test('sync between PCs: set up an encrypted folder, sync, pause and leave', asyn
   await page.getByRole('button', { name: 'Choose folder' }).click();
   await expect(page.getByTestId('sync-folder')).toContainText('Noesis Sync');
   await page.getByLabel('Name of this PC').fill('Desk');
-  await page.getByLabel('Sync passphrase', { exact: true }).fill('correct horse battery');
-  await page.getByLabel('Repeat the passphrase').fill('correct horse');
-  await expect(page.getByText('The passphrases do not match.')).toBeVisible();
+  // An empty folder gets a new 24-word code that Noesis makes; the user confirms writing it down.
+  const words = page.getByTestId('sync-code').getByRole('listitem');
+  await expect(words).toHaveCount(24);
+  const code = (await words.allInnerTexts()).map((w) => w.replace(/^\d+\.\s*/, '').trim()).join(' ');
   await expect(turnOn).toBeDisabled();
-  await page.getByLabel('Repeat the passphrase').fill('correct horse battery');
+  await page.getByLabel('I have written down the sync code').check();
   await turnOn.click();
   await expect(page.getByText('On', { exact: true })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText('Desk')).toBeVisible();
   const pending = page.locator('dt', { hasText: 'Changes waiting to be sent' }).locator('xpath=following-sibling::dd[1]');
   await expect(pending).toHaveText('0');
   await expect(page.getByRole('alert')).toHaveCount(0);
+  // The same code can be shown again to add another PC.
+  await page.getByRole('button', { name: 'Show sync code' }).click();
+  const shown = (await page.getByTestId('sync-code').getByRole('listitem').allInnerTexts()).map((w) => w.replace(/^\d+\.\s*/, '').trim()).join(' ');
+  expect(shown).toBe(code);
+  // A phone can scan the same code from a QR code.
+  await expect(page.getByRole('img', { name: 'QR code of the sync code' })).toBeVisible();
+  await page.getByRole('button', { name: 'Hide sync code' }).click();
+  await expect(page.getByTestId('sync-code')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Pause' }).click();
   await expect(page.getByText('Paused', { exact: true })).toBeVisible();
@@ -2452,6 +2461,21 @@ test('sync between PCs: set up an encrypted folder, sync, pause and leave', asyn
   await page.getByRole('dialog').getByRole('button', { name: /Stop syncing|Confirm|OK/ }).click();
   await expect(page.getByRole('button', { name: 'Turn on sync' })).toBeVisible();
   await expect(page.getByTestId('sync-folder')).toHaveText('No folder chosen');
+
+  // Joining the folder again asks for its code: a wrong word is caught before anything changes.
+  await page.getByRole('button', { name: 'Choose folder' }).click();
+  const codeField = page.getByLabel('Sync code', { exact: true });
+  await expect(codeField).toBeVisible();
+  const wrong = code.split(' ');
+  [wrong[0], wrong[1]] = [wrong[1], wrong[0]];
+  await codeField.fill(wrong[0] === wrong[1] ? `${code} extra` : wrong.join(' '));
+  await expect(page.getByText('This is not a valid sync code. Check the words and their order.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Turn on sync' })).toBeDisabled();
+  await codeField.fill(code.toUpperCase());
+  await expect(page.getByText('The sync code is complete.')).toBeVisible();
+  await page.getByRole('button', { name: 'Turn on sync' }).click();
+  await expect(page.getByText('On', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('Studio draws a mind map of the sources that folds, cites and is kept in the notebook', async ({ page }) => {

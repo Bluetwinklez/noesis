@@ -1,5 +1,5 @@
 import { setPdfJsLoader } from '../ingestion/extractors';
-import { appInfo, isTauri, previewMarkdownFiles } from '../lib/platform';
+import { appInfo, isDesktopApp, isMobileApp, isTauri, previewMarkdownFiles } from '../lib/platform';
 import { openStore } from '../core/store';
 import type { SqlDriver } from '../core/db/driver';
 import { useApp } from './state';
@@ -68,7 +68,12 @@ async function initializeApp(): Promise<void> {
   });
   // Finish delayed saves before the tab or window goes away.
   window.addEventListener('pagehide', () => void flushAllWrites());
-  if (isTauri()) void hookQuit();
+  if (isDesktopApp()) void hookQuit();
+  // A phone may stop an app in the background without warning, so save when it leaves the screen.
+  if (isMobileApp())
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') void flushAllWrites();
+    });
   await openStartPage();
   window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => applyTheme(useApp.getState().prefs));
   startReminderLoop();

@@ -130,7 +130,7 @@ export default function TasksPage() {
   }, [tasks, t]);
 
   return (
-    <div className="mx-auto max-w-[980px] px-8 py-10">
+    <div className="mx-auto max-w-[980px] px-4 py-6 sm:px-8 sm:py-10">
       <PageHeader
         icon={<CheckSquare className="size-5" />}
         title={t('task.title')}

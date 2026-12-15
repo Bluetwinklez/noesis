@@ -75,9 +75,9 @@ export default function SettingsPage({ section }: { section?: string }) {
     if (section) setCur(section);
   }, [section]);
   return (
-    <div className="mx-auto flex max-w-[1040px] gap-8 px-8 py-10">
-      <nav className="w-52 shrink-0 space-y-0.5" aria-label={t('settings.title')}>
-        <h1 className="mb-4 font-display text-2xl font-bold">{t('settings.title')}</h1>
+    <div className="mx-auto flex max-w-[1040px] flex-col gap-4 px-4 py-6 sm:flex-row sm:gap-8 sm:px-8 sm:py-10">
+      <nav className="grid shrink-0 grid-cols-2 gap-0.5 sm:block sm:w-52 sm:space-y-0.5" aria-label={t('settings.title')}>
+        <h1 className="col-span-2 mb-4 font-display text-2xl font-bold">{t('settings.title')}</h1>
         {SECTIONS.map((s) => (
           <button
             key={s.id}
@@ -90,7 +90,7 @@ export default function SettingsPage({ section }: { section?: string }) {
           </button>
         ))}
       </nav>
-      <div className="min-w-0 flex-1 pt-12">
+      <div className="min-w-0 flex-1 sm:pt-12">
         {cur === 'general' && <General />}
         {cur === 'appearance' && <Appearance />}
         {cur === 'editor' && <EditorSettings />}
@@ -113,7 +113,7 @@ export default function SettingsPage({ section }: { section?: string }) {
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-6 border-b border-line py-4">
+    <div className="flex flex-col items-start gap-2 border-b border-line py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
       <div>
         <div className="text-sm font-medium">{label}</div>
         {hint && <div className="mt-0.5 text-xs text-muted">{hint}</div>}

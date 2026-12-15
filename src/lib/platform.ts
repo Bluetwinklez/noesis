@@ -8,6 +8,20 @@ import { safeFileName } from './util';
 export const isTauri = (): boolean =>
   typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
+const MOBILE_PLATFORMS = ['ios', 'android'];
+
+/** True in the iOS and Android apps. The Tauri CLI sets TAURI_ENV_PLATFORM at build time. */
+export const isMobileApp = (): boolean => isTauri() && MOBILE_PLATFORMS.includes(import.meta.env.TAURI_ENV_PLATFORM ?? '');
+
+/** True in the Android app, the one with a system back button. */
+export const isAndroidApp = (): boolean => isTauri() && import.meta.env.TAURI_ENV_PLATFORM === 'android';
+
+/** True in the iOS app, where people go back by swiping in from the left edge. */
+export const isIosApp = (): boolean => isTauri() && import.meta.env.TAURI_ENV_PLATFORM === 'ios';
+
+/** True in the Windows desktop app: tray, updater, close-to-tray and the global shortcut exist only there. */
+export const isDesktopApp = (): boolean => isTauri() && !isMobileApp();
+
 async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown> | Uint8Array): Promise<T> {
   const { invoke } = await import('@tauri-apps/api/core');
   return invoke<T>(cmd, args);

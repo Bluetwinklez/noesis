@@ -15,6 +15,7 @@ import { UpdateBanner } from '../components/shell/UpdateBanner';
 import { McpApprovalDialog } from '../features/mcp/McpApprovalDialog';
 import { QuickCapture, openQuickCapture } from '../features/capture/QuickCapture';
 import { ErrorBoundary } from '../components/ErrorBoundary';
+import { MobileShell, useIsPhone } from '../components/shell/MobileShell';
 
 // The editor (Tiptap/ProseMirror) and first-run flow are the heaviest modules; keep them out of the startup chunk.
 const PageTabs = lazy(() => import('../features/pages/PageTabs').then((m) => ({ default: m.PageTabs })));
@@ -132,6 +133,7 @@ export function App() {
   const workspaceId = useApp((s) => s.workspaceId);
   const onboarded = useApp((s) => s.prefs.onboarded);
   const route = useApp((s) => s.route);
+  const phone = useIsPhone();
   useGlobalShortcuts();
 
   if (!workspaceId || !onboarded)
@@ -140,6 +142,18 @@ export function App() {
         <Suspense fallback={null}>
           <Onboarding />
         </Suspense>
+        <DialogHost labels={{ ok: t('common.ok'), cancel: t('common.cancel') }} />
+      </>
+    );
+
+  if (phone)
+    return (
+      <>
+        <MobileShell />
+        <ToastHost />
+        <QuickCapture />
+        <ConsentModal />
+        <AiPreviewHost />
         <DialogHost labels={{ ok: t('common.ok'), cancel: t('common.cancel') }} />
       </>
     );
