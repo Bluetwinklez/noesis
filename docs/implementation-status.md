@@ -14,6 +14,10 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### Agent skill for Noesis MCP (unreleased, 2026-12-21)
+
+Added documentation-only agent skill for Claude Code and Codex (`extensions/agent-skill/noesis/SKILL.md`, `extensions/agent-skill/README.md`), plus one-line mentions in `README.md` and `CHANGELOG.md`. Covers tool selection, layered `read_page` usage, duplicate and tag workflows, approval levels (`all` / `risky` / `none`), refusal handling, untrusted-data and `<private>` rules, and offline fallback based on `src/mcp/server.ts`, `src/mcp/approval.ts`, and `docs/mcp-node-sidecar.md`. No app code or tests changed; no commands or checks were run (no shell in this session).
+
 ### MCP tag tools (unreleased, 2026-12-21)
 
 Added `list_tags`, `suggest_tags` and `set_page_tags` to the shared server (25 tools total).
