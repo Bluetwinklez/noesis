@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add a small command line tool, `dist-mcp/noesis-cli.mjs` (`npm run build:mcp`): `search`, `read`, `recent`, `tags`, `daily` (read-only, never writes a file) and `create` (the one write command, through the sidecar's backup, masking, permission and activity path as "Noesis CLI"), with `--json`, `--db`, exit codes 0/1/2. Built from `src/mcp/node/cli.ts` by `vite.mcp.config.ts --mode cli`; documented in `docs/cli.md`; tests in `tests/unit/cli.test.ts`.
 - Add MCP tag tools: paginated `list_tags` with live page counts, public-text-only `suggest_tags`, and approval-gated atomic `set_page_tags` with Turkish-aware name matching, activity entries and localized previews. `read_page` includes tags; `list_pages` and `search_notes` accept a tag filter. Shared by the Node sidecar; covered by unit tests and a browser approval/refresh/activity scenario.
 - Settings -> AI connections has three approval levels for assistants' changes (ask for every change, ask only for risky changes, never ask) instead of one switch. Rename and move are low risk; append, update, merge and trash are high risk. The old setting migrates to "never ask" or "ask for every change" and is still written for older sidecar builds (`src/mcp/approval.ts`, `src/mcp/host.ts`, `src/mcp/node/sidecar.ts`, `src/features/mcp/McpSettings.tsx`; tests in `tests/unit/mcp-approval.test.ts` and `tests/e2e/app.spec.ts`).
 - The phone's notes list skips drawing rows that are off screen until they are scrolled to, so long lists open and scroll quickly (`src/components/shell/NoteRow.tsx`).

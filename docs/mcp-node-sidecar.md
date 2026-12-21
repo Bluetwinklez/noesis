@@ -87,6 +87,8 @@ apply without transport changes. `read_page` includes `tags` (names) in all read
   `node scripts/mcp-node-smoke.mjs --fresh` creates a temporary database at the current schema (this is
   what CI runs); `--db <copy>` runs against a **copy** of a real database.
 
+See also [cli.md](cli.md): a command line tool built from the same sidecar (`dist-mcp/noesis-cli.mjs`).
+
 ## Limits
 
 - Not a replacement for the desktop app: no UI, no tray, no web clipper endpoint.
