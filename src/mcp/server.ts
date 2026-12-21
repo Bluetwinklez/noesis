@@ -12,7 +12,7 @@
 import type { Repos } from '../core/store';
 import type { Executor } from '../core/db/driver';
 import type { Page, PageMeta, SearchKind, Tag } from '../core/types';
-import { now, uid } from '../lib/util';
+import { now } from '../lib/util';
 import { translate, type Lang } from '../i18n';
 import type { McpPermissions } from '../app/state';
 import { searchPublic, type PublicSearchHit } from '../search/search';
@@ -21,7 +21,9 @@ import { htmlToMarkdown, privateMarkdownToHtml, sanitizeHtml } from '../editor/m
 import { extractDoc, type DocNode } from '../core/doc';
 import { findWorkspaceDuplicates } from '../core/duplicates';
 import { hasPrivateMarkers, stripPrivate, stripPrivateText } from './private';
+import { parsePageChanges } from '../core/repos/page-batches';
 import type { McpRisk } from './approval';
+import { MAX_TAGS_PER_CHANGE, MAX_TAG_NAME, privateTag, tagKey, publicTagNames, tagName, tagEdits, pageTagPlan, applyTagPlan, pageTitle, pageParent, validatePageMoves } from '../core/page-changes';
 
 export const MCP_PROTOCOL_VERSION = '2025-06-18';
 const SUPPORTED_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -41,6 +43,7 @@ export interface JsonRpcResponse {
 }
 
 export type ApprovalDetail =
+  | { kind: 'batch'; pages: number; renamed: number; moved: number; tagged: number; lines: string[] }
   | { kind: 'move'; parent: string | null }
   | { kind: 'rename'; from: string; to: string }
   | { kind: 'tags'; added: string[]; removed: string[]; created: string[] }
@@ -59,7 +62,7 @@ export interface ApprovalRequest {
 
 export type McpPermissionGroup = keyof McpPermissions;
 export type McpToolGroup = 'read' | McpPermissionGroup;
-export type DestructiveMcpAction = 'update_page' | 'trash_page' | 'merge_pages' | 'move_page';
+export type DestructiveMcpAction = 'update_page' | 'trash_page' | 'merge_pages' | 'move_page' | 'batch_update_pages';
 
 export interface DestructiveActionInfo {
   client: string;
@@ -91,7 +94,7 @@ export interface McpContext {
   prepareWrite?: (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   /**
    * Optional hook run after user approval and before executing a destructive
-   * page action (`update_page`, `trash_page`, `merge_pages`, `move_page`).
+   * page action (`update_page`, `trash_page`, `merge_pages`, `move_page`, `batch_update_pages`).
    */
   beforeDestructive?: (info: DestructiveActionInfo) => Promise<void> | void;
   /** Flushes pending editor/title saves for a page right before an external replacement. */
@@ -366,32 +369,6 @@ function sliceMarkdown(md: string, maxChars: number, offset: number) {
   };
 }
 
-const MAX_TAGS_PER_CHANGE = 50;
-const MAX_TAG_NAME = 60;
-const privateTag = (name: string) => /<\/?private>/i.test(name);
-// Turkish casing first (İ -> i, I -> ı), then dotless ı counts as i, so API/api and IŞIK/ışık each match.
-const tagKey = (name: string) => name.normalize('NFC').toLocaleLowerCase('tr-TR').replace(/ı/g, 'i');
-const publicTagNames = (tags: Tag[]) => tags.filter((tag) => !privateTag(tag.name)).map((tag) => tag.name);
-
-function tagName(value: unknown, field: string): string {
-  const name = str(value, field, MAX_TAG_NAME).trim().replace(/^#/, '').trim().normalize('NFC');
-  if (!name || privateTag(name) || /[\u0000-\u001f\u007f]/.test(name)) {
-    throw new ToolError(`"${field}" must be a tag name without private markers or control characters.`);
-  }
-  return name;
-}
-
-function tagNames(value: unknown, field: string): string[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > MAX_TAGS_PER_CHANGE) {
-    throw new ToolError(`"${field}" must be an array of at most ${MAX_TAGS_PER_CHANGE} tag names.`);
-  }
-  return [...new Map(value.map((v) => {
-    const name = tagName(v, field);
-    return [tagKey(name), name];
-  })).values()];
-}
-
 async function taggedPageIds(ctx: McpContext, value: unknown): Promise<Set<string> | null> {
   if (value === undefined || value === null) return null;
   const key = tagKey(tagName(value, 'tag'));
@@ -403,24 +380,6 @@ async function taggedPageIds(ctx: McpContext, value: unknown): Promise<Set<strin
   }
   return ids;
 }
-
-async function pageTagPlan(ex: Executor, workspaceId: string, pageId: string, add: string[], remove: string[]) {
-  const tags = await ex.all<Tag>('SELECT * FROM tags WHERE workspace_id = ? ORDER BY name, id', [workspaceId]);
-  const own = await ex.all<Tag>('SELECT t.* FROM page_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.page_id = ? AND t.workspace_id = ? ORDER BY t.name, t.id', [pageId, workspaceId]);
-  const ownIds = new Set(own.map((t) => t.id));
-  const added: Tag[] = [];
-  const created: string[] = [];
-  for (const name of add) {
-    const matches = tags.filter((t) => !privateTag(t.name) && tagKey(t.name) === tagKey(name));
-    if (matches.some((t) => ownIds.has(t.id))) continue;
-    if (matches.length) added.push(matches[0]);
-    else created.push(name);
-  }
-  const keys = new Set(remove.map(tagKey));
-  const removed = own.filter((t) => !privateTag(t.name) && keys.has(tagKey(t.name)));
-  return { added, removed, created };
-}
-
 const TOOLS: ToolDef[] = [
   {
     name: 'search_notes',
@@ -741,6 +700,69 @@ const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'batch_update_pages',
+    title: 'Batch update pages',
+    group: 'modify',
+    description: 'Atomically rename, move and add/remove tags on 1-100 distinct live workspace pages, with one low-risk approval and user-only undo in the app. Validates the final tree, allowing parent/child swaps and rejecting combined cycles. No body edits, merge or trash. dry_run returns a validated plan without approval or writes; no-op items are dropped. If pages or tags change during approval, retry.',
+    inputSchema: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        dry_run: { type: 'boolean' },
+        changes: {
+          type: 'array', minItems: 1, maxItems: 100,
+          items: {
+            type: 'object', additionalProperties: false, required: ['page_id'],
+            properties: {
+              page_id: { type: 'string' }, title: { type: 'string', minLength: 1, maxLength: 300 },
+              parent_id: { type: ['string', 'null'] },
+              add_tags: { type: 'array', maxItems: MAX_TAGS_PER_CHANGE, items: { type: 'string', minLength: 1, maxLength: MAX_TAG_NAME } },
+              remove_tags: { type: 'array', maxItems: MAX_TAGS_PER_CHANGE, items: { type: 'string', minLength: 1, maxLength: MAX_TAG_NAME } },
+            },
+            anyOf: ['title', 'parent_id', 'add_tags', 'remove_tags'].map((key) => ({ required: [key] })),
+          },
+        },
+      },
+      required: ['changes'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    async run(a, ctx) {
+      if (a.dry_run !== undefined && typeof a.dry_run !== 'boolean') throw new ToolError('"dry_run" must be a boolean.');
+      if (Object.keys(a).some((key) => key !== 'changes' && key !== 'dry_run')) throw new ToolError('Unknown batch field.');
+      const changes = parsePageChanges(a.changes);
+      // Flush title debounces before planning; metadata refresh never replaces editor content.
+      if (!a.dry_run) for (const c of changes) await ctx.beforePageReplace?.(c.page_id);
+      const plan = await ctx.repos.pageBatches.plan(ctx.workspaceId, changes);
+      const summary = {
+        pages: plan.items.length,
+        renamed: plan.items.filter((c) => c.title !== c.before.title).length,
+        moved: plan.items.filter((c) => c.parent_id !== c.before.parent_id).length,
+        tagged: plan.items.filter((c) => c.tagPlan.added.length || c.tagPlan.removed.length || c.tagPlan.created.length).length,
+      };
+      const publicPlan = plan.items.map((c) => ({
+        page_id: c.page_id,
+        before: { title: cleanTitle(c.before.title), parent_id: c.before.parent_id, parent_title: c.before.parent_id ? cleanTitle(plan.parentTitles[c.before.parent_id]) : null, tags: publicTagNames(c.before.tags) },
+        after: { title: cleanTitle(c.title), parent_id: c.parent_id, parent_title: c.parent_id ? cleanTitle(plan.items.find((p) => p.page_id === c.parent_id)?.title ?? plan.parentTitles[c.parent_id]) : null, tags: [...publicTagNames(c.before.tags.filter((t) => !c.tagPlan.removed.some((r) => r.id === t.id))), ...publicTagNames(c.tagPlan.added), ...c.tagPlan.created] },
+      }));
+      if (a.dry_run || !plan.items.length) return { dry_run: !!a.dry_run, changed_pages: plan.items.length, plan: publicPlan };
+      const lang = await ctx.repos.settings.get<Lang>('lang', 'en');
+      const lines = publicPlan.map((c) => translate(lang, 'mcp.batch.line', {
+        page: c.before.title, id: c.page_id,
+        from: c.before.title, to: c.after.title,
+        oldParent: c.before.parent_id ? `${c.before.parent_title} (${c.before.parent_id})` : translate(lang, 'mcp.batch.root'),
+        newParent: c.after.parent_id ? `${c.after.parent_title} (${c.after.parent_id})` : translate(lang, 'mcp.batch.root'),
+        oldTags: c.before.tags.join(', ') || '—', newTags: c.after.tags.join(', ') || '—',
+      }));
+      const ok = await ctx.approve({ client: ctx.client, action: 'batch', target: String(summary.pages), risk: 'low', preview: lines.join('\n\n'), detail: { kind: 'batch', ...summary, lines } });
+      if (!ok) throw new ToolError('The user declined this change.');
+      await ctx.checkWrite();
+      for (const c of changes) await ctx.beforePageReplace?.(c.page_id);
+      await ctx.beforeDestructive?.({ client: ctx.client, action: 'batch_update_pages' });
+      const result = await ctx.repos.pageBatches.apply(ctx.workspaceId, ctx.client, changes, plan, ctx.checkWrite);
+      ctx.notify(translate(lang, 'mcp.batch.changed', { client: ctx.client, n: result.changed_pages }));
+      return { ...result, plan: publicPlan };
+    },
+  },
+  {
     name: 'set_page_tags',
     title: 'Set page tags',
     group: 'modify',
@@ -757,10 +779,7 @@ const TOOLS: ToolDef[] = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     async run(a, ctx) {
       const id = str(a.page_id, 'page_id', 100);
-      const add = tagNames(a.add, 'add');
-      const remove = tagNames(a.remove, 'remove');
-      const removeKeys = new Set(remove.map(tagKey));
-      if (add.some((name) => removeKeys.has(tagKey(name)))) throw new ToolError('A tag cannot be in both "add" and "remove".');
+      const { add, remove } = tagEdits(a.add, a.remove);
       const page = await livePage(ctx, id);
       const plan = await pageTagPlan(ctx.repos.db, ctx.workspaceId, id, add, remove);
       if (!plan.added.length && !plan.removed.length && !plan.created.length) {
@@ -785,16 +804,7 @@ const TOOLS: ToolDef[] = [
         if (!fresh) throw new ToolError('The page is no longer available.');
         const current = await pageTagPlan(tx, ctx.workspaceId, id, add, remove);
         if (JSON.stringify(current) !== JSON.stringify(plan)) throw new ToolError('Tags changed while waiting; retry for fresh approval.');
-        for (const tag of plan.removed) {
-          await tx.run('DELETE FROM page_tags WHERE page_id = ? AND tag_id = ?', [id, tag.id]);
-          await tx.run('DELETE FROM tags WHERE id = ? AND id NOT IN (SELECT tag_id FROM page_tags)', [tag.id]);
-        }
-        for (const tag of plan.added) await tx.run('INSERT OR IGNORE INTO page_tags(page_id, tag_id) VALUES (?,?)', [id, tag.id]);
-        for (const name of plan.created) {
-          const tagId = uid();
-          await tx.run('INSERT INTO tags(id, workspace_id, name, color) VALUES (?,?,?,?)', [tagId, ctx.workspaceId, name, 'gray']);
-          await tx.run('INSERT INTO page_tags(page_id, tag_id) VALUES (?,?)', [id, tagId]);
-        }
+        await applyTagPlan(tx, ctx.workspaceId, id, plan);
         await tx.run('UPDATE pages SET updated_at = ? WHERE id = ?', [now(), id]);
         await ctx.repos.activity.record({ workspaceId: ctx.workspaceId, client: ctx.client, action: 'set_page_tags', pageId: id }, tx);
       });
@@ -1045,15 +1055,11 @@ const TOOLS: ToolDef[] = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     async run(a, ctx) {
       const id = str(a.page_id, 'page_id', 100);
-      const parentId = a.parent_id === null || a.parent_id === undefined ? null : str(a.parent_id, 'parent_id', 100);
+      const parentId = pageParent(a.parent_id);
       const validateMove = async () => {
         const currentPage = await livePage(ctx, id);
         const currentParent = parentId ? await livePage(ctx, parentId) : null;
-        if (currentParent?.archived_at) throw new ToolError('Cannot move a page under an archived page.');
-        if (parentId === id) throw new ToolError('A page cannot contain itself.');
-        if (parentId && (await ctx.repos.pages.ancestors(parentId)).some((p) => p.id === id)) {
-          throw new ToolError('A page cannot be moved inside its own sub-page.');
-        }
+        await validatePageMoves(ctx.repos.db, ctx.workspaceId, [{ page_id: id, parent_id: parentId }]);
         return { page: currentPage, parent: currentParent };
       };
       const { page, parent } = await validateMove();
@@ -1105,7 +1111,7 @@ const TOOLS: ToolDef[] = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     async run(a, ctx) {
       const id = str(a.page_id, 'page_id', 100);
-      const title = str(a.title, 'title', 300).trim();
+      const title = pageTitle(a.title);
       const page = await livePage(ctx, id);
       const oldTitle = page.title || 'Untitled';
       const ok = await ctx.approve({
@@ -1587,7 +1593,7 @@ export async function handleMcp(msg: unknown, ctx: McpContext): Promise<JsonRpcR
       try {
         if (tool.group !== 'read') {
           await checkWrite();
-          if (ctx.prepareWrite) args = await ctx.prepareWrite(args);
+          if (ctx.prepareWrite && !(name === 'batch_update_pages' && args.dry_run === true)) args = await ctx.prepareWrite(args);
         }
         const result = await tool.run(args, {
           ...ctx,

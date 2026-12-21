@@ -702,6 +702,24 @@ CREATE TABLE db_automations (
 CREATE INDEX idx_automations_db ON db_automations(database_id, sort_order);
 ` + syncTriggersSql(SYNC_TABLES_V14.filter((t) => t.name === 'db_properties' || t.name === 'db_automations')),
   },
+  {
+    version: 15,
+    name: 'mcp_page_batches',
+    // Undo history is local to the originating PC, like agent_activity. Page/tag triggers are unchanged.
+    sql: `
+CREATE TABLE page_batches (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  client TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  undone_at INTEGER,
+  changes_json TEXT NOT NULL
+);
+CREATE INDEX idx_page_batches_ws ON page_batches(workspace_id, created_at DESC);
+ALTER TABLE agent_activity ADD COLUMN batch_id TEXT;
+CREATE INDEX idx_agent_activity_batch ON agent_activity(batch_id);
+`,
+  },
 ];
 
 export const LATEST_VERSION = migrations[migrations.length - 1].version;

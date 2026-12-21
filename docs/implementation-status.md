@@ -14,6 +14,37 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### MCP page batches and user undo (unreleased, 2026-12-21)
+
+`batch_update_pages` shares title, move and tag validation with the individual MCP tools.
+It validates the combined final tree (including parent/child swaps), drops no-ops, supports
+read-only dry-run plans and applies all page/tag/activity/history changes in one write transaction.
+One low-risk approval previews every item; affected pages, tag membership and relevant tag
+identity/name/color are checked again after approval. Pending editor/title saves are flushed,
+and the single notification refreshes metadata without replacing open editor documents.
+
+Schema v15 adds `page_batches` (per-page before/after metadata and full tag identities stored
+in JSON) and `agent_activity.batch_id`. The newest 50 batches are retained on this PC. History
+is deliberately local like agent activity, so another PC cannot undo changes using incomplete
+local history. Backups include it and restore older backups without requiring the new table;
+portable workspace exports omit undo history. Page/tag edits and undo use existing sync triggers.
+The Activity panel groups before pagination and offers confirmed user-only undo, comparing each
+field against its recorded after value, skipping later edits, unavailable parents and cycles,
+and reporting restored pages and skipped fields. A second undo is refused. Node sidecar batches
+use the same records and can be undone after reopening through the app repositories.
+
+Coverage: `tests/unit/mcp-batch.test.ts`, `tests/unit/mcp-node.test.ts` and the batch approval,
+open-editor preservation and grouped undo scenario in `tests/e2e/app.spec.ts`. No Rust changes.
+
+Local verification (Windows): `npm run typecheck` and `npm run build:mcp` passed. The initial
+full Vitest runs exhausted worker memory. Using `--maxWorkers=2 --pool=threads --no-file-parallelism`,
+the suite passed 681 tests in 92 files with the existing 301 MiB archive-allocation test excluded;
+that test passed separately (1 passed, 8 filtered out), covering all 682 tests across the two runs.
+The final batch/tag/Node sidecar rerun passed all 82 tests in 3 files. The new Playwright scenario
+passed in Chrome with one worker, using an isolated worktree preview on port 1485 and constrained
+build threads after earlier preview attempts failed for lack of memory. The full E2E suite and
+native desktop behavior were not verified in this task.
+
 ### MCP tag tools (unreleased, 2026-12-21)
 
 Added `list_tags`, `suggest_tags` and `set_page_tags` to the shared server (25 tools total).

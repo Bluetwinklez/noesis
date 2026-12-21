@@ -1202,6 +1202,53 @@ function callMcpWithApproval(page: Page, name: string, args: Record<string, unkn
   );
 }
 
+test('MCP page batch has one approval, preserves the open editor and can be undone from grouped activity', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  const { pageId, parentId } = await page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos; workspaceId: string; bump(): void } } }).__noesis.getState();
+    const note = await state.repos.pages.create({ workspaceId: state.workspaceId, title: 'Batch original' });
+    const parent = await state.repos.pages.create({ workspaceId: state.workspaceId, title: 'Batch folder' });
+    await state.repos.pages.addTag(note.id, 'Original tag', 'blue');
+    state.bump();
+    return { pageId: note.id, parentId: parent.id };
+  });
+  await page.getByRole('treeitem', { name: /Batch original/ }).click();
+  await editor(page).fill('Draft typed immediately before the batch');
+  const pending = callMcpWithApproval(page, 'batch_update_pages', { changes: [
+    { page_id: pageId, title: 'Batch renamed', parent_id: parentId, add_tags: ['New tag'], remove_tags: ['Original tag'] },
+    { page_id: parentId, add_tags: ['New tag'] },
+  ] });
+  const approval = page.getByRole('dialog');
+  await expect(approval.getByLabel('Proposed text')).toContainText('2 pages: 1 renamed, 1 moved, 2 with tag changes.');
+  await expect(approval.getByLabel('Proposed text')).toContainText('Batch original → Batch renamed');
+  await expect(approval.getByLabel('Proposed text')).toContainText('Original tag → New tag');
+  await approval.getByRole('button', { name: 'Allow', exact: true }).click();
+  expect((await pending).isError).toBe(false);
+  await expect(approval).toHaveCount(0);
+  await expect(page.getByLabel('Page title')).toHaveValue('Batch renamed');
+  await expect(editor(page)).toContainText('Draft typed immediately before the batch');
+  await expect(page.getByRole('button', { name: 'Remove tag New tag', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove tag Original tag', exact: true })).toHaveCount(0);
+
+  await page.getByRole('button', { name: /^Working:/ }).click();
+  const timeline = page.getByRole('list', { name: 'Agent activity' });
+  await expect(timeline.getByRole('listitem')).toHaveCount(1);
+  await expect(timeline).toContainText('2 pages');
+  await timeline.getByRole('button', { name: 'Undo batch', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('Fields edited since this batch will be kept.');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+  await timeline.getByRole('button', { name: 'Undo batch', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Undo batch', exact: true }).click();
+  await expect(page.getByText('Restored 2 pages. Skipped 0 fields or pages.').first()).toBeVisible();
+  await expect(timeline).toContainText('Batch undone');
+  await expect(timeline.getByRole('button', { name: 'Undo batch', exact: true })).toHaveCount(0);
+  await page.getByRole('treeitem', { name: /Batch original/ }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Batch original');
+  await expect(editor(page)).toContainText('Draft typed immediately before the batch');
+  await expect(page.getByRole('button', { name: 'Remove tag Original tag', exact: true })).toBeVisible();
+});
+
 test('MCP approved Markdown keeps private text out of reads and search', async ({ page }) => {
   await freshApp(page);
   await onboard(page);

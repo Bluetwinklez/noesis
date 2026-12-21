@@ -50,6 +50,34 @@ beforeEach(() => {
   dbPath = path.join(dir, 'noesis.db');
 });
 
+it('creates undoable page batches through the Node sidecar, with no write backup for dry runs', async () => {
+  await seed();
+  const s = await open();
+  await s.repos.settings.set('prefs', { mcpApproval: 'none' });
+  const page = (await s.repos.pages.listTree(wsId))[0];
+  const tag = await s.repos.pages.addTag(page.id, 'Before', 'blue');
+  const args = { changes: [{ page_id: page.id, title: 'Sidecar batch', add_tags: ['After'], remove_tags: ['Before'] }] };
+  expect((await call(s, 'batch_update_pages', { ...args, dry_run: true })).isError).toBe(false);
+  expect(s.info.backupPath).toBeNull();
+  expect(await s.repos.db.all('SELECT * FROM page_batches')).toEqual([]);
+  const readonly = await open('readonly', false);
+  expect((await call(readonly, 'batch_update_pages', { ...args, dry_run: true })).isError).toBe(false);
+  expect(readonly.info.backupPath).toBeNull();
+  const result = await call(s, 'batch_update_pages', args);
+  expect(result.isError).toBe(false);
+  expect(s.info.backupPath).not.toBeNull();
+  const batchId = result.json().batch_id;
+  expect(await s.repos.pages.get(page.id)).toMatchObject({ title: 'Sidecar batch' });
+  // Reopen through the same repository layer the app uses, rather than an MCP undo tool.
+  const appDriver = new NodeDriver(dbPath);
+  try {
+    const app = await openStore(appDriver);
+    expect(await app.pageBatches.undo(wsId, batchId)).toEqual({ restored_pages: 1, skipped: [] });
+    expect(await app.pages.get(page.id)).toMatchObject({ title: page.title });
+    expect(await app.pages.pageTags(page.id)).toEqual([tag]);
+  } finally { await appDriver.close(); }
+});
+
 afterEach(async () => {
   while (opened.length) await opened.pop()!.close();
   rmSync(dir, { recursive: true, force: true });

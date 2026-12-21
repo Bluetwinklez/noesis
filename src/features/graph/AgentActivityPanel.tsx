@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
+import { flushAllWrites } from '../../app/pendingWrites';
+import type { UndoResult } from '../../core/repos/page-batches';
 import { repos, useApp } from '../../app/state';
 import { AGENT_ACTIONS, type AgentAction, type AgentActivityEntry } from '../../core/repos/agent-activity';
 import { useT, type MessageKey } from '../../i18n';
-import { Button, IconButton, Select, Spinner } from '../../components/ui';
+import { Button, IconButton, Modal, Select, Spinner } from '../../components/ui';
 import { relativeTime } from '../../lib/util';
 
 const PAGE_SIZE = 25;
@@ -23,6 +25,9 @@ export function AgentActivityPanel({ onClose }: { onClose: () => void }) {
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [undoTarget, setUndoTarget] = useState<AgentActivityEntry | null>(null);
+  const [undoing, setUndoing] = useState(false);
+  const [undoResult, setUndoResult] = useState<UndoResult | null>(null);
 
   const loadedLimitRef = useRef(PAGE_SIZE);
   const reqIdRef = useRef(0);
@@ -37,6 +42,8 @@ export function AgentActivityPanel({ onClose }: { onClose: () => void }) {
   }, []);
 
   useEffect(() => {
+    setUndoTarget(null);
+    setUndoResult(null);
     setClientFilter('');
     setActionFilter('');
   }, [workspaceId]);
@@ -134,6 +141,26 @@ export function AgentActivityPanel({ onClose }: { onClose: () => void }) {
     else if (entry.task_id) navigate({ name: 'tasks' });
   };
 
+  const undoBatch = async () => {
+    if (!workspaceId || !undoTarget?.batch_id || undoing) return;
+    const targetWorkspace = workspaceId;
+    const targetRepos = repos();
+    setUndoing(true);
+    try {
+      await flushAllWrites();
+      if (useApp.getState().workspaceId !== targetWorkspace || repos() !== targetRepos) return;
+      const result = await targetRepos.pageBatches.undo(targetWorkspace, undoTarget.batch_id);
+      if (!mountedRef.current || useApp.getState().workspaceId !== targetWorkspace || repos() !== targetRepos) return;
+      setUndoResult(result);
+      setUndoTarget(null);
+      useApp.getState().toast(t('mcp.batch.undoResult', { n: result.restored_pages, skipped: result.skipped.length }), 'info');
+      useApp.getState().bump();
+    } catch (e) {
+      useApp.getState().toast(t('mcp.batch.undoFailed'), 'error');
+      console.warn('batch undo', e);
+    } finally { setUndoing(false); }
+  };
+
   const hasFilters = !!(clientFilter || actionFilter);
 
   return (
@@ -165,6 +192,20 @@ export function AgentActivityPanel({ onClose }: { onClose: () => void }) {
         />
       </div>
 
+      {undoResult && (
+        <div role="status" className="mb-3 max-h-48 overflow-auto text-sm text-muted">
+          <p>{t('mcp.batch.undoResult', { n: undoResult.restored_pages, skipped: undoResult.skipped.length })}</p>
+          {undoResult.skipped.map((skip, i) => <p key={i}>{skip.page_id} · {t(`mcp.batch.field.${skip.field}`)}: {t(`mcp.batch.skip.${skip.reason}`)}</p>)}
+        </div>
+      )}
+      <Modal open={!!undoTarget} onClose={() => { if (!undoing) setUndoTarget(null); }} title={t('mcp.batch.undo')} footer={
+        <>
+          <Button variant="ghost" disabled={undoing} onClick={() => setUndoTarget(null)}>{t('common.cancel')}</Button>
+          <Button variant="primary" loading={undoing} onClick={() => void undoBatch()}>{t('mcp.batch.undo')}</Button>
+        </>
+      }>
+        <p className="text-sm text-muted">{t('mcp.batch.undoConfirm', { n: undoTarget?.batch_count ?? 0 })}</p>
+      </Modal>
       {loading ? (
         <div className="flex justify-center py-6">
           <Spinner />
@@ -175,9 +216,9 @@ export function AgentActivityPanel({ onClose }: { onClose: () => void }) {
         <>
           <ul className="space-y-1" aria-label={t('graph.activityTimeline')}>
             {items.map((a) => {
-              const targetTitle = a.title !== null ? a.title || t('common.untitled') : t('graph.deleted');
+              const targetTitle = a.batch_id ? t('mcp.batch.pages', { n: a.batch_count ?? 1 }) : a.title !== null ? a.title || t('common.untitled') : t('graph.deleted');
               const actionLabel = t(`graph.action.${a.action}` as MessageKey);
-              const clickable = !!(a.page_id || a.task_id);
+              const clickable = !a.batch_id && !!(a.page_id || a.task_id);
               const inner = (
                 <>
                   <div className="flex items-baseline justify-between gap-2">
@@ -202,6 +243,10 @@ export function AgentActivityPanel({ onClose }: { onClose: () => void }) {
                     </button>
                   ) : (
                     <div className="rounded-md px-2 py-1.5">{inner}</div>
+                  )}
+                  {a.batch_id && a.batch_available && (
+                    a.batch_undone_at !== null ? <p className="px-2 text-xs text-muted">{t('mcp.batch.undone')}</p> :
+                    <Button size="sm" variant="secondary" onClick={() => setUndoTarget(a)}>{t('mcp.batch.undo')}</Button>
                   )}
                 </li>
               );

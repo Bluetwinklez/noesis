@@ -10,6 +10,7 @@ export type AgentAction =
   | 'move_page'
   | 'rename_page'
   | 'set_page_tags'
+  | 'batch_update_pages'
   | 'trash_page'
   | 'restore_page'
   | 'merge_pages';
@@ -23,6 +24,7 @@ export const AGENT_ACTIONS: readonly AgentAction[] = [
   'move_page',
   'rename_page',
   'set_page_tags',
+  'batch_update_pages',
   'trash_page',
   'restore_page',
   'merge_pages',
@@ -35,11 +37,15 @@ export interface AgentActivity {
   action: AgentAction;
   page_id: string | null;
   task_id: string | null;
+  batch_id: string | null;
   created_at: number;
 }
 
 export interface AgentActivityEntry extends AgentActivity {
   title: string | null;
+  batch_count?: number;
+  batch_undone_at?: number | null;
+  batch_available?: string | null;
 }
 
 export interface AgentActivityFilter {
@@ -59,13 +65,13 @@ export interface AgentActivityPage {
 export class AgentActivityRepo {
   constructor(private db: Database) {}
 
-  async record(input: { workspaceId: string; client: string; action: AgentAction; pageId?: string | null; taskId?: string | null; createdAt?: number }, ex: Executor = this.db): Promise<void> {
+  async record(input: { workspaceId: string; client: string; action: AgentAction; pageId?: string | null; taskId?: string | null; createdAt?: number; batchId?: string }, ex: Executor = this.db): Promise<void> {
     const client = input.client.trim().slice(0, 200) || 'Unknown client';
     // The database no longer lists the allowed actions (schema v10), so the list is enforced here.
     if (!AGENT_ACTIONS.includes(input.action)) throw new Error(`Unknown agent action: ${String(input.action)}`);
     await ex.run(
-      'INSERT INTO agent_activity(id, workspace_id, client, action, page_id, task_id, created_at) VALUES (?,?,?,?,?,?,?)',
-      [uid(), input.workspaceId, client, input.action, input.pageId ?? null, input.taskId ?? null, input.createdAt ?? now()],
+      'INSERT INTO agent_activity(id, workspace_id, client, action, page_id, task_id, created_at, batch_id) VALUES (?,?,?,?,?,?,?,?)',
+      [uid(), input.workspaceId, client, input.action, input.pageId ?? null, input.taskId ?? null, input.createdAt ?? now(), input.batchId ?? null],
     );
   }
 
@@ -104,15 +110,18 @@ export class AgentActivityRepo {
     }
 
     const clause = where.join(' AND ');
-    const countRow = await this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM agent_activity a WHERE ${clause}`, params);
+    const countRow = await this.db.get<{ n: number }>(`SELECT COUNT(DISTINCT COALESCE(a.batch_id, a.id)) AS n FROM agent_activity a WHERE ${clause}`, params);
     const total = countRow?.n ?? 0;
 
     const items = await this.db.all<AgentActivityEntry>(
-      `SELECT a.*, COALESCE(p.title, t.title) AS title
+      `SELECT a.*, COALESCE(p.title, t.title) AS title, COUNT(*) AS batch_count,
+              b.id AS batch_available, b.undone_at AS batch_undone_at
        FROM agent_activity a
+       LEFT JOIN page_batches b ON b.id = a.batch_id AND b.workspace_id = a.workspace_id
        LEFT JOIN pages p ON p.id = a.page_id AND p.workspace_id = a.workspace_id
        LEFT JOIN tasks t ON t.id = a.task_id AND t.workspace_id = a.workspace_id
        WHERE ${clause}
+       GROUP BY COALESCE(a.batch_id, a.id)
        ORDER BY a.created_at DESC, a.rowid DESC
        LIMIT ? OFFSET ?`,
       [...params, limit, offset],

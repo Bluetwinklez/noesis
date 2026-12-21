@@ -11,6 +11,7 @@ const BODY_KEYS: Record<string, MessageKey> = {
   move: 'mcp.approve.body.move',
   rename: 'mcp.approve.body.rename',
   tags: 'mcp.approve.body.tags',
+  batch: 'mcp.approve.body.batch',
   trash: 'mcp.approve.body.trash',
   merge: 'mcp.approve.body.merge',
 };
@@ -31,6 +32,8 @@ export function formatApprovalPreview(req: ApprovalRequest, t: Translator): stri
   const d = req.detail;
   if (!d) return req.preview;
   switch (d.kind) {
+    case 'batch':
+      return [t('mcp.batch.counts', { pages: d.pages, renamed: d.renamed, moved: d.moved, tagged: d.tagged }), ...d.lines].join('\n\n');
     case 'move':
       return d.parent !== null ? t('mcp.approve.preview.moveUnder', { parent: d.parent }) : t('mcp.approve.preview.moveRoot');
     case 'rename':

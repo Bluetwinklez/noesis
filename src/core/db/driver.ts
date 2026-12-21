@@ -76,10 +76,10 @@ export class Database implements Executor {
     return r;
   }
 
-  /** Runs fn atomically; everything inside must go through `tx`. */
-  async transaction<T>(fn: (tx: Executor) => Promise<T>): Promise<T> {
+  /** Runs fn atomically; everything inside must go through `tx`. Read-only callers must not write. */
+  async transaction<T>(fn: (tx: Executor) => Promise<T>, options: { readOnly?: boolean } = {}): Promise<T> {
     const result = await this.enqueue(async () => {
-      await this.driver.exec('BEGIN IMMEDIATE');
+      await this.driver.exec(options.readOnly ? 'BEGIN' : 'BEGIN IMMEDIATE');
       try {
         const value = await fn(new TxExecutor(this.driver));
         await this.driver.exec('COMMIT');
@@ -93,7 +93,7 @@ export class Database implements Executor {
         throw err;
       }
     });
-    this.scheduleFlush();
+    if (!options.readOnly) this.scheduleFlush();
     return result;
   }
 

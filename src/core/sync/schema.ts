@@ -25,7 +25,7 @@ export const SYNC_TABLES: SyncTable[] = SYNC_TABLES_V14;
  * settings, agent activity, history snapshots) and bookkeeping.
  */
 export const LOCAL_TABLES = [
-  'page_links', 'page_snapshots', 'settings', 'semantic_links', 'recents', 'agent_activity', 'source_chunks', 'schema_migrations',
+  'page_links', 'page_snapshots', 'settings', 'semantic_links', 'recents', 'agent_activity', 'page_batches', 'source_chunks', 'schema_migrations',
   'sync_meta', 'sync_clock', 'sync_ops', 'sync_versions', 'sync_aliases', 'sync_peers',
 ];
 

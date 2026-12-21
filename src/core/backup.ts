@@ -29,12 +29,13 @@ export const BACKUP_TABLES = [
   'audio_overviews',
   'semantic_links',
   'settings',
+  'page_batches',
   'agent_activity',
   'daily_notes',
 ] as const;
 
 /** Tables added after the first backup format, with the schema version that introduced them. */
-const TABLE_SINCE: Partial<Record<(typeof BACKUP_TABLES)[number], number>> = { agent_activity: 6, daily_notes: 7, db_automations: 14 };
+const TABLE_SINCE: Partial<Record<(typeof BACKUP_TABLES)[number], number>> = { agent_activity: 6, daily_notes: 7, db_automations: 14, page_batches: 15 };
 
 /** Label written into backup manifests created automatically before destructive AI changes. */
 export const BEFORE_AI_BACKUP_LABEL = 'before AI changes';
