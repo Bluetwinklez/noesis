@@ -44,6 +44,9 @@ The final batch/tag/Node sidecar rerun passed all 82 tests in 3 files. The new P
 passed in Chrome with one worker, using an isolated worktree preview on port 1485 and constrained
 build threads after earlier preview attempts failed for lack of memory. The full E2E suite and
 native desktop behavior were not verified in this task.
+### Agent skill for Noesis MCP (unreleased, 2026-12-21)
+
+Added documentation-only agent skill for Claude Code and Codex (`extensions/agent-skill/noesis/SKILL.md`, `extensions/agent-skill/README.md`), plus one-line mentions in `README.md` and `CHANGELOG.md`. Covers tool selection, layered `read_page` usage, duplicate and tag workflows, approval levels (`all` / `risky` / `none`), refusal handling, untrusted-data and `<private>` rules, and offline fallback based on `src/mcp/server.ts`, `src/mcp/approval.ts`, and `docs/mcp-node-sidecar.md`. No app code or tests changed; no commands or checks were run (no shell in this session).
 
 ### MCP tag tools (unreleased, 2026-12-21)
 
