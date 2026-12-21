@@ -1,6 +1,6 @@
 # Feature comparison: Noesis and the tools it stands in for
 
-Last checked against the code: 2026-12-10 (`main` after #106).
+Last checked against the code: 2026-12-21 (`main` after #119).
 
 Noesis combines a block editor with databases (the Notion use case), a linked local knowledge base (the Obsidian use case) and source-grounded research notebooks (the NotebookLM use case). This table compares features by **what Noesis's code actually does**, not by marketing claims. Features of the other products are described in our own words from their public documentation; Noesis contains no code, assets or wording from them.
 
@@ -24,12 +24,12 @@ Legend: ✅ Noesis has it · 🟡 partial · ❌ missing · ➕ Noesis goes furt
 | Page history, trash and restore | ✅ | Trash can empty itself after 7/30/90 days ➕ |
 | Favorites, tabs and split view | ✅ | |
 | Markdown paste and Markdown export | ✅ | |
-| Embedded (transcluded) page, synced content | ✅ | **Embed page** block shows another page live (#98); embedding a single block is not built 🟡 |
+| Embedded (transcluded) page, synced content | ✅ | **Embed page** block shows another page live (#98); a single block can be embedded too (#110) |
 | Diagrams as text (flowcharts, sequence diagrams) | ✅ | Mermaid **Diagram** block (#100) |
 | Footnotes | ✅ | Real Word footnotes on export (#103) ➕ |
-| Multi-column layout | ❌ | |
-| Comments and discussions on blocks | ❌ | Single-user app; a local "margin note" could come later |
-| Page lock (read-only) | ❌ | |
+| Multi-column layout | ✅ | **Columns** block with 2–4 columns; stacks on narrow windows (#111) |
+| Comments and discussions on blocks | 🟡 | Comments on a selected text range, resolvable and kept with the page; no block-level or threaded discussions. Comments also go into Word export (#112, #115) |
+| Page lock (read-only) | ✅ | Locked pages open read-only; toggle in the page menu (#108) |
 | Real-time multi-user editing, guests, permissions | ⛔ | Needs a hosted service; Noesis syncs your own PCs instead |
 | Publish to the web as a public site | ⛔ hosted / 🟡 | HTML export exists; no hosting |
 
@@ -45,7 +45,7 @@ Legend: ✅ Noesis has it · 🟡 partial · ❌ missing · ➕ Noesis goes furt
 | Rows open as full pages | ✅ | |
 | CSV import (Notion export) and CSV export | ✅ | |
 | Chart view | ✅ | Bar, horizontal bar, line, donut (#101) |
-| Form view for adding rows | ❌ | |
+| Form view for adding rows | ✅ | Add-row form opened from the database (a dialog, not a saved view type) (#109) |
 | Database automations and buttons | ✅ | **Button** property (set values, stamp today's date, open a URL) and per-database **Automations…** ("when a property changes (to a value), set …"); no time-based or cross-database automations |
 
 ## Knowledge base (compared with Obsidian)
@@ -65,9 +65,9 @@ Legend: ✅ Noesis has it · 🟡 partial · ❌ missing · ➕ Noesis goes furt
 | Plain Markdown folder as the live storage | 🟡 | One-way copy: Settings → Markdown folder keeps a live `.md` mirror of the workspace (front matter with `noesis-id`, sub-pages in folders) for Obsidian, grep and backups; edits in the folder are not read back |
 | Sync between your own PCs | ✅ | Encrypted shared folder, no account needed ➕ |
 | Canvas (free-form board of cards and links) | ✅ | **Canvas** block; imports/exports JSON Canvas `.canvas` files (#104) |
-| Page embeds (`![[page]]`) and block references | 🟡 | Page embeds yes (#98); block references not yet |
-| Page aliases | ❌ | |
-| Custom hotkeys | ❌ | Fixed shortcuts only |
+| Page embeds (`![[page]]`) and block references | ✅ | Page embeds (#98); block links and block embeds (**Copy link to block**, **Copy block embed**) (#110) |
+| Page aliases | ✅ | Other names for a page, found by search, @ mentions and link suggestions (#108) |
+| Custom hotkeys | 🟡 | Settings → hotkeys lets you rebind the main actions (#113); quick capture (`Ctrl+Shift+Space`) stays fixed |
 | Community plugins | ❌ | MCP connection lets external AI tools read and write notes ➕ |
 | Slides from a note | ✅ | **Present as slides** (#105) |
 
@@ -108,12 +108,8 @@ Legend: ✅ Noesis has it · 🟡 partial · ❌ missing · ➕ Noesis goes furt
 
 Shipped from the first round: page embeds (#98), mind maps (#99), diagrams (#100), chart view (#101), template variables (#102), footnotes (#103), canvas (#104), slides (#105), local graph (#106).
 
-Next, most valuable first, each as its own pull request with tests:
+Shipped from the second round: page lock and aliases (#108), database add-row form (#109), block references (#110), multi-column layout (#111), comments on text (#112), custom hotkeys (#113), database buttons and automations (#114), comments in Word export (#115), Markdown folder (#116), sync code (#117), phone builds (#118), OneDrive sync for phones (#119).
 
-1. Block references (link to and embed a single block).
-2. Page lock (read-only pages).
-3. Page aliases (other names that links and search recognise).
-4. Multi-column layout.
-5. Database form view for adding rows.
-6. Local comments on blocks (margin notes).
-7. Custom hotkeys.
+Still open, as its own pull request with tests:
+
+1. Local comments on blocks (margin notes); comments on text ranges shipped in #112.
