@@ -3113,3 +3113,76 @@ test('markdown folder: keep a live copy, follow a rename and stop', async ({ pag
   await expect(page.getByRole('button', { name: 'Choose folder…' })).toBeVisible();
   expect(await mdFiles()).toContain('Beta note.md');
 });
+
+test('external database writes refresh lists, reload clean editors, and keep dirty editor edits with history recovery', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await newPage(page, 'External Watch Note');
+  await editor(page).click();
+  await page.keyboard.type('Initial clean content.');
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await page.evaluate(async () => {
+    const modulePath = '/src/app/pendingWrites.ts';
+    const pending = await import(/* @vite-ignore */ modulePath);
+    await pending.flushAllWrites();
+  });
+
+  // 1. External write while the open editor is clean reloads the editor and refreshes lists.
+  const watchId = await page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos; workspaceId: string; bump(): void } } }).__noesis.getState();
+    const { repos, workspaceId } = state;
+    const pages = await repos.pages.listTree(workspaceId);
+    const target = pages.find((p) => p.title === 'External Watch Note')!;
+    await repos.pages.create({ workspaceId, title: 'Created Outside' });
+    await repos.tasks.create({ workspaceId, title: 'External Task' });
+    await repos.pages.saveContent(target.id, {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Reloaded external body.' }] }],
+    });
+    state.bump();
+    return target.id;
+  });
+
+  await expect(page.getByRole('treeitem', { name: /Created Outside/ })).toBeVisible();
+  await expect(editor(page)).toContainText('Reloaded external body.');
+  await expect(editor(page)).not.toContainText('Initial clean content.');
+
+  // 2. External write while the editor has unsaved edits keeps user text, preserves external snapshot, and toasts.
+  await editor(page).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Unsaved local tail.');
+
+  await page.evaluate(async (id) => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos; bump(): void } } }).__noesis.getState();
+    await state.repos.pages.saveContent(
+      id,
+      { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Conflicting external body.' }] }] },
+      'External Watch Note (outside)',
+    );
+    state.bump();
+  }, watchId);
+
+  await expect(editor(page)).toContainText('Unsaved local tail.');
+  await expect(page.getByRole('status').filter({ hasText: 'changed outside while you had unsaved edits' })).toBeVisible();
+
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await page.evaluate(async () => {
+    const modulePath = '/src/app/pendingWrites.ts';
+    const pending = await import(/* @vite-ignore */ modulePath);
+    await pending.flushAllWrites();
+  });
+  await expect(editor(page)).toContainText('Unsaved local tail.');
+
+  // External version is recoverable from Version history.
+  await page.getByRole('button', { name: 'Page menu' }).click();
+  await page.getByRole('menuitem', { name: 'Version history' }).click();
+  const historyDlg = page.getByRole('dialog');
+  await expect(historyDlg).toContainText('External Watch Note (outside)');
+  await historyDlg.getByRole('button', { name: 'Restore' }).first().click();
+  await page.getByRole('dialog').last().getByRole('button', { name: 'OK', exact: true }).click();
+  await expect(editor(page)).toContainText('Conflicting external body.');
+
+  // Cached task list also refreshed from the external write.
+  await page.getByRole('button', { name: 'Tasks', exact: true }).click();
+  await expect(page.getByText('External Task')).toBeVisible();
+});

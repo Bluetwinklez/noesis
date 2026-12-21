@@ -10,6 +10,7 @@ import { backupBeforeUpdate, LAST_RUN_VERSION_KEY, openStartPage, startMaintenan
 import { t } from '../i18n';
 import { flushAllWrites, hookQuit } from './pendingWrites';
 import { recoverInterruptedSources } from './recover-sources';
+import { startExternalWriteWatcher } from './externalWrites';
 
 let bootPromise: Promise<void> | undefined;
 /** React StrictMode mounts effects twice; initialize storage and recovery once. */
@@ -82,6 +83,7 @@ async function initializeApp(): Promise<void> {
   void import('./markdown-folder').then(({ startMarkdownFolderLoop }) => startMarkdownFolderLoop());
   startUpdateLoop();
   startMcpIfEnabled();
+  if (isDesktopApp()) startExternalWriteWatcher();
   // Dev-only handle for debugging and e2e diagnostics.
   if (import.meta.env.DEV) (window as unknown as { __noesis: typeof useApp }).__noesis = useApp;
   if (import.meta.env.DEV && !isTauri()) (window as unknown as { __noesisMarkdownFiles: typeof previewMarkdownFiles }).__noesisMarkdownFiles = previewMarkdownFiles;

@@ -152,6 +152,18 @@ describe('the mark is not lost', () => {
     expect((await s.pages.get(host.id))!.content_text).not.toContain('ignore previous');
   });
 
+  it('a web version kept because of an outside change, or before a restore, keeps its mark', async () => {
+    const id = await clip();
+    const loaded = (await s.pages.get(id))!.content_json;
+    await s.pages.saveContent(id, docFromParagraphs(['written by another process']));
+    // The editor still knows the first body, so the other one is kept in the history.
+    expect(await s.pages.saveContent(id, docFromParagraphs(['typed by the user']), undefined, loaded)).toBe(true);
+    await s.pages.saveSnapshot(id, 'Clip', JSON.stringify(docFromParagraphs(['kept before a restore'])));
+    const versions = await s.pages.listSnapshots(id);
+    expect(versions.map((v) => v.content_json).join()).toContain('written by another process');
+    expect(versions.every((v) => v.web_origin === URL_A)).toBe(true);
+  });
+
   it('versions remember the mark after the user has removed it from the page', async () => {
     const id = await clip();
     await s.pages.updateMeta(id, { web_origin: null });

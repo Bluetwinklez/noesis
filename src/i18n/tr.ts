@@ -226,6 +226,7 @@ export const tr: Record<keyof typeof en, string> = {
   'page.saveError': 'Kaydedilemedi — yeniden deneniyor',
   'page.history': 'Sürüm geçmişi',
   'page.restoreVersion': 'Bu sürümü geri yükle',
+  'page.externalConflict': '“{title}” kaydedilmemiş düzenlemelerin varken dışarıdan değiştirildi. Düzenlemelerin korundu, dışarıdaki sürüm ise sürüm geçmişine kaydedildi.',
   'page.tags': 'Etiketler',
   'page.addTag': 'Etiket ekle',
   'page.removeTag': '{name} etiketini kaldır',

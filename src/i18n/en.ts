@@ -224,6 +224,7 @@ export const en = {
   'page.saveError': 'Save failed — retrying',
   'page.history': 'Version history',
   'page.restoreVersion': 'Restore this version',
+  'page.externalConflict': '“{title}” changed outside while you had unsaved edits. Your edits were kept and the external version was saved to version history.',
   'page.tags': 'Tags',
   'page.addTag': 'Add tag',
   'page.removeTag': 'Remove tag {name}',

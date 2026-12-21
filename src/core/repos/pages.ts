@@ -261,11 +261,13 @@ export class PageRepo {
   /**
    * Autosave entry point. Writes content atomically, refreshes links and the
    * search index, and keeps periodic snapshots for crash recovery / history.
+   * `expected` is the body the caller last loaded or saved: if the stored one is different, somebody
+   * else wrote it, and it is kept in the history first. Resolves to true when that happened.
    */
-  async saveContent(id: string, doc: DocNode, title?: string): Promise<void> {
+  async saveContent(id: string, doc: DocNode, title?: string, expected?: string | null): Promise<boolean> {
     const { text, linkedPageIds } = extractDoc(doc);
     const json = JSON.stringify(doc);
-    await this.db.transaction(async (tx) => {
+    return this.db.transaction(async (tx) => {
       const cur = await tx.get<Page>('SELECT * FROM pages WHERE id = ?', [id]);
       if (!cur) throw new Error('Page no longer exists');
       if (cur.is_locked) throw new Error('This page is locked. Unlock it to make changes.');
@@ -274,33 +276,45 @@ export class PageRepo {
         'UPDATE pages SET content_json = ?, content_text = ?, title = COALESCE(?, title), updated_at = ? WHERE id = ?',
         [json, text, title ?? null, t, id],
       );
-      const last = await tx.get<{ created_at: number }>(
-        'SELECT created_at FROM page_snapshots WHERE page_id = ? ORDER BY created_at DESC LIMIT 1',
-        [id],
-      );
-      if (cur.content_json && (!last || t - last.created_at > SNAPSHOT_INTERVAL_MS)) {
-        await tx.run('INSERT INTO page_snapshots(page_id, title, content_json, web_origin, created_at) VALUES (?,?,?,?,?)', [
-          id,
-          cur.title,
-          cur.content_json,
-          cur.web_origin,
-          t,
-        ]);
-        await tx.run(
-          `DELETE FROM page_snapshots WHERE page_id = ? AND id NOT IN (
-             SELECT id FROM page_snapshots WHERE page_id = ? ORDER BY created_at DESC LIMIT ?)`,
-          [id, id, SNAPSHOTS_KEPT],
-        );
-      }
+      const conflict = expected !== undefined && !!cur.content_json && cur.content_json !== expected && cur.content_json !== json;
+      if (cur.content_json) await this.addSnapshot(tx, id, cur.title, cur.content_json, conflict);
       await this.syncLinks(tx, id, linkedPageIds);
       if (cur.deleted_at || cur.archived_at) await indexRemove(tx, 'page', id);
       else await indexUpsert(tx, 'page', id, cur.workspace_id, cur.parent_id, pageSearchTitle(title ?? cur.title, cur.aliases), text);
+      return conflict;
     });
+  }
+
+  /** Keeps a body in the page's history now, unless it is already the latest entry. */
+  saveSnapshot(pageId: string, title: string, contentJson: string): Promise<void> {
+    return this.db.transaction((tx) => this.addSnapshot(tx, pageId, title, contentJson, true));
+  }
+
+  /** Autosaves add at most one entry per interval; `always` is for a body that would otherwise be lost. */
+  private async addSnapshot(tx: Executor, pageId: string, title: string, contentJson: string, always: boolean): Promise<void> {
+    const t = now();
+    // Compared inside SQLite: an autosave must not read a whole old body back.
+    const last = await tx.get<{ created_at: number; same: number | null }>(
+      `SELECT created_at, ${always ? 'content_json = ?' : '0'} AS same FROM page_snapshots WHERE page_id = ? ORDER BY created_at DESC, id DESC LIMIT 1`,
+      always ? [contentJson, pageId] : [pageId],
+    );
+    if (last && (always ? last.same : t - last.created_at <= SNAPSHOT_INTERVAL_MS)) return;
+    // The page's "from the web" mark goes with the text, so restoring the entry can bring it back.
+    await tx.run(
+      'INSERT INTO page_snapshots(page_id, title, content_json, web_origin, created_at) VALUES (?,?,?,(SELECT web_origin FROM pages WHERE id = ?),?)',
+      [pageId, title, contentJson, pageId, t],
+    );
+    // By id, the order of insertion: after the clock was set back, the newest entry would have the oldest date.
+    await tx.run(
+      `DELETE FROM page_snapshots WHERE page_id = ? AND id NOT IN (
+         SELECT id FROM page_snapshots WHERE page_id = ? ORDER BY id DESC LIMIT ?)`,
+      [pageId, pageId, SNAPSHOTS_KEPT],
+    );
   }
 
   listSnapshots(pageId: string) {
     return this.db.all<{ id: number; title: string; content_json: string; web_origin: string | null; created_at: number }>(
-      'SELECT id, title, content_json, web_origin, created_at FROM page_snapshots WHERE page_id = ? ORDER BY created_at DESC',
+      'SELECT id, title, content_json, web_origin, created_at FROM page_snapshots WHERE page_id = ? ORDER BY created_at DESC, id DESC',
       [pageId],
     );
   }
