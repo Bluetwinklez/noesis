@@ -1250,6 +1250,51 @@ test('MCP trash requires fresh approval when a child is added', async ({ page })
   expect(await retry).toMatchObject({ isError: false });
 });
 
+test('MCP tag approvals refresh open pages and record filterable activity', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  const id = await page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos; workspaceId: string; bump(): void } } }).__noesis.getState();
+    const target = await state.repos.pages.create({ workspaceId: state.workspaceId, title: 'Tagged note' });
+    const reference = await state.repos.pages.create({ workspaceId: state.workspaceId, title: 'Reference' });
+    await state.repos.pages.addTag(target.id, 'Old');
+    await state.repos.pages.addTag(reference.id, 'İŞ', 'blue');
+    state.bump();
+    return target.id;
+  });
+  await page.getByRole('treeitem', { name: /Tagged note/ }).click();
+  await expect(page.getByRole('button', { name: 'Remove tag Old', exact: true })).toBeVisible();
+  const dialog = page.getByRole('dialog');
+  const args = { page_id: id, add: ['iş', 'Research'], remove: ['old'] };
+  const declined = callMcpWithApproval(page, 'set_page_tags', args);
+  await expect(dialog.getByLabel('Proposed text')).toHaveText('Added tags: İŞ, Research\nRemoved tags: Old\nNewly created tags: Research');
+  await dialog.getByRole('button', { name: 'Decline', exact: true }).click();
+  expect((await declined).isError).toBe(true);
+  await expect(page.getByRole('button', { name: 'Remove tag Old', exact: true })).toBeVisible();
+
+  const approved = callMcpWithApproval(page, 'set_page_tags', args);
+  await expect(dialog).toContainText('Claude asks to change tags on “Tagged note”.');
+  await dialog.getByRole('button', { name: 'Allow', exact: true }).click();
+  expect((await approved).isError).toBe(false);
+  await expect(page.getByRole('button', { name: 'Remove tag Research', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove tag İŞ', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove tag Old', exact: true })).toHaveCount(0);
+  const noop = await callMcpWithApproval(page, 'set_page_tags', { page_id: id, add: ['iş'] });
+  expect(noop.isError).toBe(false);
+  await expect(dialog).toHaveCount(0);
+  const listed = await callMcpWithApproval(page, 'list_pages', { tag: 'research' });
+  expect(JSON.parse(listed.text).pages).toMatchObject([{ id }]);
+  const read = await callMcpWithApproval(page, 'read_page', { page_id: id });
+  expect(JSON.parse(read.text).tags).toEqual(['Research', 'İŞ']);
+
+  await page.getByRole('button', { name: /^Working:/ }).click();
+  await page.getByLabel('Filter by action').selectOption('set_page_tags');
+  const timeline = page.getByRole('list', { name: 'Agent activity' });
+  await expect(timeline.getByRole('listitem')).toHaveCount(1);
+  await expect(timeline).toContainText('changed tags on');
+  await expect(timeline).toContainText('Tagged note');
+});
+
 test('MCP page-management approvals localize previews, respect decline and apply changes', async ({ page }) => {
   await freshApp(page);
   await onboard(page);

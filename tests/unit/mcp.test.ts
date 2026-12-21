@@ -170,6 +170,9 @@ describe('MCP server', () => {
       expect.arrayContaining([
         'search_notes',
         'list_pages',
+        'list_tags',
+        'suggest_tags',
+        'set_page_tags',
         'list_recent_pages',
         'get_page_outline_tree',
         'read_page',

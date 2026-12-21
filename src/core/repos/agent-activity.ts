@@ -1,4 +1,4 @@
-import type { Database } from '../db/driver';
+import type { Database, Executor } from '../db/driver';
 import { now, uid } from '../../lib/util';
 
 export type AgentAction =
@@ -9,6 +9,7 @@ export type AgentAction =
   | 'update_page'
   | 'move_page'
   | 'rename_page'
+  | 'set_page_tags'
   | 'trash_page'
   | 'restore_page'
   | 'merge_pages';
@@ -21,6 +22,7 @@ export const AGENT_ACTIONS: readonly AgentAction[] = [
   'update_page',
   'move_page',
   'rename_page',
+  'set_page_tags',
   'trash_page',
   'restore_page',
   'merge_pages',
@@ -57,11 +59,11 @@ export interface AgentActivityPage {
 export class AgentActivityRepo {
   constructor(private db: Database) {}
 
-  async record(input: { workspaceId: string; client: string; action: AgentAction; pageId?: string | null; taskId?: string | null; createdAt?: number }): Promise<void> {
+  async record(input: { workspaceId: string; client: string; action: AgentAction; pageId?: string | null; taskId?: string | null; createdAt?: number }, ex: Executor = this.db): Promise<void> {
     const client = input.client.trim().slice(0, 200) || 'Unknown client';
     // The database no longer lists the allowed actions (schema v10), so the list is enforced here.
     if (!AGENT_ACTIONS.includes(input.action)) throw new Error(`Unknown agent action: ${String(input.action)}`);
-    await this.db.run(
+    await ex.run(
       'INSERT INTO agent_activity(id, workspace_id, client, action, page_id, task_id, created_at) VALUES (?,?,?,?,?,?,?)',
       [uid(), input.workspaceId, client, input.action, input.pageId ?? null, input.taskId ?? null, input.createdAt ?? now()],
     );

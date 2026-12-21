@@ -55,6 +55,23 @@ The sidecar opens the user's real database, so it is conservative:
 - The sidecar and the desktop app should not write at the same time. SQLite WAL and a busy timeout
   prevent corruption, but the app caches state in memory.
 
+## Tag tools (shared with the desktop server)
+
+| Tool | Group | Behavior |
+| --- | --- | --- |
+| `list_tags` | read | Workspace tags as `{ id, name, color, page_count }`; `limit` (1–500, default 200), `offset`, `total`, `has_more`; counts exclude trashed and foreign-workspace pages. |
+| `suggest_tags` | read | `page_id`, `limit` (1–50, default 5); existing tags ranked by `PageRepo.suggestTags`, using only public target/reference text. |
+| `set_page_tags` | modify | `page_id`, optional `add`/`remove` name arrays (at most 50 each, 1–60 characters per name); previews added, removed and newly created tags. |
+
+Names are trimmed, accept a leading `#`, and match existing tags using NFC normalization and Turkish
+case folding. Overlapping additions/removals, control characters and private markers are rejected.
+Tags containing private markers are omitted from tag reads and suggestions. Missing tags are created
+with the default gray color. Changes and activity are committed atomically; approval is skipped for
+no-ops. Permissions, page scope and the planned changes are checked again after approval; a changed
+plan requires a fresh request. The existing sidecar approval/proposal, backup and read-only policies
+apply without transport changes. `read_page` includes `tags` (names) in all reading modes, and
+`list_pages`/`search_notes` accept a `tag` name filter (page results only for search).
+
 ## Agent names
 
 `initialize.clientInfo.name` is mapped to the names already used by the activity log: `Claude Code`,

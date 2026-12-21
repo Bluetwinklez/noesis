@@ -14,6 +14,27 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### MCP tag tools (unreleased, 2026-12-21)
+
+Added `list_tags`, `suggest_tags` and `set_page_tags` to the shared server (25 tools total).
+Tag edits use one transaction for links, new tags, page timestamp and activity, with a localized
+approval preview and permission/page/plan checks after approval. Matching uses NFC and Turkish casing;
+no-ops skip approval. Suggestions redact whole target/reference documents before ranking, and tag
+names with private markers are rejected or omitted. All `read_page` modes include tag names;
+`list_pages` and `search_notes` support a tag-name filter. Node sidecar policies apply unchanged.
+Coverage: `tests/unit/mcp-tags.test.ts`, `tests/unit/mcp-node.test.ts`, and the MCP tag approval,
+open-page refresh and activity scenario in `tests/e2e/app.spec.ts`.
+
+Local verification (Windows, Node 26.15.0): `npm run typecheck` passed;
+`npm test -- --maxWorkers=1` passed all 637 tests in 90 files; `npm run build:mcp` passed;
+`node scripts/mcp-node-smoke.mjs --fresh` passed 10/10 checks on a synthetic database.
+The tag Playwright scenario passed (1/1, 11.2 seconds) using a temporary config with the same
+browser settings and an independently started preview, without the unused AI mock server.
+Default and two-worker Vitest runs encountered worker crashes; the serial run completed cleanly.
+The standard Playwright setup encountered a Node memory error and later a server teardown/port
+conflict; the isolated scenario exited cleanly. The full browser suite and native desktop transport
+were not run. No Rust, dependency or schema changes.
+
 ### Database buttons and automations (unreleased)
 
 - Schema v14 (`database_buttons_and_automations`): `db_properties.type` allows `'button'` (label and actions in `options_json.button`); new table `db_automations` (`config_json` = trigger + actions, `enabled`). Both sync (`SYNC_TABLES_V14`; `db_properties` triggers re-created after the rebuild, `db_automations` triggers new) and are in backups (`BACKUP_TABLES`, since v14). Buttons are left out of CSV export (they hold no data).
@@ -417,7 +438,7 @@ Security scanning, immutable action references and an English audit were added. 
 | Quick capture (global shortcut, tray) | done | `Ctrl+Shift+Space` system-wide; notes go to an Inbox page |
 | Close to tray (desktop) | done in code, not verified interactively | Closing the window hides it (Settings → General, default on); tray left click, tray "Open" and a second launch show it again; "Quit" exits for real. Hide/show must be checked on a Windows desktop (CI cannot) |
 | Web clipper (browser extension) | done | `extensions/web-clipper`, MV3; developer-mode install; not in stores |
-| MCP server for AI assistants | done | 22 tools (`src/mcp/server.ts`: paginated/filtered `list_pages`, `list_recent_pages`, `get_page_outline_tree`, layered `read_page` with `outline_only`/`heading`/`max_chars`/`offset`, `search_notes` with `detail`/`snippet_chars`/`parent_id`/`kind`/`updated_since`/`sort`, `<private>...</private>` filtering across MCP outputs, `check_links`, `list_trash`, `get_backlinks`, `update_page`, `move_page`, `rename_page`, `merge_pages`, `trash_page`, `restore_page`, `find_duplicate_pages`, plus create/append/clip/tasks/sources), per-group capability permissions (`create`/`modify`/`trash`) in Settings → AI connections, approval for mutating existing pages, no permanent deletion, schema v10 open `agent_activity.action` (`src/core/repos/agent-activity.ts`), one-click config for Claude Desktop/Cursor/Windsurf/LM Studio, plus standalone Node MCP sidecar on `node:sqlite` (`src/mcp/node/main.ts`, `npm run build:mcp`, `docs/mcp-node-sidecar.md`) |
+| MCP server for AI assistants | done | 25 tools (`src/mcp/server.ts`: `list_tags`, `suggest_tags`, approval-gated `set_page_tags`, paginated/filtered `list_pages`, `list_recent_pages`, `get_page_outline_tree`, layered `read_page` with `outline_only`/`heading`/`max_chars`/`offset`, `search_notes` with `detail`/`snippet_chars`/`parent_id`/`kind`/`updated_since`/`sort`, `<private>...</private>` filtering across MCP outputs, `check_links`, `list_trash`, `get_backlinks`, `update_page`, `move_page`, `rename_page`, `merge_pages`, `trash_page`, `restore_page`, `find_duplicate_pages`, plus create/append/clip/tasks/sources), per-group capability permissions (`create`/`modify`/`trash`) in Settings → AI connections, approval for mutating existing pages, no permanent deletion, schema v10 open `agent_activity.action` (`src/core/repos/agent-activity.ts`), one-click config for Claude Desktop/Cursor/Windsurf/LM Studio, plus standalone Node MCP sidecar on `node:sqlite` (`src/mcp/node/main.ts`, `npm run build:mcp`, `docs/mcp-node-sidecar.md`) |
 | Desktop shell (Tauri 2.13) | done | `@tauri-apps/api` and `@tauri-apps/cli` `^2.13.0` (`package.json`), Rust `tauri = "2"` (`src-tauri/Cargo.toml`) |
 | Auto-update | done (config) | Tauri updater, minisign-signed, every push to `main` publishes a build. Needs the `TAURI_SIGNING_PRIVATE_KEY` secret; end-to-end update not yet observed |
 | Code signing | blocked | No certificate |

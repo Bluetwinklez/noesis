@@ -4,7 +4,7 @@ import type { Database, Executor } from '../db/driver';
 import { extractDoc, type DocNode } from '../doc';
 import { rewriteDocPageLinks } from '../duplicates';
 import { buildMergedDoc, type MergePagesOptions, type MergePagesResult } from '../merge';
-import { redactDoc } from '../privacy';
+import { publicText, redactDoc, redactPlainText } from '../privacy';
 import type { Page, PageMeta, Tag, Workspace } from '../types';
 import { now, parseJson, uid } from '../../lib/util';
 import { indexRemove, indexUpsert } from './search-index';
@@ -780,28 +780,33 @@ export class PageRepo {
   /**
    * Local tag suggestions for a page: existing workspace tags ranked by similarity to the pages that
    * already carry them. Read-only; nothing is added until the caller calls `addTag`.
+   * MCP callers use publicOnly to redact private target and reference text before ranking.
    */
-  async suggestTags(pageId: string, limit = 5): Promise<TagSuggestion[]> {
-    const page = await this.db.get<Pick<Page, 'workspace_id' | 'title' | 'content_text'>>(
-      'SELECT workspace_id, title, content_text FROM pages WHERE id = ? AND deleted_at IS NULL',
+  async suggestTags(pageId: string, limit = 5, options: { publicOnly?: boolean } = {}): Promise<TagSuggestion[]> {
+    const page = await this.db.get<Pick<Page, 'workspace_id' | 'title' | 'content_text' | 'content_json'>>(
+      'SELECT workspace_id, title, content_text, content_json FROM pages WHERE id = ? AND deleted_at IS NULL',
       [pageId],
     );
     if (!page) return [];
-    const tags = await this.listTags(page.workspace_id);
+    const tags = (await this.listTags(page.workspace_id)).filter((tag) => !options.publicOnly || !/<\/?private>/i.test(tag.name));
     if (!tags.length) return [];
     const own = (await this.pageTags(pageId)).map((tag) => tag.id);
-    const tagged = await this.db.all<{ tag_id: string; title: string; content_text: string }>(
-      `SELECT pt.tag_id, p.title, substr(p.content_text, 1, ${TAG_TEXT_LIMIT}) AS content_text
+    const tagged = await this.db.all<{ tag_id: string; title: string; content_text: string; content_json: string | null }>(
+      `SELECT pt.tag_id, p.title, ${options.publicOnly ? 'p.content_text, p.content_json' : `substr(p.content_text, 1, ${TAG_TEXT_LIMIT}) AS content_text, NULL AS content_json`}
          FROM page_tags pt JOIN pages p ON p.id = pt.page_id
         WHERE p.workspace_id = ? AND p.deleted_at IS NULL AND p.id != ?`,
       [page.workspace_id, pageId],
     );
+    // Redact whole documents before truncating: a private scope can cross blocks or the text budget.
+    const textOf = (row: { title: string; content_text: string; content_json: string | null }) => {
+      if (!options.publicOnly) return `${row.title}\n${row.content_text}`;
+      const doc = parseJson<DocNode | null>(row.content_json, null);
+      return `${redactPlainText(row.title)}\n${doc ? publicText(doc) : redactPlainText(row.content_text)}`;
+    };
     return suggestTags(
-      `${page.title}
-${page.content_text}`,
+      textOf(page),
       tags,
-      tagged.map((row) => ({ tagId: row.tag_id, text: `${row.title}
-${row.content_text}` })),
+      tagged.map((row) => ({ tagId: row.tag_id, text: textOf(row) })),
       own,
       limit,
     );

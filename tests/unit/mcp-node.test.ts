@@ -245,6 +245,7 @@ describe('Node MCP sidecar', () => {
       // Tools added to the server after the sidecar was written are covered through their tool group.
       ['update_page', { page_id: 'x', markdown: 'y' }],
       ['rename_page', { page_id: 'x', title: 'y' }],
+      ['set_page_tags', { page_id: 'x', add: ['New'] }],
       ['move_page', { page_id: 'x' }],
       ['trash_page', { page_id: 'x' }],
       ['restore_page', { page_id: 'x' }],
@@ -256,6 +257,45 @@ describe('Node MCP sidecar', () => {
     }
     expect(Number((await rows('SELECT COUNT(*) AS n FROM pages'))[0].n)).toBe(1);
     expect(Number((await rows('SELECT COUNT(*) AS n FROM agent_activity'))[0].n)).toBe(0);
+  });
+
+  it('serves tag reads and approved atomic tag changes in plain Node', async () => {
+    await seed(async (db) => {
+      await db.exec('INSERT INTO settings(key, value_json) VALUES (?, ?)', ['prefs', JSON.stringify({ mcpAutoApprove: true })]);
+    });
+    const s = await open();
+    const [target] = await s.repos.pages.listTree(wsId);
+    await s.repos.pages.addTag(target.id, 'Old');
+    const reference = await s.repos.pages.create({ workspaceId: wsId, title: 'Orchard' });
+    await s.repos.pages.addTag(reference.id, 'İŞ', 'blue');
+    const result = await call(s, 'set_page_tags', { page_id: target.id, add: ['iş', 'New'], remove: ['Old'] });
+    expect(result.isError).toBe(false);
+    expect(result.json()).toMatchObject({ added: ['İŞ', 'New'], removed: ['Old'], created: ['New'] });
+    expect((await call(s, 'read_page', { page_id: target.id })).json().tags).toEqual(['New', 'İŞ']);
+    expect((await call(s, 'list_tags', { limit: 1 })).json()).toMatchObject({ tags: [{ name: 'New', page_count: 1 }], total: 2, has_more: true });
+    expect((await call(s, 'list_pages', { tag: 'iş' })).json().total).toBe(2);
+    expect((await call(s, 'suggest_tags', { page_id: target.id })).json()).toEqual([]);
+    expect((await s.repos.activity.listFiltered(wsId)).items).toMatchObject([{ action: 'set_page_tags' }]);
+    expect(existsSync(s.info.backupPath!)).toBe(true);
+  });
+
+  it('keeps tag proposals private and no-op calls out of the approval queue', async () => {
+    await seed(async (db) => {
+      await db.exec('UPDATE pages SET title = ?', ['Visible <private>hidden title</private>']);
+    });
+    const s = await open();
+    const [target] = await s.repos.pages.listTree(wsId);
+    expect((await call(s, 'set_page_tags', { page_id: target.id })).isError).toBe(false);
+    expect(existsSync(path.join(dir, 'proposals'))).toBe(false);
+    expect((await call(s, 'set_page_tags', { page_id: target.id, add: ['New'] })).text).toContain('declined');
+    const files = readdirSync(path.join(dir, 'proposals'));
+    expect(files).toHaveLength(1);
+    const raw = readFileSync(path.join(dir, 'proposals', files[0]), 'utf8');
+    expect(raw).not.toContain('hidden title');
+    expect(JSON.parse(raw)).toMatchObject({ action: 'tags', target: 'Visible', detail: { added: ['New'], removed: [], created: ['New'] } });
+    expect(await s.repos.pages.listTags(wsId)).toEqual([]);
+    expect((await call(s, 'set_page_tags', { page_id: target.id, add: ['<private>secret</private>'] })).text).not.toContain('secret');
+    expect(readdirSync(path.join(dir, 'proposals'))).toHaveLength(1);
   });
 
   it('falls back to read-only when the schema is newer or older than this build', async () => {

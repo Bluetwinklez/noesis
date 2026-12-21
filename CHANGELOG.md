@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add MCP tag tools: paginated `list_tags` with live page counts, public-text-only `suggest_tags`, and approval-gated atomic `set_page_tags` with Turkish-aware name matching, activity entries and localized previews. `read_page` includes tags; `list_pages` and `search_notes` accept a tag filter. Shared by the Node sidecar; covered by unit tests and a browser approval/refresh/activity scenario.
+
 - The phone's notes list skips drawing rows that are off screen until they are scrolled to, so long lists open and scroll quickly (`src/components/shell/NoteRow.tsx`).
 - On a phone, a daily note's top bar shows its date with buttons for the day before and after (`DailyNav` in `src/components/shell/MobileShell.tsx`, `dailyNoteDate` and `shiftDay` in `src/features/daily-notes/daily.ts`; tests in `tests/unit/daily-notes.test.ts` and `tests/e2e/mobile.spec.ts`).
 - The phone's formatting bar has **Link to a note**, which opens the note picker without typing brackets (`src/components/shell/KeyboardBar.tsx`; e2e test in `tests/e2e/mobile.spec.ts`).
