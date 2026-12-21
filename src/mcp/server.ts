@@ -21,6 +21,7 @@ import { htmlToMarkdown, privateMarkdownToHtml, sanitizeHtml } from '../editor/m
 import { extractDoc, type DocNode } from '../core/doc';
 import { findWorkspaceDuplicates } from '../core/duplicates';
 import { hasPrivateMarkers, stripPrivate, stripPrivateText } from './private';
+import type { McpRisk } from './approval';
 
 export const MCP_PROTOCOL_VERSION = '2025-06-18';
 const SUPPORTED_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -51,6 +52,8 @@ export interface ApprovalRequest {
   action: string;
   target: string;
   preview: string;
+  /** Required so every new tool must choose: 'low' = easy to undo (rename, move), 'high' = changes or removes content. */
+  risk: McpRisk;
   detail?: ApprovalDetail;
 }
 
@@ -770,7 +773,7 @@ const TOOLS: ToolDef[] = [
         created: plan.created,
       };
       const ok = await ctx.approve({
-        client: ctx.client, action: 'tags', target: cleanTitle(page.title), detail,
+        client: ctx.client, action: 'tags', risk: 'low', target: cleanTitle(page.title), detail,
         preview: `Added: ${detail.added.join(', ')}\nRemoved: ${detail.removed.join(', ')}\nNewly created: ${detail.created.join(', ')}`,
       });
       if (!ok) throw new ToolError('The user declined this change.');
@@ -960,7 +963,7 @@ const TOOLS: ToolDef[] = [
       const add = str(a.markdown, 'markdown', 100_000);
       const page = await livePage(ctx, id);
       const extra = htmlToDoc(privateMarkdownToHtml(add));
-      const ok = await ctx.approve({ client: ctx.client, action: 'append', target: page.title || 'Untitled', preview: docToMarkdown(stripPrivate(extra)).trim() });
+      const ok = await ctx.approve({ client: ctx.client, action: 'append', risk: 'high', target: page.title || 'Untitled', preview: docToMarkdown(stripPrivate(extra)).trim() });
       if (!ok) throw new ToolError('The user declined this change.');
       await livePage(ctx, id);
       await ctx.beforePageReplace?.(id);
@@ -1009,7 +1012,7 @@ const TOOLS: ToolDef[] = [
       const detail: ApprovalDetail = titleChanged
         ? { kind: 'replace', titleFrom: currentTitle, titleTo: title, body: bodyPreview }
         : { kind: 'replace', body: bodyPreview };
-      const ok = await ctx.approve({ client: ctx.client, action: 'replace', target: currentTitle, preview, detail });
+      const ok = await ctx.approve({ client: ctx.client, action: 'replace', risk: 'high', target: currentTitle, preview, detail });
       if (!ok) throw new ToolError('The user declined this change.');
       await ctx.checkWrite();
       await ctx.beforeDestructive?.({ client: ctx.client, action: 'update_page' });
@@ -1060,6 +1063,7 @@ const TOOLS: ToolDef[] = [
       const ok = await ctx.approve({
         client: ctx.client,
         action: 'move',
+        risk: 'low',
         target: pageTitle,
         preview,
         detail: { kind: 'move', parent: parentTitle },
@@ -1107,6 +1111,7 @@ const TOOLS: ToolDef[] = [
       const ok = await ctx.approve({
         client: ctx.client,
         action: 'rename',
+        risk: 'low',
         target: oldTitle,
         preview: `${oldTitle} -> ${title}`,
         detail: { kind: 'rename', from: oldTitle, to: title },
@@ -1149,6 +1154,7 @@ const TOOLS: ToolDef[] = [
       const ok = await ctx.approve({
         client: ctx.client,
         action: 'trash',
+        risk: 'high',
         target: pageTitle,
         preview,
         detail: { kind: 'trash', subpages: subCount },
@@ -1229,7 +1235,7 @@ const TOOLS: ToolDef[] = [
         ...sourceTitles.map((title, idx) => `${idx + 1}. ${title}`),
       ].join('\n');
 
-      const ok = await ctx.approve({ client: ctx.client, action: 'merge', target: targetTitle, preview });
+      const ok = await ctx.approve({ client: ctx.client, action: 'merge', risk: 'high', target: targetTitle, preview });
       if (!ok) throw new ToolError('The user declined this change.');
       await ctx.checkWrite();
       await ctx.beforeDestructive?.({ client: ctx.client, action: 'merge_pages' });

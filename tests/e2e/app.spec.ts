@@ -1907,6 +1907,39 @@ test('Settings -> AI connections toggles MCP permissions and persists them acros
   await expect(page.getByRole('switch', { name: 'Move pages to trash' })).toHaveAttribute('aria-checked', 'false');
 });
 
+test('Settings -> AI connections approval level is a radio group that persists and mirrors the legacy flag', async ({ page }) => {
+  const db = await freshApp(page);
+  await onboard(page);
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'AI connections', exact: true }).click();
+
+  const group = page.getByRole('radiogroup', { name: /Approval for assistants/ });
+  await expect(group.getByRole('radio', { name: /Ask for every change/ })).toBeChecked();
+  await group.getByRole('radio', { name: /Ask only for risky changes/ }).check();
+  await expect(group.getByRole('radio', { name: /Ask only for risky changes/ })).toBeChecked();
+
+  await expect.poll(() => page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos } } }).__noesis.getState();
+    const saved = await state.repos.settings.get<{ mcpApproval?: string; mcpAutoApprove?: boolean }>('prefs', {});
+    await state.repos.db.flushNow();
+    return saved;
+  })).toMatchObject({ mcpApproval: 'risky', mcpAutoApprove: false });
+
+  await group.getByRole('radio', { name: /Never ask/ }).check();
+  await expect.poll(() => page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos } } }).__noesis.getState();
+    const saved = await state.repos.settings.get<{ mcpApproval?: string; mcpAutoApprove?: boolean }>('prefs', {});
+    await state.repos.db.flushNow();
+    return saved;
+  })).toMatchObject({ mcpApproval: 'none', mcpAutoApprove: true });
+
+  await page.goto(`/?db=${db}`);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'AI connections', exact: true }).click();
+  await expect(page.getByRole('radio', { name: /Never ask/ })).toBeChecked();
+});
+
 test('Settings -> Storage toggles "Take a backup before AI changes" and persists across restarts', async ({ page }) => {
   const db = await freshApp(page);
   await onboard(page);

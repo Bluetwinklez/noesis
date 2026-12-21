@@ -4,6 +4,7 @@ import { useApp } from '../app/state';
 import { savePrefs } from '../app/services';
 import { runBeforeAiBackup } from '../app/maintenance';
 import { flushPageWrites } from '../app/pendingWrites';
+import { needsApproval } from './approval';
 import { SafetySnapshotThrottle } from './safety-snapshot';
 import type { Database } from '../core/db/driver';
 import type { ApprovalRequest, McpContext } from './server';
@@ -43,7 +44,7 @@ const APPROVAL_TIMEOUT_MS = 170_000;
 let nextApproval = 0;
 
 export function requestApproval(req: ApprovalRequest): Promise<boolean> {
-  if (useApp.getState().prefs.mcpAutoApprove) return Promise.resolve(true);
+  if (!needsApproval(useApp.getState().prefs.mcpApproval, req.risk)) return Promise.resolve(true);
   return new Promise((resolve) => {
     const id = ++nextApproval;
     const finish = (ok: boolean) => {

@@ -521,7 +521,7 @@ describe('MCP server', () => {
 
     const moveUnder: ApprovalRequest = {
       client: 'Claude',
-      action: 'move',
+      action: 'move', risk: 'low',
       target: 'Note',
       preview: 'Move under "Folder"',
       detail: { kind: 'move', parent: 'Folder' },
@@ -531,7 +531,7 @@ describe('MCP server', () => {
 
     const moveRoot: ApprovalRequest = {
       client: 'Claude',
-      action: 'move',
+      action: 'move', risk: 'low',
       target: 'Note',
       preview: 'Move to the top level',
       detail: { kind: 'move', parent: null },
@@ -541,7 +541,7 @@ describe('MCP server', () => {
 
     const renameReq: ApprovalRequest = {
       client: 'Claude',
-      action: 'rename',
+      action: 'rename', risk: 'low',
       target: 'Old',
       preview: 'Old -> New',
       detail: { kind: 'rename', from: 'Old', to: 'New' },
@@ -549,9 +549,9 @@ describe('MCP server', () => {
     expect(formatApprovalPreview(renameReq, enT)).toBe('Rename “Old” to “New”');
     expect(formatApprovalPreview(renameReq, trT)).toBe('“Old” adını “New” olarak değiştir');
 
-    const trash0: ApprovalRequest = { client: 'Claude', action: 'trash', target: 'P', preview: 'fallback', detail: { kind: 'trash', subpages: 0 } };
-    const trash1: ApprovalRequest = { client: 'Claude', action: 'trash', target: 'P', preview: 'fallback', detail: { kind: 'trash', subpages: 1 } };
-    const trash2: ApprovalRequest = { client: 'Claude', action: 'trash', target: 'P', preview: 'fallback', detail: { kind: 'trash', subpages: 2 } };
+    const trash0: ApprovalRequest = { client: 'Claude', action: 'trash', risk: 'high', target: 'P', preview: 'fallback', detail: { kind: 'trash', subpages: 0 } };
+    const trash1: ApprovalRequest = { client: 'Claude', action: 'trash', risk: 'high', target: 'P', preview: 'fallback', detail: { kind: 'trash', subpages: 1 } };
+    const trash2: ApprovalRequest = { client: 'Claude', action: 'trash', risk: 'high', target: 'P', preview: 'fallback', detail: { kind: 'trash', subpages: 2 } };
     expect(formatApprovalPreview(trash0, enT)).toBe('Move “P” to the trash (0 sub-pages).');
     expect(formatApprovalPreview(trash1, enT)).toBe('Move “P” and 1 sub-page to the trash.');
     expect(formatApprovalPreview(trash2, enT)).toBe('Move “P” and 2 sub-pages to the trash.');
@@ -561,7 +561,7 @@ describe('MCP server', () => {
 
     const replaceTitle: ApprovalRequest = {
       client: 'Claude',
-      action: 'replace',
+      action: 'replace', risk: 'high',
       target: 'Old',
       preview: 'Title: Old -> New\n\nBody',
       detail: { kind: 'replace', titleFrom: 'Old', titleTo: 'New', body: 'Body' },
@@ -571,7 +571,7 @@ describe('MCP server', () => {
     expect(formatApprovalPreview(replaceTitle, enT)).toBe('Title: Old -> New\n\nBody');
     expect(formatApprovalPreview(replaceTitle, trT)).toBe('Başlık: Old -> New\n\nBody');
 
-    const legacy: ApprovalRequest = { client: 'Claude', action: 'move', target: 'Note', preview: 'Legacy preview' };
+    const legacy: ApprovalRequest = { client: 'Claude', action: 'move', risk: 'low', target: 'Note', preview: 'Legacy preview' };
     expect(formatApprovalPreview(legacy, trT)).toBe('Legacy preview');
   });
 
