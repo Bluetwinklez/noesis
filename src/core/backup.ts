@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import type { Database, Executor, Row, SqlValue } from './db/driver';
-import { LATEST_VERSION, LEGACY_EVIDENCE_SQL } from './db/migrations';
+import { LATEST_VERSION, LEGACY_EVIDENCE_SQL, LEGACY_WEB_ORIGIN_SQL, splitSql } from './db/migrations';
 import { resetSync } from './sync/engine';
 import { rebuildSearchIndexInTx, type SearchIndexCounts } from './search-rebuild';
 import { parseJson, sha256Hex } from '../lib/util';
@@ -208,6 +208,7 @@ export async function restoreBackup(db: Database, bytes: Uint8Array, blobs: Blob
         }
       }
       if (manifest.schemaVersion < 5) await tx.run(LEGACY_EVIDENCE_SQL);
+      if (manifest.schemaVersion < 16) for (const stmt of splitSql(LEGACY_WEB_ORIGIN_SQL)) await tx.run(stmt);
       const fk = await tx.all('PRAGMA foreign_key_check');
       if (fk.length) throw new BackupError(`Backup contains ${fk.length} broken references; restore aborted.`);
       await rebuildSearchIndex(tx);

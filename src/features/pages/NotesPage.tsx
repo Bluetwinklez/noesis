@@ -62,7 +62,7 @@ export default function NotesPage() {
                   const date = new Date();
                   const title = titleFromTemplate(tpl.title, { date, lang });
                   const content = tpl.content_json ? fillTemplate(JSON.parse(tpl.content_json) as DocNode, { date, title, lang }) : null;
-                  void createPage(null, title, content);
+                  void createPage(null, title, content, tpl.web_origin);
                 }}
               >
                 {tpl.icon ?? '📄'} {tpl.title || t('common.untitled')}

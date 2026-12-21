@@ -262,6 +262,7 @@ export async function importWorkspace(
       title: String(found.title ?? '').slice(0, 500),
       // Icons are emoji; anything long is not one.
       icon: typeof found.icon === 'string' && found.icon.length <= 16 ? found.icon : null,
+      webOrigin: typeof found.web_origin === 'string' ? found.web_origin.slice(0, 4000) : null,
     };
     const title = known?.title || cleanName(base(f.path));
     if (/\.csv$/i.test(f.path)) {
@@ -289,7 +290,7 @@ export async function importWorkspace(
         skippedPaths.add(pathKey);
         skippedDuplicates++;
       } else {
-        const page = await repos.pages.create({ workspaceId, parentId, title, icon: known?.icon ?? null });
+        const page = await repos.pages.create({ workspaceId, parentId, title, icon: known?.icon ?? null, webOrigin: known?.webOrigin });
         pageByPath.set(keyOf(f.path), page.id);
         if (!pageByTitle.has(title.toLowerCase())) pageByTitle.set(title.toLowerCase(), page.id);
         createdPages++;

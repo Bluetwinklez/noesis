@@ -100,11 +100,15 @@ async function createDailyNote(repos: Repos, workspaceId: string, date: Date, op
     return existing;
   }
   let content: DocNode | null = null;
+  let webOrigin: string | null = null;
   if (options.templateId) {
     const template = await tx.get<Page>('SELECT * FROM pages WHERE id = ?', [options.templateId]);
-    if (template?.workspace_id === workspaceId && template.is_template && template.content_json) content = fillTemplate(JSON.parse(template.content_json) as DocNode, { date, title, lang: options.lang });
+    if (template?.workspace_id === workspaceId && template.is_template && template.content_json) {
+      content = fillTemplate(JSON.parse(template.content_json) as DocNode, { date, title, lang: options.lang });
+      webOrigin = template.web_origin;
+    }
   }
-    const page = await repos.pages.createIn(tx, { workspaceId, parentId: parent.id, title, icon: '🗓️', content });
+    const page = await repos.pages.createIn(tx, { workspaceId, parentId: parent.id, title, icon: '🗓️', content, webOrigin });
     await tx.run('INSERT INTO daily_notes(workspace_id, day, page_id) VALUES (?,?,?)', [workspaceId, day, page.id]);
     return page;
   });

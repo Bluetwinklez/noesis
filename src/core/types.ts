@@ -23,6 +23,8 @@ export interface PageMeta {
   is_locked: number;
   /** JSON array of other names for the page. */
   aliases: string;
+  /** Set when the page holds text from the web: its address, or '' (see core/web-origin.ts). */
+  web_origin: string | null;
   archived_at: number | null;
   deleted_at: number | null;
   sort_order: number;

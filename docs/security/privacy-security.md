@@ -36,6 +36,16 @@ What `<private>` does **not** cover:
 - **Images and audio files:** `<private>` only applies to text. If offline Tesseract OCR cannot read an image (fewer than 3 non-whitespace characters) and you allow vision OCR, the raw image bytes are uploaded; audio transcription uploads the raw audio file (`src/ingestion/pipeline.ts`).
 - **Questions and prompts you type:** Text you type or paste into notebook chat, Workspace Ask AI, Audio overview Focus, custom prompt instructions, or semantic search is redacted **only if** you wrap it in `<private>...</private>`. Unmarked text you enter there is sent as-is.
 
+## Text from the web and connected assistants
+
+A clipped web page can contain text written to steer an AI agent (indirect prompt injection). Pages that hold web text carry a mark, `pages.web_origin` (`src/core/web-origin.ts`), and `read_page`, `search_notes` and `list_recent_pages` return `origin: "web"` for them plus one short `notice` per response that the text is data, not instructions. `search_notes` does the same for passages of web sources. **This lowers the risk; it does not remove it.** The mark is a hint: an assistant can ignore it, and nothing is blocked or filtered.
+
+- **Set by** `clip_web_page`. Appending, replacing the body, renaming, moving, trashing and restoring keep it. Merging, duplicating, templates, removing duplicate copies, sync conflict copies and restoring a marked version carry it to the resulting page. An embed gives assistants only the embedded page's title, so its text is always read from the marked page.
+- **Removed only by the user**, with **I have checked this page** under the page title. No MCP tool can remove it.
+- **Synced and saved:** the mark syncs between PCs and is in backups and in the workspace export. If it is removed on one PC while web text is merged into the same page on another, the later change wins.
+- **Clips from before schema v16** are marked by the migration (and when an older backup is restored) only when the activity log says `clip_web_page` made the page, or when it is directly under "Web clips" and still starts with the clipper's source line. Other old clips stay unmarked: for example one moved elsewhere with no log entry on this PC, or web text already merged or copied into another page.
+- **Not marked:** text the user pastes or types from a web page; text an assistant copies into another page with `create_page`, `append_to_page` or `update_page`; answers and digests generated from web text and saved as pages; imported Markdown, Notion and Obsidian files and exports made before v16; tasks and database rows; page titles in listings (`list_pages`, breadcrumbs, backlinks); and files in the Markdown folder, exports or `noesis.db` that an assistant reads directly.
+
 ## What each AI feature sends
 
 Every row below is verified against the current code. Local-only features—initial **Suggest tags**, **Related notes**, **Link suggestions**, and **Knowledge Graph** semantic link suggestions—use local hash vectors (`local-hash-512`) and never contact a provider.
@@ -104,7 +114,7 @@ AI-rendered previews and answers strip remote image/media URLs (`sanitizeAiHtml`
 1. **Generic `db_exec` IPC command.** The WebView can still run SQL against the user's database (the logic lives in TypeScript). The authorizer now blocks the file-system escapes (ATTACH, extensions, VACUUM INTO, dangerous pragmas), so a compromised WebView can damage the database but not read or write other files through SQLite. Typed commands would narrow this further.
 2. ~~`export_write` accepted a renderer-supplied path.~~ **Fixed:** it was replaced by `export_save`, which opens the native save dialog in Rust and writes only to the path the user picked. The renderer also lost the `dialog:allow-save` permission.
 3. **`freezePrototype` is off** (`tauri.conf.json`), because some dependencies patch prototypes.
-4. **Prompt-injection defence is prompt-based.** A model can still be manipulated into producing a misleading *answer*. It cannot act on that answer, and citations are checked against the retrieved chunks.
+4. **Prompt-injection defence is prompt-based.** A model can still be manipulated into producing a misleading *answer*. It cannot act on that answer, and citations are checked against the retrieved chunks. The same holds for connected assistants: `origin: "web"` is advice to them, and they may have tools of their own to act with.
 5. ~~No `cargo audit` in CI.~~ **Fixed:** CI runs `cargo audit`; three advisories in the updater's zip dependency were removed by disabling that feature.
 6. **Installers are unsigned**, so Windows SmartScreen will warn.
 7. ~~The URL import SSRF check matched only literal host names.~~ **Fixed:** fetching moved to Rust with DNS resolution, address pinning and per-redirect checks (see table).

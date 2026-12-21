@@ -357,15 +357,15 @@ describe('user-only batch undo', () => {
     expect(await repos.pages.pageTags(a.id)).toEqual([tag]);
   });
 
-  it('migrates the previous version without losing pages/activity or disabling page sync triggers', async () => {
+  it('migrates v14 without losing pages/activity or disabling page sync triggers', async () => {
     const driver = new NodeDriver(':memory:');
     const db = new Database(driver);
     try {
-      await migrate(db, migrations.slice(0, -1));
+      await migrate(db, migrations.filter((m) => m.version <= 14));
       await db.run("INSERT INTO workspaces(id, name, created_at, updated_at) VALUES ('old-ws','Old',1,1)");
       await db.run("INSERT INTO pages(id, workspace_id, title, created_at, updated_at) VALUES ('old-page','old-ws','Old page',1,1)");
       await db.run("INSERT INTO agent_activity(id,workspace_id,client,action,page_id,created_at) VALUES ('old-activity','old-ws','Agent','rename_page','old-page',1)");
-      expect(await migrate(db)).toBe(1);
+      expect(await migrate(db)).toBe(LATEST_VERSION - 14);
       expect(await db.get('SELECT MAX(version) AS v FROM schema_migrations')).toEqual({ v: LATEST_VERSION });
       expect(await db.get('SELECT batch_id FROM agent_activity')).toEqual({ batch_id: null });
       const migrated = createRepos(db);

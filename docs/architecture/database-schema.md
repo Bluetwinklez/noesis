@@ -29,6 +29,8 @@ Current schema version is **11** (`LATEST_VERSION` in `src/core/db/migrations.ts
 | v12 | `chart_view_type` | Rebuilt `db_views` to add `'chart'` to the `type` `CHECK` constraint and re-created the `db_views` sync triggers dropped with the old table. |
 | v13 | `page_lock_and_aliases` | Added `pages.is_locked` (0/1) and `pages.aliases` (JSON array of other names) and re-created the `pages` sync triggers for the new columns (`SYNC_TABLES_V13`). |
 | v14 | `database_buttons_and_automations` | Rebuilt `db_properties` (and `idx_props_db`) to add `'button'` to the `type` `CHECK` constraint (label and actions live in `options_json.button`), added `db_automations` (one row per automation, `config_json` = trigger + actions, `enabled` 0/1), and created the sync triggers for both (`SYNC_TABLES_V14`). |
+| v15 | `mcp_page_batches` | Added `page_batches` (undo history of MCP batch changes, local to the PC) and `agent_activity.batch_id`. |
+| v16 | `page_web_origin` | Added `pages.web_origin` (address of the web page the text came from, `''` when unknown or several, `NULL` otherwise; synced, `SYNC_TABLES_V16`) and `page_snapshots.web_origin` (local), re-created the `pages` sync triggers and marked existing web clips (`LEGACY_WEB_ORIGIN_SQL`, also run when a backup older than v16 is restored). |
 
 ## Tables
 

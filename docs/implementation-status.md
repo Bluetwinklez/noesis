@@ -14,6 +14,14 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### Web origin of page text (unreleased, 2026-12-21)
+
+- Schema v16 (`page_web_origin`): `pages.web_origin` (synced, `SYNC_TABLES_V16`) and `page_snapshots.web_origin` (local). `clip_web_page` sets it; merges, copies, templates, conflict copies and restored versions carry it (`src/core/web-origin.ts`). Existing clips are marked by `LEGACY_WEB_ORIGIN_SQL`, also when an older backup is restored.
+- `read_page`, `search_notes` and `list_recent_pages` add `origin: "web"` and one `notice` per response. In-app AI features already fence page text; unchanged.
+- The page shows "From the web" with the source link; only the user can remove it. What stays unmarked is listed in `docs/security/privacy-security.md`.
+- `confirmDialog` no longer shows the button label of the previous confirmation.
+- Tests: `tests/unit/web-origin.test.ts`, e2e `a page from the web shows its source, and only the user removes the label`. Local run (Windows): typecheck passed, 699 unit tests in 93 files passed, and the new and MCP-related e2e scenarios passed in Chrome. The full e2e suite and the native app were not run.
+
 ### MCP page batches and user undo (unreleased, 2026-12-21)
 
 `batch_update_pages` shares title, move and tag validation with the individual MCP tools.

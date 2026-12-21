@@ -9,11 +9,12 @@ import type { Page, PageMeta, Tag, Workspace } from '../types';
 import { now, parseJson, uid } from '../../lib/util';
 import { indexRemove, indexUpsert } from './search-index';
 import { pageSearchTitle, parseAliases } from '../aliases';
+import { combineWebOrigins } from '../web-origin';
 
 export type { MergePagesOptions, MergePagesResult };
 
 const META_COLS =
-  'id, workspace_id, parent_id, kind, title, icon, cover, is_favorite, is_pinned, is_template, is_locked, aliases, archived_at, deleted_at, sort_order, created_at, updated_at';
+  'id, workspace_id, parent_id, kind, title, icon, cover, is_favorite, is_pinned, is_template, is_locked, aliases, web_origin, archived_at, deleted_at, sort_order, created_at, updated_at';
 
 const SNAPSHOT_INTERVAL_MS = 5 * 60 * 1000;
 const SNAPSHOTS_KEPT = 20;
@@ -70,6 +71,8 @@ export interface CreatePageInput {
   icon?: string | null;
   content?: DocNode | null;
   isTemplate?: boolean;
+  /** Set when `content` came from the web, or from a page that has the mark. */
+  webOrigin?: string | null;
 }
 
 export type BrokenLinkReason = 'missing' | 'trashed';
@@ -130,6 +133,7 @@ export class PageRepo {
       is_template: input.isTemplate ? 1 : 0,
       is_locked: 0,
       aliases: '[]',
+      web_origin: input.webOrigin ?? null,
       archived_at: null,
       deleted_at: null,
       sort_order: (max?.m ?? 0) + 1,
@@ -138,11 +142,11 @@ export class PageRepo {
     };
     await tx.run(
       `INSERT INTO pages(id, workspace_id, parent_id, kind, title, icon, cover, content_json, content_text,
-        is_favorite, is_pinned, is_template, archived_at, deleted_at, sort_order, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        is_favorite, is_pinned, is_template, web_origin, archived_at, deleted_at, sort_order, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [
         page.id, page.workspace_id, page.parent_id, page.kind, page.title, page.icon, page.cover,
-        page.content_json, page.content_text, 0, 0, page.is_template, null, null, page.sort_order, t, t,
+        page.content_json, page.content_text, 0, 0, page.is_template, page.web_origin, null, null, page.sort_order, t, t,
       ],
     );
     await this.syncLinks(tx, page.id, linkedPageIds);
@@ -239,7 +243,7 @@ export class PageRepo {
 
   async updateMeta(
     id: string,
-    patch: Partial<Pick<PageMeta, 'title' | 'icon' | 'cover' | 'is_favorite' | 'is_pinned' | 'is_template' | 'is_locked' | 'aliases'>>,
+    patch: Partial<Pick<PageMeta, 'title' | 'icon' | 'cover' | 'is_favorite' | 'is_pinned' | 'is_template' | 'is_locked' | 'aliases' | 'web_origin'>>,
   ) {
     const fields = Object.keys(patch) as (keyof typeof patch)[];
     if (!fields.length) return;
@@ -275,10 +279,11 @@ export class PageRepo {
         [id],
       );
       if (cur.content_json && (!last || t - last.created_at > SNAPSHOT_INTERVAL_MS)) {
-        await tx.run('INSERT INTO page_snapshots(page_id, title, content_json, created_at) VALUES (?,?,?,?)', [
+        await tx.run('INSERT INTO page_snapshots(page_id, title, content_json, web_origin, created_at) VALUES (?,?,?,?,?)', [
           id,
           cur.title,
           cur.content_json,
+          cur.web_origin,
           t,
         ]);
         await tx.run(
@@ -294,8 +299,8 @@ export class PageRepo {
   }
 
   listSnapshots(pageId: string) {
-    return this.db.all<{ id: number; title: string; content_json: string; created_at: number }>(
-      'SELECT id, title, content_json, created_at FROM page_snapshots WHERE page_id = ? ORDER BY created_at DESC',
+    return this.db.all<{ id: number; title: string; content_json: string; web_origin: string | null; created_at: number }>(
+      'SELECT id, title, content_json, web_origin, created_at FROM page_snapshots WHERE page_id = ? ORDER BY created_at DESC',
       [pageId],
     );
   }
@@ -498,10 +503,11 @@ export class PageRepo {
 
       // 1. Preserve a pre-merge snapshot of the target page when it has content.
       if (target.content_json) {
-        await tx.run('INSERT INTO page_snapshots(page_id, title, content_json, created_at) VALUES (?,?,?,?)', [
+        await tx.run('INSERT INTO page_snapshots(page_id, title, content_json, web_origin, created_at) VALUES (?,?,?,?,?)', [
           targetId,
           target.title,
           target.content_json,
+          target.web_origin,
           t,
         ]);
         await tx.run(
@@ -520,9 +526,10 @@ export class PageRepo {
       );
       const { doc: mergedDoc, count: targetRewrittenLinks } = rewriteDocPageLinks(rawMergedDoc, idMap, targetTitle);
       const { text: mergedText, linkedPageIds: targetLinks } = extractDoc(mergedDoc);
-      await tx.run('UPDATE pages SET content_json = ?, content_text = ?, updated_at = ? WHERE id = ?', [
+      await tx.run('UPDATE pages SET content_json = ?, content_text = ?, web_origin = ?, updated_at = ? WHERE id = ?', [
         JSON.stringify(mergedDoc),
         mergedText,
+        combineWebOrigins([target.web_origin, ...sources.map((s) => s.web_origin)]),
         t,
         targetId,
       ]);
@@ -712,6 +719,7 @@ export class PageRepo {
       title: src.title ? `${src.title} (copy)` : '',
       icon: src.icon,
       content: src.content_json ? (JSON.parse(src.content_json) as DocNode) : null,
+      webOrigin: src.web_origin,
     });
   }
 

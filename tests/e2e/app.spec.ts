@@ -2871,6 +2871,43 @@ test('a locked page opens read-only, and aliases find the page from @ mentions',
   await expect(editor(page).locator('[data-type="page-mention"]')).toContainText('New York');
 });
 
+test('a page from the web shows its source, and only the user removes the label', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await page.evaluate(async () => {
+    type App = { getState(): { repos: Repos; workspaceId: string; bump(): void; navigate(route: { name: 'page'; id: string }): void } };
+    const state = (window as unknown as { __noesis: App }).__noesis.getState();
+    const doc = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+    const clip = await state.repos.pages.create({ workspaceId: state.workspaceId, title: 'Clipped article', content: doc('Article text'), webOrigin: 'https://example.com/post' });
+    await state.repos.pages.saveContent(clip.id, doc('Edited text'));
+    state.bump();
+    state.navigate({ name: 'page', id: clip.id });
+  });
+  const label = page.getByRole('note', { name: 'From the web' });
+  await expect(label.getByRole('link', { name: 'example.com' })).toHaveAttribute('href', 'https://example.com/post');
+
+  const check = label.getByRole('button', { name: 'I have checked this page' });
+  await check.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(label).toBeVisible();
+  await check.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove label' }).click();
+  await expect(label).toHaveCount(0);
+  await expect(editor(page)).toContainText('Edited text');
+
+  // An older version brings the web text back, and the label with it.
+  await page.getByRole('button', { name: 'Page menu' }).click();
+  await page.getByRole('menuitem', { name: 'Version history' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Restore' }).first().click();
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  await expect(editor(page)).toContainText('Article text');
+  await expect(label).toBeVisible();
+
+  await newPage(page, 'My own note');
+  await expect(page.getByLabel('Page title')).toHaveValue('My own note');
+  await expect(label).toHaveCount(0);
+});
+
 test('a database form adds rows, checks required fields and can add several in a row', async ({ page }) => {
   await freshApp(page);
   await onboard(page, { sample: true });

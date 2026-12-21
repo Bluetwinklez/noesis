@@ -12,6 +12,7 @@ import {
   MoreHorizontal,
   Pin,
   Plus,
+  Globe,
   Smile,
   Sparkles,
   Star,
@@ -40,12 +41,13 @@ import { createPage, toggleFavorite, togglePinned, trashPage } from '../actions'
 import { Presentation } from './Presentation';
 import { LocalGraph } from '../graph/LocalGraph';
 import { aliasesFromText, parseAliases } from '../../core/aliases';
+import { combineWebOrigins } from '../../core/web-origin';
 import { flushPageWrites } from '../../app/pendingWrites';
 import { blockHighlightKey } from '../../editor/block-id';
 import { CommentList } from '../../editor/comments';
 import { htmlToMarkdown, markdownToHtml, printHtml, standaloneHtml } from '../../editor/markdown';
 import { FootnoteList, withFootnotes } from '../../editor/footnote';
-import { pickFiles, saveFile } from '../../lib/platform';
+import { openExternal, pickFiles, saveFile } from '../../lib/platform';
 import { exportDocx, exportPdf } from './exportDocx';
 import { providerWithConsent, reportError } from '../../app/services';
 import { generateFlashcards, suggestNewTags, suggestTitle } from '../../ai/assistant';
@@ -293,6 +295,7 @@ export function PageView({ id }: { id: string }) {
             </button>
           </p>
         ) : null}
+        {page.web_origin !== null ? <WebOriginLabel page={page} origin={page.web_origin} /> : null}
         {parseAliases(page.aliases).length ? (
           <p className="mt-1 text-xs text-muted">
             {t('page.aliasesShown', { names: parseAliases(page.aliases).join(', ') })}
@@ -331,6 +334,42 @@ export function PageView({ id }: { id: string }) {
         <RelatedNotes page={page} />
       </div>
     </div>
+  );
+}
+
+/** "From the web" with the source link. Only the user can remove the mark; no MCP tool can. */
+function WebOriginLabel({ page, origin }: { page: Page; origin: string }) {
+  const t = useT();
+  const host = /^https?:\/\//i.test(origin) && URL.canParse(origin) ? new URL(origin).host : null;
+  return (
+    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted" role="note" aria-label={t('page.web')}>
+      <Globe className="size-3.5" /> {t('page.web')}
+      {host ? (
+        <a
+          href={origin}
+          title={origin}
+          className="max-w-60 truncate text-accent hover:underline"
+          onClick={(e) => {
+            e.preventDefault();
+            void openExternal(origin);
+          }}
+        >
+          {host}
+        </a>
+      ) : null}
+      {!page.deleted_at ? (
+        <button
+          className="ml-1 rounded px-1.5 py-0.5 hover:bg-hover"
+          onClick={async () => {
+            if (!(await confirmDialog(t('page.webRemove'), t('page.webRemoveHint'), { confirmLabel: t('page.webRemoveOk') }))) return;
+            await repos().pages.updateMeta(page.id, { web_origin: null });
+            useApp.getState().bump();
+          }}
+        >
+          {t('page.webChecked')}
+        </button>
+      ) : null}
+    </p>
   );
 }
 
@@ -683,6 +722,11 @@ function HistoryDialog({ open, onClose, page, editorRef }: { open: boolean; onCl
               icon={<RotateCcw className="size-3.5" />}
               onClick={async () => {
                 if (!(await confirmDialog(t('page.restoreVersion')))) return;
+                // Text of a version that came from the web brings its mark back, even if the page was checked since.
+                if (s.web_origin !== null) {
+                  await repos().pages.updateMeta(page.id, { web_origin: combineWebOrigins([page.web_origin, s.web_origin]) });
+                  useApp.getState().bump();
+                }
                 editorRef.current?.commands.setContent(JSON.parse(s.content_json), { emitUpdate: true });
                 onClose();
               }}

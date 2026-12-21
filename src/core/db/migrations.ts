@@ -92,6 +92,11 @@ export const SYNC_TABLES_V14: SyncTable[] = SYNC_TABLES_V13.flatMap((t) =>
     : [t],
 );
 
+/** v16: pages gain `web_origin`; everything else as in v14. */
+export const SYNC_TABLES_V16: SyncTable[] = SYNC_TABLES_V14.map((t) =>
+  t.name === 'pages' ? { ...t, columns: [...t.columns, 'web_origin'] } : t,
+);
+
 
 const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
 /** Recording runs while sync is on and while it is paused (paused PCs still keep their changes for later). */
@@ -237,6 +242,26 @@ const FTS_TOKENIZER = "tokenize = 'unicode61 remove_diacritics 2'";
 export const LEGACY_EVIDENCE_SQL = `UPDATE chat_messages SET insufficient = 1
 WHERE role = 'assistant' AND status = 'complete'
 AND CASE WHEN json_valid(citations_json) THEN json_array_length(citations_json) = 0 ELSE 1 END;`;
+
+/** Address in the source line ("🔗 address · date" in a quote) that the web clipper puts first; NULL without one. */
+const CLIP_URL_SQL = `CASE WHEN json_valid(content_json) THEN
+  CASE WHEN json_extract(content_json, '$.content[0].type') = 'blockquote'
+    AND json_extract(content_json, '$.content[0].content[0].content[0].text') LIKE '🔗%'
+    AND json_extract(content_json, '$.content[0].content[0].content[1].marks[0].attrs.href') LIKE 'http%'
+  THEN json_extract(content_json, '$.content[0].content[0].content[1].marks[0].attrs.href') END END`;
+
+/**
+ * Marks clips saved before v16 (also run when an older backup is restored). A page counts as a clip when
+ * the activity log says it was made by `clip_web_page`, or when it is directly under the "Web clips" page
+ * and still starts with the clipper's source line.
+ */
+export const LEGACY_WEB_ORIGIN_SQL = `UPDATE pages SET web_origin = COALESCE(${CLIP_URL_SQL}, '')
+WHERE web_origin IS NULL AND kind = 'page' AND (
+  id IN (SELECT page_id FROM agent_activity WHERE action = 'clip_web_page' AND page_id IS NOT NULL)
+  OR (${CLIP_URL_SQL} IS NOT NULL AND (
+    parent_id IN (SELECT id FROM pages WHERE title = 'Web clips')
+    OR EXISTS (SELECT 1 FROM settings s WHERE s.key = 'clipsPage:' || pages.workspace_id AND s.value_json = json_quote(pages.parent_id)))));
+UPDATE page_snapshots SET web_origin = (SELECT p.web_origin FROM pages p WHERE p.id = page_snapshots.page_id);`;
 
 export const migrations: Migration[] = [
   {
@@ -719,6 +744,17 @@ CREATE INDEX idx_page_batches_ws ON page_batches(workspace_id, created_at DESC);
 ALTER TABLE agent_activity ADD COLUMN batch_id TEXT;
 CREATE INDEX idx_agent_activity_batch ON agent_activity(batch_id);
 `,
+  },
+  {
+    version: 16,
+    name: 'page_web_origin',
+    // Where text came from (src/core/web-origin.ts), so connected assistants are told to treat it as data.
+    // Versions keep the mark too: restoring one brings its text back. Existing clips are marked after the
+    // triggers are re-created, so the marks also reach PCs that received the pages without them.
+    sql: `
+ALTER TABLE pages ADD COLUMN web_origin TEXT;
+ALTER TABLE page_snapshots ADD COLUMN web_origin TEXT;
+` + syncTriggersSql(SYNC_TABLES_V16.filter((t) => t.name === 'pages')) + '\n' + LEGACY_WEB_ORIGIN_SQL,
   },
 ];
 

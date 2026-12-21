@@ -471,7 +471,7 @@ interface DialogState {
 const useDialog = create<DialogState>(() => ({ kind: null, title: '' }));
 
 export function confirmDialog(title: string, body?: string, opts: { danger?: boolean; confirmLabel?: string } = {}): Promise<boolean> {
-  return new Promise((resolve) => useDialog.setState({ kind: 'confirm', title, body, ...opts, resolve: (v) => resolve(!!v) }));
+  return new Promise((resolve) => useDialog.setState({ kind: 'confirm', title, body, danger: false, confirmLabel: undefined, ...opts, resolve: (v) => resolve(!!v) }));
 }
 
 export function promptDialog(title: string, defaultValue = '', body?: string): Promise<string | null> {
