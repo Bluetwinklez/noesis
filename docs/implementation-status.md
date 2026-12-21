@@ -485,6 +485,7 @@ were not run. No Rust, dependency or schema changes.
 | Auto-update | done (config) | Tauri updater, minisign-signed, every push to `main` publishes a build. Needs the `TAURI_SIGNING_PRIVATE_KEY` secret; end-to-end update not yet observed |
 | Code signing | blocked | No certificate |
 | Performance benchmarks | done | Reproducible 5,000-page / 100,000-row / 1,000-source seed, data and browser startup, search, paginated table and full export/import measurements. Packaged WebView2 cold start remains manual |
+| Command line tool (`search`, `read`, `recent`, `tags`, `daily`, `create`) | done | `src/mcp/node/cli.ts` on the Node sidecar, bundled to `dist-mcp/noesis-cli.mjs` by `npm run build:mcp`; read commands are read-only, `create` uses the normal write path as "Noesis CLI"; `daily` only prints an existing note; `docs/cli.md`, `tests/unit/cli.test.ts` |
 | CI (GitHub Actions): Linux tests + E2E, Windows tests + installer + checksums; tag release | done | `.github/workflows/ci.yml` runs typecheck, Vitest, Node MCP sidecar build + smoke test, mock `eval:ai`, `npm audit`, `cargo audit`, Playwright on Linux, plus Rust tests, NSIS/MSI build, checksums and install/launch/uninstall smoke test on Windows |
 | REA research | partial | REA installed and verified, and used for self-analysis of the bundle. Competitor targets were blocked by the network policy. See `docs/research/` |
 
