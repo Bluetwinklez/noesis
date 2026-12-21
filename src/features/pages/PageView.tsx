@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Editor as TEditor } from '@tiptap/react';
 import {
@@ -29,7 +30,7 @@ import {
   Presentation as PresentIcon,
 } from 'lucide-react';
 import { repos, useApp, wsId } from '../../app/state';
-import { useT } from '../../i18n';
+import { t as tr, useT } from '../../i18n';
 import { Badge, Button, confirmDialog, cx, EmptyState, IconButton, MenuButton, Modal, Popover, promptDialog, Spinner, useAsync, type MenuItem } from '../../components/ui';
 import { NoteEditor, runAiOnSelection } from '../../editor/Editor';
 import type { DocNode } from '../../core/doc';
@@ -72,6 +73,9 @@ const COVERS = [
   'linear-gradient(135deg,#fbcfe8,#c4b5fd,#93c5fd)',
 ];
 
+/** Running body saves by page. They run one at a time, and a page opened again waits for them before it loads. */
+const bodySaves = new Map<string, Promise<void>>();
+
 export function PageView({ id }: { id: string }) {
   const t = useT();
   const version = useApp((s) => s.version);
@@ -81,15 +85,31 @@ export function PageView({ id }: { id: string }) {
   const [page, setPage] = useState<Page | null | undefined>(undefined);
   const targetBlock = useApp((s) => (s.route.name === 'page' && s.route.id === id ? s.route.blockId : undefined));
   const [title, setTitle] = useState('');
-  const [loadedNonce, setLoadedNonce] = useState(reloadNonce);
+  const [bodyRevision, setBodyRevision] = useState(0);
   const lastDbTitleRef = useRef<string | undefined>(undefined);
   const activeIdRef = useRef(id);
   activeIdRef.current = id;
   const editorRef = useRef<TEditor | null>(null);
-  const lastSavedJsonRef = useRef<string | null | undefined>(undefined);
+  const mountedRef = useRef(true);
+  /** A typed title that is not in the database yet. */
+  const pendingTitleRef = useRef<string | null>(null);
+  /**
+   * The body as this editor last loaded or saved it (`base`, undefined until loaded), numbered edits
+   * (made, handed to a save, saved), and whether `base` was written here since the last load.
+   */
+  const body = useMemo(() => ({ base: undefined as string | null | undefined, edits: 0, queued: 0, saved: 0, own: false }), [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [wordCount, setWordCount] = useState(0);
   const [tocOpen, setTocOpen] = useState(false);
   const [readyEditor, setReadyEditor] = useState<TEditor | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   // A link to a block scrolls to it and highlights it briefly.
   useEffect(() => {
     if (!targetBlock || !readyEditor || readyEditor.isDestroyed) return;
@@ -104,22 +124,45 @@ export function PageView({ id }: { id: string }) {
 
   const saveContent = useMemo(
     () =>
-      debounce(async (doc: DocNode) => {
+      debounce((doc: DocNode, edit: number) => {
         useSaveStatus.setState({ status: 'saving' });
-        for (let attempt = 0; attempt < 3; attempt++) {
-          try {
-            await repos().pages.saveContent(id, doc);
-            lastSavedJsonRef.current = JSON.stringify(doc);
-            useSaveStatus.setState({ status: 'saved' });
-            return;
-          } catch (e) {
-            useSaveStatus.setState({ status: 'error' });
-            if (attempt === 2) reportError(e);
-            await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+        const json = JSON.stringify(doc);
+        const save = async () => {
+          for (let attempt = 0; attempt < 3; attempt++) {
+            // A newer save is waiting and contains this text; writing it now would only delay or undo that one.
+            if (edit < body.queued) return;
+            try {
+              const conflict = await repos().pages.saveContent(id, doc, undefined, body.base);
+              body.base = json;
+              body.saved = edit;
+              body.own = true;
+              useSaveStatus.setState({ status: 'saved' });
+              if (conflict)
+                useApp.getState().toast(tr('page.externalConflict', { title: lastDbTitleRef.current?.trim() || tr('common.untitled') }), 'info', {
+                  label: tr('page.history'),
+                  run: () => (mountedRef.current ? setHistoryOpen(true) : useApp.getState().navigate({ name: 'page', id })),
+                });
+              return;
+            } catch (e) {
+              useSaveStatus.setState({ status: 'error' });
+              if (attempt < 2) await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+              else {
+                reportError(e);
+                // The body may be refused for good (locked outside): keep the text where it can be found again.
+                await repos().pages.saveSnapshot(id, lastDbTitleRef.current ?? '', json).catch(() => undefined);
+              }
+            }
           }
-        }
+        };
+        body.queued = edit;
+        const running = bodySaves.get(id);
+        const mine = (running ? running.then(save) : save()).finally(() => {
+          if (bodySaves.get(id) === mine) bodySaves.delete(id);
+        });
+        bodySaves.set(id, mine);
+        return mine;
       }, 500),
-    [id],
+    [id, body],
   );
 
   const saveTitle = useMemo(
@@ -127,6 +170,7 @@ export function PageView({ id }: { id: string }) {
       debounce(async (value: string) => {
         lastDbTitleRef.current = value;
         await repos().pages.updateMeta(id, { title: value });
+        if (pendingTitleRef.current === value) pendingTitleRef.current = null;
         bump();
       }, 400),
     [id, bump],
@@ -135,6 +179,7 @@ export function PageView({ id }: { id: string }) {
   const applySuggestedTitle = useCallback(
     async (next: string) => {
       saveTitle.cancel();
+      pendingTitleRef.current = null;
       await repos().pages.updateMeta(id, { title: next });
       if (activeIdRef.current === id) {
         lastDbTitleRef.current = next;
@@ -145,47 +190,52 @@ export function PageView({ id }: { id: string }) {
     [id, bump, saveTitle],
   );
 
+  // Loads the page, and compares it again after every change in the app or in another process: details
+  // (favorite, icon, title …) refresh in place, and a body changed elsewhere replaces the editor's. Unsaved
+  // text is never replaced: its save sees the other version and keeps it in the version history.
   useEffect(() => {
     let alive = true;
-    if (reloadNonce > 0) {
-      saveContent.cancel();
-      saveTitle.cancel();
-    }
-    void repos()
-      .pages.get(id)
-      .then((p) => {
-        if (!alive) return;
-        lastDbTitleRef.current = p?.title;
-        setPage(p ?? null);
-        setTitle(p?.title ?? '');
-        setWordCount(p?.content_text.split(/\s+/).filter(Boolean).length ?? 0);
-        setLoadedNonce(reloadNonce);
-        if (p && !p.deleted_at) void repos().pages.touchRecent(id);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [id, reloadNonce, saveContent, saveTitle]);
-
-  // Meta refresh (favorite, icon, external rename …) without reloading editor content.
-  useEffect(() => {
-    if (page === undefined) return;
-    let alive = true;
-    void repos()
-      .pages.get(id)
-      .then((p) => {
-        if (!alive || !p) return;
-        if (p.title !== lastDbTitleRef.current) {
-          lastDbTitleRef.current = p.title;
-          setTitle(p.title);
-        }
+    void (async () => {
+      await bodySaves.get(id);
+      const { edits, saved } = body;
+      const p = await repos().pages.get(id);
+      if (!alive) return;
+      const first = body.base === undefined;
+      const clean = edits === saved && body.edits === edits;
+      if (!p) {
+        if (clean) setPage(null);
+        return;
+      }
+      if (p.title !== lastDbTitleRef.current && pendingTitleRef.current === null) {
+        lastDbTitleRef.current = p.title;
+        setTitle(p.title);
+      }
+      if (!first && (!clean || p.content_json === body.base)) {
         setPage((cur) => (cur ? { ...cur, ...p, content_json: cur.content_json } : p));
-      });
+        return;
+      }
+      const replaced = body.own ? body.base : null;
+      body.base = p.content_json;
+      body.own = false;
+      const show = () => {
+        setPage(p);
+        setWordCount(p.content_text.split(/\s+/).filter(Boolean).length);
+        if (!first) setBodyRevision((n) => n + 1);
+      };
+      if (first) {
+        show();
+        if (!p.deleted_at) void repos().pages.touchRecent(id);
+        return;
+      }
+      // At once: a key pressed in the old editor after this point would save the old text over the new body.
+      flushSync(show);
+      // The other writer took no snapshot if there was one in the last minutes, so what was typed here may be nowhere else.
+      if (replaced) await repos().pages.saveSnapshot(id, p.title, replaced).catch(reportError);
+    })();
     return () => {
       alive = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [version]);
+  }, [id, body, reloadNonce, version]);
 
   // Flush pending edits when leaving the page or the window; quitting, updating and external replacements wait for them.
   useEffect(() => {
@@ -194,8 +244,8 @@ export function PageView({ id }: { id: string }) {
     const unregister = registerFlusher(() => saveContent.settle(), id);
     return () => {
       window.removeEventListener('beforeunload', flush);
-      unregister();
-      flush();
+      // Still registered while it runs, so quitting right after leaving a page waits for it.
+      void saveContent.settle().finally(unregister);
       useSaveStatus.setState({ status: 'idle' });
     };
   }, [saveContent, id]);
@@ -211,10 +261,10 @@ export function PageView({ id }: { id: string }) {
   const onChange = useCallback(
     (doc: DocNode, editor: TEditor) => {
       useSaveStatus.setState({ status: 'saving' });
-      saveContent(doc);
+      saveContent(doc, ++body.edits);
       setWordCount(editor.getText().split(/\s+/).filter(Boolean).length);
     },
-    [saveContent],
+    [saveContent, body],
   );
 
   if (page === undefined)
@@ -249,7 +299,7 @@ export function PageView({ id }: { id: string }) {
       )}
       <Cover page={page} />
       <div className={cx('mx-auto', width)}>
-        <PageHeaderBar page={page} title={title} editorRef={editorRef} wordCount={wordCount} />
+        <PageHeaderBar page={page} title={title} editorRef={editorRef} wordCount={wordCount} historyOpen={historyOpen} setHistoryOpen={setHistoryOpen} />
         <IconPicker page={page} />
         <textarea
           data-page-title
@@ -259,6 +309,7 @@ export function PageView({ id }: { id: string }) {
           rows={1}
           readOnly={!!page.deleted_at || !!page.is_locked}
           onChange={(e) => {
+            pendingTitleRef.current = e.target.value;
             setTitle(e.target.value);
             saveTitle(e.target.value);
           }}
@@ -307,7 +358,7 @@ export function PageView({ id }: { id: string }) {
         ) : (
           <div className="mt-4">
             <NoteEditor
-              key={`${id}:${loadedNonce}`}
+              key={`${id}:${bodyRevision}`}
               pageId={id}
               initialContent={initial}
               onChange={onChange}
@@ -326,7 +377,7 @@ export function PageView({ id }: { id: string }) {
         <Backlinks pageId={id} />
         <LocalGraph pageId={id} />
         {page.kind === 'page' && !page.deleted_at && (
-          <LinkSuggestions key={`${id}:${loadedNonce}`} pageId={id} editor={readyEditor} />
+          <LinkSuggestions key={`${id}:${bodyRevision}`} pageId={id} editor={readyEditor} />
         )}
         <RelatedNotes page={page} />
       </div>
@@ -424,11 +475,15 @@ function PageHeaderBar({
   title,
   editorRef,
   wordCount,
+  historyOpen,
+  setHistoryOpen,
 }: {
   page: Page;
   title: string;
   editorRef: React.RefObject<TEditor | null>;
   wordCount: number;
+  historyOpen: boolean;
+  setHistoryOpen: (open: boolean) => void;
 }) {
   const showWordCount = useApp((s) => s.prefs.showWordCount);
   const hasAi = useApp((s) => s.ai.provider !== 'none');
@@ -436,7 +491,6 @@ function PageHeaderBar({
   const t = useT();
   const bump = useApp((s) => s.bump);
   const navigate = useApp((s) => s.navigate);
-  const [historyOpen, setHistoryOpen] = useState(false);
   const [presenting, setPresenting] = useState<DocNode | null>(null);
   const [moveOpen, setMoveOpen] = useState(false);
   const [makingCards, setMakingCards] = useState(false);
@@ -683,8 +737,16 @@ function HistoryDialog({ open, onClose, page, editorRef }: { open: boolean; onCl
               icon={<RotateCcw className="size-3.5" />}
               onClick={async () => {
                 if (!(await confirmDialog(t('page.restoreVersion')))) return;
-                editorRef.current?.commands.setContent(JSON.parse(s.content_json), { emitUpdate: true });
-                onClose();
+                const editor = editorRef.current;
+                if (!editor) return;
+                try {
+                  // The periodic snapshot is often too recent to be taken again; the text being replaced must stay in the list.
+                  await repos().pages.saveSnapshot(page.id, page.title, JSON.stringify(editor.getJSON()));
+                  editorRef.current?.commands.setContent(JSON.parse(s.content_json), { emitUpdate: true });
+                  onClose();
+                } catch (e) {
+                  reportError(e);
+                }
               }}
             >
               {t('common.restore')}

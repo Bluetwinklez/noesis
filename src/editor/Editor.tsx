@@ -360,7 +360,10 @@ export function NoteEditor({ pageId, initialContent, onChange, onReady, editable
           return true;
         },
       },
-      onUpdate: ({ editor }) => onChangeRef.current(editor.getJSON() as DocNode, editor),
+      // Locking or unlocking a page also sends an update, without a change to save.
+      onUpdate: ({ editor, transaction, appendedTransactions }) => {
+        if (transaction.docChanged || appendedTransactions.some((tr) => tr.docChanged)) onChangeRef.current(editor.getJSON() as DocNode, editor);
+      },
       immediatelyRender: true,
     },
     [pageId],

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- While the desktop app is open it notices writes made to its database by another process, such as the Node MCP sidecar (`src/app/externalWrites.ts`): lists, tree, tags and tasks refresh, and an open note shows the new text. Neither side is lost: text not yet saved stays in the editor and the other version goes to **Version history** with a notice; text that was already saved and then replaced goes there too, and so does the current text when a version is restored (`src/features/pages/PageView.tsx`, `src/core/repos/pages.ts`).
+- Fixed: a failed save that was retried could overwrite newer text; quitting right after leaving a note did not wait for a save being retried; text typed while an assistant's change to the same note was loading was dropped; locking a note tried to save it and reported an error. Tests in `tests/unit/page-view-saves.test.tsx`, `tests/unit/external-writes.test.ts` and `tests/e2e/app.spec.ts`.
 - The phone's notes list skips drawing rows that are off screen until they are scrolled to, so long lists open and scroll quickly (`src/components/shell/NoteRow.tsx`).
 - On a phone, a daily note's top bar shows its date with buttons for the day before and after (`DailyNav` in `src/components/shell/MobileShell.tsx`, `dailyNoteDate` and `shiftDay` in `src/features/daily-notes/daily.ts`; tests in `tests/unit/daily-notes.test.ts` and `tests/e2e/mobile.spec.ts`).
 - The phone's formatting bar has **Link to a note**, which opens the note picker without typing brackets (`src/components/shell/KeyboardBar.tsx`; e2e test in `tests/e2e/mobile.spec.ts`).

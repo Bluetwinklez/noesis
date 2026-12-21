@@ -14,6 +14,13 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### External database write detection (unreleased)
+
+- Desktop only: `src/app/externalWrites.ts` (started in `src/app/boot.ts`) reads `PRAGMA data_version` through the app's one SQLite connection every 3 seconds while the window is visible, and at once on focus. SQLite changes that number only for commits of another connection, so the app's own writes, its MCP host included, are ignored. The guard in `src-tauri/src/db.rs` already allows the pragma; no Rust change.
+- A change calls `bump()`. `PageView` compares the stored body with the one it last loaded or saved on every refresh: a different body replaces the editor's only when nothing is unsaved. Otherwise the autosave passes the body it expects to `PageRepo.saveContent`, which keeps an unexpected one in `page_snapshots` in the same transaction.
+- Body saves of a page run one at a time, and a page opened again waits for them. History keeps 20 entries per page; each preserved version takes one place.
+- Not covered: a title changed on both sides (the typed one wins), and a note that is not open in the app, where the other process follows the usual one snapshot per five minutes.
+
 ### Database buttons and automations (unreleased)
 
 - Schema v14 (`database_buttons_and_automations`): `db_properties.type` allows `'button'` (label and actions in `options_json.button`); new table `db_automations` (`config_json` = trigger + actions, `enabled`). Both sync (`SYNC_TABLES_V14`; `db_properties` triggers re-created after the rebuild, `db_automations` triggers new) and are in backups (`BACKUP_TABLES`, since v14). Buttons are left out of CSV export (they hold no data).
