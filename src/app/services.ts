@@ -1,6 +1,7 @@
 import { normalizeHotkeyPrefs } from '../core/hotkeys';
 import { normalizeCustomPrompts } from '../ai/custom-prompts';
 import { useApp, repos, wsId, DEFAULT_PREFS, normalizeMcpPermissions, type ConsentRequest, type Prefs } from './state';
+import { legacyAutoApprove, resolveMcpApproval } from '../mcp/approval';
 import { createProvider } from '../ai/providers';
 import { AiError, DEFAULT_AI_CONFIG, PROVIDER_DEFAULTS, type AiConfig, type AiProvider, type ProviderId } from '../ai/types';
 import { blobStore, fetchPublicUrl, notify, secrets } from '../lib/platform';
@@ -18,6 +19,8 @@ let prefsSaveQueue: Promise<void> = Promise.resolve();
 
 export async function savePrefs(patch: Partial<Prefs>) {
   const prefs = { ...useApp.getState().prefs, ...patch };
+  // Older sidecar builds read mcpAutoApprove from the database; keep it in step with the level.
+  prefs.mcpAutoApprove = legacyAutoApprove(prefs.mcpApproval);
   useApp.setState({ prefs });
   applyTheme(prefs);
   // Fast consecutive controls (for example style then accent) must reach storage
@@ -51,6 +54,9 @@ export async function loadSettings() {
   prefs.phoneNotesSort = stored.phoneNotesSort === 'title' ? 'title' : 'recent';
   prefs.dailyNoteTitleFormat = stored.dailyNoteTitleFormat === 'short' || stored.dailyNoteTitleFormat === 'long' ? stored.dailyNoteTitleFormat : 'iso';
   prefs.dailyNoteTemplateId = typeof stored.dailyNoteTemplateId === 'string' && stored.dailyNoteTemplateId ? stored.dailyNoteTemplateId : null;
+  // Older versions only had the boolean mcpAutoApprove; true maps to 'none', everything else to 'all'.
+  prefs.mcpApproval = resolveMcpApproval(stored);
+  prefs.mcpAutoApprove = legacyAutoApprove(prefs.mcpApproval);
   prefs.mcpPermissions = normalizeMcpPermissions(stored.mcpPermissions);
   prefs.aiCustomPrompts = normalizeCustomPrompts(stored.aiCustomPrompts);
   prefs.hotkeys = normalizeHotkeyPrefs(stored.hotkeys);

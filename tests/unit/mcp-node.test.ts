@@ -296,6 +296,32 @@ describe('Node MCP sidecar', () => {
     expect(await rows("SELECT client, action FROM agent_activity")).toEqual([{ client: 'Cline', action: 'append_to_page' }]);
   });
 
+  it('honours the three approval levels and databases that only have the old field', async () => {
+    await seed();
+    const s = await open();
+    await rpc(s, 'initialize', { clientInfo: { name: 'cline' } });
+    const pageId = String((await rows("SELECT id FROM pages WHERE title = 'Existing note'"))[0].id);
+    const proposals = () => (existsSync(path.join(dir, 'proposals')) ? readdirSync(path.join(dir, 'proposals')).length : 0);
+
+    await s.repos.settings.set('prefs', { mcpApproval: 'all' });
+    expect((await call(s, 'rename_page', { page_id: pageId, title: 'Renamed 1' })).isError).toBe(true);
+    expect(proposals()).toBe(1);
+
+    await s.repos.settings.set('prefs', { mcpApproval: 'risky' });
+    expect((await call(s, 'rename_page', { page_id: pageId, title: 'Renamed 2' })).isError).toBe(false);
+    expect((await call(s, 'append_to_page', { page_id: pageId, markdown: 'Extra' })).isError).toBe(true);
+    expect(proposals()).toBe(2);
+
+    await s.repos.settings.set('prefs', { mcpApproval: 'none' });
+    expect((await call(s, 'append_to_page', { page_id: pageId, markdown: 'Extra' })).isError).toBe(false);
+
+    // Old database: only mcpAutoApprove exists.
+    await s.repos.settings.set('prefs', { mcpAutoApprove: false });
+    expect((await call(s, 'rename_page', { page_id: pageId, title: 'Renamed 3' })).isError).toBe(true);
+    await s.repos.settings.set('prefs', { mcpAutoApprove: true });
+    expect((await call(s, 'trash_page', { page_id: pageId })).isError).toBe(false);
+  });
+
   it('refuses a file that is not a Noesis database', async () => {
     const d = new NodeDriver(dbPath);
     await d.exec('CREATE TABLE other(x)');

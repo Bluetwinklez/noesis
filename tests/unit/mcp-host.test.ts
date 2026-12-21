@@ -17,7 +17,7 @@ vi.mock('../../src/app/maintenance', () => ({ runBeforeAiBackup: vi.fn(async () 
 beforeEach(async () => {
   const repos = await memoryStore();
   const workspaceId = (await repos.workspaces.create('Test workspace')).id;
-  useApp.setState({ repos, workspaceId, prefs: { ...DEFAULT_PREFS, mcpEnabled: true, mcpAutoApprove: false } });
+  useApp.setState({ repos, workspaceId, prefs: { ...DEFAULT_PREFS, mcpEnabled: true, mcpApproval: 'all' } });
   vi.clearAllMocks();
   await startMcp();
 });
@@ -48,6 +48,31 @@ it('cancels queued approvals and invalidates their MCP contexts even after resta
   expect((await ctx.repos.pages.get(page.id))?.title).toBe('Original');
 });
 
+it('risky level applies low-risk changes directly but still queues high-risk ones', async () => {
+  useApp.setState((state) => ({ prefs: { ...state.prefs, mcpApproval: 'risky' } }));
+  const ctx = createMcpContext('Agent');
+  const page = await ctx.repos.pages.create({ workspaceId: ctx.workspaceId, title: 'Original' });
+  const call = (name: string, args: Record<string, unknown>) =>
+    handleMcp({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, ctx);
+  await call('rename_page', { page_id: page.id, title: 'Renamed' });
+  expect(useMcpApprovals.getState().queue).toHaveLength(0);
+  expect((await ctx.repos.pages.get(page.id))?.title).toBe('Renamed');
+  const pending = call('trash_page', { page_id: page.id });
+  await vi.waitFor(() => expect(useMcpApprovals.getState().queue).toHaveLength(1));
+  expect(useMcpApprovals.getState().queue[0].risk).toBe('high');
+  useMcpApprovals.getState().queue[0].resolve(false);
+  expect((await pending)?.result).toMatchObject({ isError: true });
+});
+
+it('level all queues even low-risk changes', async () => {
+  const ctx = createMcpContext('Agent');
+  const page = await ctx.repos.pages.create({ workspaceId: ctx.workspaceId, title: 'Original' });
+  const pending = handleMcp({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'rename_page', arguments: { page_id: page.id, title: 'X' } } }, ctx);
+  await vi.waitFor(() => expect(useMcpApprovals.getState().queue).toHaveLength(1));
+  useMcpApprovals.getState().queue[0].resolve(false);
+  await pending;
+});
+
 it('coalesces host safety snapshots across differing client labels', async () => {
   useApp.setState((state) => ({ prefs: { ...state.prefs, backupBeforeAi: true } }));
   const first = createMcpContext('First agent');
@@ -61,7 +86,7 @@ it('coalesces host safety snapshots across differing client labels', async () =>
 });
 
 it('blocks an already approved MCP write when the endpoint is disabled before the mutation', async () => {
-  useApp.setState((state) => ({ prefs: { ...state.prefs, mcpAutoApprove: true } }));
+  useApp.setState((state) => ({ prefs: { ...state.prefs, mcpApproval: 'none' } }));
   const ctx = createMcpContext('Agent');
   const page = await ctx.repos.pages.create({ workspaceId: ctx.workspaceId, title: 'Original' });
   ctx.beforeDestructive = async () => {

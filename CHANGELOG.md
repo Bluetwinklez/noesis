@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Settings -> AI connections has three approval levels for assistants' changes (ask for every change, ask only for risky changes, never ask) instead of one switch. Rename and move are low risk; append, update, merge and trash are high risk. The old setting migrates to "never ask" or "ask for every change" and is still written for older sidecar builds (`src/mcp/approval.ts`, `src/mcp/host.ts`, `src/mcp/node/sidecar.ts`, `src/features/mcp/McpSettings.tsx`; tests in `tests/unit/mcp-approval.test.ts` and `tests/e2e/app.spec.ts`).
 - The phone's notes list skips drawing rows that are off screen until they are scrolled to, so long lists open and scroll quickly (`src/components/shell/NoteRow.tsx`).
 - On a phone, a daily note's top bar shows its date with buttons for the day before and after (`DailyNav` in `src/components/shell/MobileShell.tsx`, `dailyNoteDate` and `shiftDay` in `src/features/daily-notes/daily.ts`; tests in `tests/unit/daily-notes.test.ts` and `tests/e2e/mobile.spec.ts`).
 - The phone's formatting bar has **Link to a note**, which opens the note picker without typing brackets (`src/components/shell/KeyboardBar.tsx`; e2e test in `tests/e2e/mobile.spec.ts`).

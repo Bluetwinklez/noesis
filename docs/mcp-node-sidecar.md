@@ -42,9 +42,11 @@ The sidecar opens the user's real database, so it is conservative:
   `noesis-mcp-before-*.db` files; the app's own backups are never touched). If the backup fails the
   server falls back to read-only.
 - **Same approval rules as the app.** Reading, searching and creating new pages/tasks are allowed.
-  Changing, moving, renaming, merging or trashing an existing page is applied only when the user
-  enabled "apply without asking" (`prefs.mcpAutoApprove`); otherwise the request is declined and saved
-  to `--proposals-dir`. The create/modify/trash switches in Settings -> AI connections
+  Changing, moving, renaming, merging or trashing an existing page follows the approval level
+  (`prefs.mcpApproval`: `all`, `risky` or `none`; databases that only have the older
+  `prefs.mcpAutoApprove` count `true` as `none`, anything else as `all`). A request that needs approval is
+  declined and saved to `--proposals-dir`. Rename and move are low risk; append, update, merge and trash are
+  high risk (`src/mcp/approval.ts`). The create/modify/trash switches in Settings -> AI connections
   (`prefs.mcpPermissions`) apply here too.
 - **Write tools are derived from the server.** Every tool whose group is not `read` counts as a write
   (`toolGroup` in `src/mcp/server.ts`), so tools added later are blocked in read-only mode and backed

@@ -7,6 +7,7 @@ import { useT } from '../../i18n';
 import { Badge, Button, Switch } from '../../components/ui';
 import { connectClient, listClients, mcpStatus, setMcpEnabled, type ClientTarget, type McpStatus } from '../../mcp/host';
 import { toolList } from '../../mcp/server';
+import { MCP_APPROVAL_LEVELS } from '../../mcp/approval';
 
 function CopyBox({ text, label }: { text: string; label: string }) {
   const t = useT();
@@ -34,7 +35,7 @@ function CopyBox({ text, label }: { text: string; label: string }) {
 export function McpSettings() {
   const t = useT();
   const enabled = useApp((s) => s.prefs.mcpEnabled);
-  const autoApprove = useApp((s) => s.prefs.mcpAutoApprove);
+  const approval = useApp((s) => s.prefs.mcpApproval);
   const permissions = useApp((s) => s.prefs.mcpPermissions);
   const toast = useApp((s) => s.toast);
   const [status, setStatus] = useState<McpStatus | null>(null);
@@ -52,6 +53,31 @@ export function McpSettings() {
   const setPermission = (key: keyof McpPermissions, value: boolean) => {
     void savePrefs({ mcpPermissions: { ...useApp.getState().prefs.mcpPermissions, [key]: value } }).catch(reportError);
   };
+
+  const approvalSection = (
+    <div role="radiogroup" aria-labelledby="mcp-approval-title" className="space-y-2 rounded-md border border-line p-3">
+      <div>
+        <div id="mcp-approval-title" className="font-medium">{t('mcp.approval.title')}</div>
+        <div className="text-xs text-muted">{t('mcp.approval.hint')}</div>
+      </div>
+      {MCP_APPROVAL_LEVELS.map((level) => (
+        <label key={level} className="flex cursor-pointer items-start gap-2">
+          <input
+            type="radio"
+            name="mcp-approval"
+            value={level}
+            checked={approval === level}
+            onChange={() => void savePrefs({ mcpApproval: level }).catch(reportError)}
+            className="mt-1 accent-[var(--accent)]"
+          />
+          <span>
+            <span className="block text-sm font-medium">{t(`mcp.approval.${level}`)}</span>
+            <span className="block text-xs text-muted">{t(`mcp.approval.${level}.hint`)}</span>
+          </span>
+        </label>
+      ))}
+    </div>
+  );
 
   const permissionsSection = (
     <div className="space-y-2">
@@ -102,6 +128,7 @@ export function McpSettings() {
     return (
       <section className="space-y-5 text-sm">
         <p className="text-muted">{t('mcp.desktopOnly')}</p>
+        {approvalSection}
         {permissionsSection}
         {toolsDetails}
       </section>
@@ -132,13 +159,7 @@ export function McpSettings() {
           }}
         />
       </div>
-      <div className="flex items-center justify-between gap-4 rounded-md border border-line p-3">
-        <div>
-          <div className="font-medium">{t('mcp.autoApprove')}</div>
-          <div className="text-xs text-muted">{t('mcp.autoApproveHint')}</div>
-        </div>
-        <Switch checked={autoApprove} label={t('mcp.autoApprove')} onChange={(v) => void savePrefs({ mcpAutoApprove: v }).catch(reportError)} />
-      </div>
+      {approvalSection}
       {permissionsSection}
 
       <div>
