@@ -278,6 +278,26 @@ describe('addTagToPages', () => {
     await repos.db.driver.close?.();
   });
 
+  it('tags and restores 100 pages with a few statements per page', async () => {
+    const pages: string[] = [];
+    for (let i = 0; i < 100; i++) pages.push((await repos.pages.create({ workspaceId: ws, title: `Note ${i}` })).id);
+    const driver = repos.db.driver;
+    const exec = driver.exec.bind(driver);
+    let statements = 0;
+    driver.exec = (sql, params) => {
+      statements++;
+      return exec(sql, params);
+    };
+    // Every statement is a round trip to the Rust core on the desktop; 21 per page took 12 seconds.
+    const done = await addTagToPages(repos, ws, pages, 'bulk');
+    expect(done.changedPages).toBe(100);
+    expect(statements).toBeLessThan(400);
+    statements = 0;
+    expect(await repos.pageBatches.undo(ws, done.batchId!)).toEqual({ restored_pages: 100, skipped: [] });
+    expect(statements).toBeLessThan(400);
+    expect(await repos.pages.listTags(ws)).toEqual([]);
+  });
+
   it('tags pages as one batch that can be undone, reuses a tag with Turkish case rules and records no agent activity', async () => {
     const a = await repos.pages.create({ workspaceId: ws, title: 'A' });
     const b = await repos.pages.create({ workspaceId: ws, title: 'B' });
