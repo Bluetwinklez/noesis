@@ -32,14 +32,16 @@ const parseJson = <T>(b: Uint8Array): T => JSON.parse(new TextDecoder().decode(b
 /**
  * - `offline`: the server could not be reached; `busy`: it asked to wait, or a daily limit is used up
  * - `no_chain`: it has no chain for this code (never made, deleted, or unused for a year)
+ * - `join_none`: the same, found while joining with a code from another device
  * - `chain_full`, `too_large`: a size limit; `relay_full`, `closed`: it takes no new chains
  */
-export type RelayErrorCode = 'offline' | 'busy' | 'no_chain' | 'chain_full' | 'too_large' | 'relay_full' | 'closed' | 'server';
+export type RelayErrorCode = 'offline' | 'busy' | 'no_chain' | 'join_none' | 'chain_full' | 'too_large' | 'relay_full' | 'closed' | 'server';
 
 const TEXT: Record<RelayErrorCode, string> = {
   offline: 'The sync server could not be reached.',
   busy: 'The sync server is busy. Try again later.',
   no_chain: 'The sync server has nothing for this sync code.',
+  join_none: 'The sync server has nothing for this sync code.',
   chain_full: 'The space for this sync chain on the server is full.',
   too_large: 'One change is too large for the sync server.',
   relay_full: 'The sync server has no room for another sync chain.',
@@ -162,8 +164,9 @@ export function relayFolderIO(o: RelayOptions): RelayFolder {
         throw e instanceof RelayError ? e : new RelayError('server');
       }
       for (const f of page.files) {
+        // This device's own files, and an ack.bin written again, are no news.
+        if (!known.has(f.path)) changed = true;
         known.add(f.path);
-        changed = true;
       }
       const last = page.files.length ? page.files[page.files.length - 1].rev : rev;
       // A page that does not move on would loop forever.

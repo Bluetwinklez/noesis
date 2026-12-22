@@ -921,7 +921,6 @@ function Storage() {
       </Row>
       <DuplicatePagesPanel />
       <LinkHealthPanel />
-      <p className="mt-4 text-xs text-muted">{t('settings.syncFuture')}</p>
     </section>
   );
 }
