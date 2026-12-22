@@ -3,6 +3,10 @@
 <plist version="1.0">
 <dict>
   <key>NSCameraUsageDescription</key>
-  <string>Anthracite uses the camera only to scan the sync code QR shown on your computer.</string>
+  <string>Anthracite uses the camera to scan the sync code QR shown on your computer, and to take a photo or video you add to a note.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Anthracite uses the microphone only for the sound of a video you record to add to a note.</string>
+  <key>NSPhotoLibraryUsageDescription</key>
+  <string>Anthracite opens your photo library only when you choose a photo or video to add to a note.</string>
 </dict>
 </plist>

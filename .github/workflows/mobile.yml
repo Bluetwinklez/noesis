@@ -13,6 +13,7 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'vite.config.ts'
+      - 'scripts/testflight.mjs'
       - '.github/workflows/mobile.yml'
   push:
     branches: [main]
@@ -23,6 +24,7 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'vite.config.ts'
+      - 'scripts/testflight.mjs'
       - '.github/workflows/mobile.yml'
 
 permissions:
@@ -117,13 +119,14 @@ jobs:
       - name: Generate the Xcode project
         run: |
           command -v xcodegen >/dev/null || brew install xcodegen
-          npx tauri ios init --ci
+          node scripts/testflight.mjs config "$RUNNER_TEMP/ios.conf.json"
+          npx tauri ios init --ci --config "$RUNNER_TEMP/ios.conf.json"
       - name: Put the Noesis icons in the Xcode project
         # As for Android: with src-tauri/gen present, the App Store and home screen sizes go into the
         # project's AppIcon set. The 1024 px App Store icon must have no transparency; app-icon.svg has none.
         run: |
           npx tauri icon "$PWD/src-tauri/icons/mobile/icon.json" -o "$PWD/src-tauri/.icons-scratch"
-          test -f src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png
+          node scripts/testflight.mjs icon
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: noesis-ios-icons
@@ -135,7 +138,7 @@ jobs:
           # Not secret; without it the phone app says OneDrive is not set up.
           VITE_MS_CLIENT_ID: ${{ vars.NOESIS_MS_CLIENT_ID }}
         run: |
-          npx tauri ios build --no-sign --target aarch64 --ci
+          npx tauri ios build --no-sign --target aarch64 --ci --config "$RUNNER_TEMP/ios.conf.json"
           find src-tauri/gen/apple/build -name '*.ipa' -print | tee ipa-list.txt
           test -s ipa-list.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -143,3 +146,6 @@ jobs:
           name: noesis-ios-unsigned
           path: src-tauri/gen/apple/build/**/*.ipa
           if-no-files-found: error
+      - name: Check what the App Store asks for
+        # The part of the TestFlight workflow that needs no key (docs/mobile.md).
+        run: node scripts/testflight.mjs prepare src-tauri/gen/apple/build/noesis_iOS.xcarchive

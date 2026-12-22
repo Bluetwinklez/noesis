@@ -2,7 +2,8 @@
 
 Status (2026-12-11): the phone apps build in CI, unsigned, and can sync with the PCs through
 OneDrive once the owner has made the Microsoft app registration below. They are not in the App
-Store or Google Play yet.
+Store or Google Play yet. A workflow for TestFlight is ready and waits for the owner's API key
+([TestFlight](#testflight)).
 
 ## What is in this step
 
@@ -195,21 +196,93 @@ The iPhone app is called **Anthracite**, because the name Noesis was taken in th
 set in `tauri.ios.conf.json` and `src/lib/brand.ts`; the PC and Android apps, the `Noesis Sync` folder and
 the file formats keep the name Noesis.
 
-1. In the Apple Developer account, register the App ID `app.noesis.mobile` (or choose another
-   identifier and change `tauri.ios.conf.json`).
-2. Create an App Store provisioning profile for it with the team's distribution certificate.
-3. Create the app in App Store Connect.
-4. Add the signing certificate, the profile and an App Store Connect API key as GitHub secrets of
-   this repository. Eczam's TestFlight workflow already uses the same kind of secrets.
+The App ID `app.noesis.mobile` and the app record in App Store Connect exist. What is left is under
+[TestFlight](#testflight).
 
 Android (Google Play):
 1. Create an upload keystore and keep a copy somewhere safe; losing it blocks updates.
 2. Create the app in Play Console with the package name `app.noesis.mobile`.
 3. Add the keystore (base64) and its passwords as GitHub secrets.
 
-After that, signing and a TestFlight / internal testing upload can be added to the workflow, and
-the generated `src-tauri/gen/apple` and `src-tauri/gen/android` projects should be committed
-(they are ignored in `.gitignore` today) so signing settings and icons stay in the repository.
+After that, signing and an internal testing upload can be added to the workflow.
+
+## TestFlight
+
+`.github/workflows/testflight.yml` builds the iPhone app from `main`, signs it and uploads it. It
+runs only when the owner starts it. There is no certificate or profile file: Apple keeps the
+certificate and signs with it (cloud signing), and an App Store Connect API key asks for that. This
+workflow has not run with a real key yet.
+
+### Set up once (a phone is enough)
+
+Use the browser, not the App Store Connect or GitHub app. If a page is cut off, ask the browser for
+the desktop site.
+
+1. Open https://appstoreconnect.apple.com/access/integrations/api (**Users and Access →
+   Integrations → App Store Connect API → Team Keys**). The first time, the account holder has to
+   press **Request Access**.
+2. Make a key with **+**: any name, access **Admin**. A lower role can upload but cannot use cloud
+   signing.
+3. Note the **Issuer ID** above the list and the **Key ID** next to the new key.
+4. **Download** the key. Apple offers it only once; keep `AuthKey_….p8` in a private place, such as
+   a password manager. It is a text file: on an iPhone, if Files does not show the text, make a copy
+   and rename it to end in `.txt`. Copy all of it, with the BEGIN and END lines.
+5. In this repository on github.com, open **Settings → Secrets and variables → Actions → New
+   repository secret** and add three secrets. The names must match exactly:
+
+   | Name | Value |
+   | --- | --- |
+   | `ASC_API_KEY_ID` | the Key ID |
+   | `ASC_API_ISSUER_ID` | the Issuer ID |
+   | `ASC_API_PRIVATE_KEY` | the text of the `.p8` file |
+
+   Put them nowhere else: not in a variable, an issue or a chat. Lost line breaks and extra spaces
+   in the key are repaired by the workflow.
+6. For OneDrive sign-in in this build, `NOESIS_MS_CLIENT_ID` must be set as well (see above).
+
+### Send a build
+
+1. **Actions → TestFlight → Run workflow**, branch `main`. Leave the version empty to use the one in
+   `src-tauri/tauri.conf.json`. Once a version has been released in the App Store, type a higher one.
+2. The first minute checks the secrets, the key and the app record, and says what is wrong. The whole
+   run takes roughly half an hour, part of it waiting for Apple.
+3. In App Store Connect → **TestFlight**, answer the encryption question if the build says "Missing
+   Compliance", then add yourself to an internal group. Install with the TestFlight app.
+
+The build number is `<run>.<attempt>` of this workflow, so each upload is higher than the last. The
+desktop's `v0.1.N` versions do not change. Renaming the workflow file restarts the count, and Apple
+then refuses builds of the same version.
+
+If the key leaks or is no longer needed, **revoke** it on the page from step 1; an Admin key can do
+almost anything in the team's account.
+
+### The encryption question (owner's answer)
+
+Apple asks for each build whether the app uses encryption that is not exempt from export rules. The
+project does not answer it: `ITSAppUsesNonExemptEncryption` is left out on purpose, so App Store
+Connect asks. The facts to answer with:
+
+- Connections to OneDrive, AI services and web pages use HTTPS. Part of it runs through the TLS library
+  built into the app (rustls), not through iOS.
+- With sync on, notes are encrypted before they go to OneDrive: AES-256-GCM, with keys from
+  HKDF-SHA256 or, for older folders, PBKDF2-SHA256. These are published standard algorithms, run by
+  the system's web view; there is no home-made cipher (`src/core/sync/folder.ts`).
+- Sync codes and sign-ins are kept in the iOS Keychain. The notes database itself is not encrypted.
+
+Whether this counts as exempt, and whether a yearly report or a French declaration is needed, is a
+legal answer that only the account owner can give. Apple explains the choices at
+https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations.
+Once decided, the key can be added to `src-tauri/Info.ios.plist` so Apple stops asking.
+
+### How it signs
+
+`scripts/testflight.mjs` holds the steps. The build makes an unsigned archive without seeing any
+secret. The script then checks what App Store Connect looks at (iOS 26 SDK, arm64 only, icon, launch
+screen, iPad orientations, permission texts), adds `src-tauri/ios/PrivacyInfo.xcprivacy` and the
+entitlements, and lets `xcodebuild -exportArchive` sign it. Before the upload it checks the
+certificate type, the team, the profile and the entitlements, including the app's own Keychain group.
+The repository is public, so the signed app is not kept as an artifact and the key file is deleted.
+`mobile.yml` runs the steps up to the signature on every pull request that touches the app.
 
 ## Building on a Mac
 
