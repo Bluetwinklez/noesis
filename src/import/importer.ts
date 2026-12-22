@@ -115,15 +115,15 @@ export async function expandInputs(files: ImportFile[]): Promise<ImportFile[]> {
   return out;
 }
 
-function splitFrontMatter(md: string): { body: string; tags: string[] } {
+export function splitFrontMatter(md: string): { body: string; tags: string[]; raw: string } {
   const m = md.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
-  if (!m) return { body: md, tags: [] };
+  if (!m) return { body: md, tags: [], raw: '' };
   const tags: string[] = [];
   const inline = m[1].match(/^tags:\s*\[(.*)\]\s*$/m);
   if (inline) tags.push(...inline[1].split(',').map((t) => t.trim().replace(/^["']|["']$/g, '')));
   const block = m[1].match(/^tags:\s*\n((?:\s*-\s*.+\n?)+)/m);
   if (block) tags.push(...block[1].split('\n').map((l) => l.replace(/^\s*-\s*/, '').trim()));
-  return { body: md.slice(m[0].length), tags: tags.filter(Boolean).map((t) => t.replace(/^#/, '')) };
+  return { body: md.slice(m[0].length), tags: tags.filter(Boolean).map((t) => t.replace(/^#/, '')), raw: m[1] };
 }
 
 function guessType(values: string[]): 'number' | 'checkbox' | 'url' | 'date' | 'text' {

@@ -1,4 +1,4 @@
-import type { Database } from '../db/driver';
+import type { Database, Executor } from '../db/driver';
 import type {
   Attachment,
   AudioOverview,
@@ -409,8 +409,9 @@ export class SettingsRepo {
     return row ? parseJson<T>(row.value_json, fallback) : fallback;
   }
 
-  async set(key: string, value: unknown) {
-    await this.db.run(
+  /** `ex`: an open transaction, when the value must be saved together with something else. */
+  async set(key: string, value: unknown, ex: Executor = this.db) {
+    await ex.run(
       'INSERT INTO settings(key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json',
       [key, JSON.stringify(value)],
     );

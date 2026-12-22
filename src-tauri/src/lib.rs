@@ -1,5 +1,6 @@
 mod db;
 mod files;
+mod inboxfolder;
 mod mcp;
 mod mdfolder;
 mod net;
@@ -453,6 +454,7 @@ async fn sync_folder_choose(app: tauri::AppHandle, state: State<'_, AppState>) -
         return Err("the chosen folder is not available".into());
     }
     let root = base.join(syncfolder::SUBFOLDER);
+    inboxfolder::check_other(&state.data_dir, &root)?;
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     syncfolder::save_root(&state.data_dir, &root)?;
     Ok(Some(root.to_string_lossy().into_owned()))
@@ -511,6 +513,7 @@ async fn md_folder_choose(app: tauri::AppHandle, state: State<'_, AppState>) -> 
         return Err("the chosen folder is not available".into());
     }
     let root = base.join(mdfolder::SUBFOLDER);
+    inboxfolder::check_other(&state.data_dir, &root)?;
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     mdfolder::save_root(&state.data_dir, &root)?;
     Ok(Some(root.to_string_lossy().into_owned()))
@@ -542,6 +545,46 @@ async fn md_folder_write(state: State<'_, AppState>, request: tauri::ipc::Reques
 #[tauri::command]
 async fn md_folder_remove(state: State<'_, AppState>, path: String) -> Result<(), String> {
     mdfolder::remove(&md_root(&state)?, &path)
+}
+
+// ------------------------------------------------------------ inbox folder (files become notes)
+
+/// Shows the native folder dialog. The path never comes from the WebView. Returns None when the
+/// user cancels.
+#[tauri::command]
+async fn inbox_folder_choose(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Option<String>, String> {
+    let Some(root) = pick_folder(&app)? else { return Ok(None) };
+    inboxfolder::check_choice(&state.data_dir, &root)?;
+    inboxfolder::save_root(&state.data_dir, &root)?;
+    Ok(Some(root.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+fn inbox_folder_get(state: State<'_, AppState>) -> Option<String> {
+    inboxfolder::load_root(&state.data_dir).map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Forgets the folder on this PC; the files in it stay.
+#[tauri::command]
+fn inbox_folder_forget(state: State<'_, AppState>) -> Result<(), String> {
+    inboxfolder::clear_root(&state.data_dir)
+}
+
+#[tauri::command]
+async fn inbox_folder_list(state: State<'_, AppState>) -> Result<inboxfolder::Listing, String> {
+    inboxfolder::list(&inboxfolder::root(&state.data_dir)?)
+}
+
+#[tauri::command]
+async fn inbox_folder_read(state: State<'_, AppState>, name: String) -> Result<tauri::ipc::Response, String> {
+    let (meta, bytes) = inboxfolder::read(&inboxfolder::root(&state.data_dir)?, &name, &chrono_like_stamp())?;
+    Ok(tauri::ipc::Response::new(pack_binary(&meta, &bytes)))
+}
+
+/// Moves one imported file into the `Noesis processed` subfolder; never replaces a file.
+#[tauri::command]
+async fn inbox_folder_move(state: State<'_, AppState>, name: String, target: String, size: u64, modified: u64) -> Result<String, String> {
+    inboxfolder::move_to_processed(&inboxfolder::root(&state.data_dir)?, &name, &target, size, modified).map(str::to_string)
 }
 
 // ------------------------------------------------------------ AI connections (MCP)
@@ -819,6 +862,12 @@ pub fn run() {
             md_folder_forget,
             md_folder_write,
             md_folder_remove,
+            inbox_folder_choose,
+            inbox_folder_get,
+            inbox_folder_forget,
+            inbox_folder_list,
+            inbox_folder_read,
+            inbox_folder_move,
             fetch_public_url,
             mcp_start,
             mcp_stop,

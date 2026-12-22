@@ -222,6 +222,17 @@ were not run. No Rust, dependency or schema changes.
 - Tests: `tests/unit/markdown-folder.test.ts` (13), Rust `mdfolder` tests (3), e2e `markdown folder`.
 - Limits: one-way (edits in the folder are not read back); attachments and images are not copied (their links stay `attachment:` links); the copy follows the current workspace.
 
+### Inbox folder: dropped files become notes (unreleased)
+
+- `src-tauri/src/inboxfolder.rs` + `inbox_folder_choose/get/forget/list/read/move`: folder only from the native dialog (`<app data>/inbox-folder.json`); bare `.md` names at the top level, regular files only (no symbolic links or junctions), 2 MB per file, 2,000 files per listing. The move goes to `Noesis processed` with `MoveFileExW` without the replace flag, so it cannot overwrite, and only when size and time are still the ones that were read.
+- The inbox must not be, contain or be inside the Markdown folder, the sync folder or the app data folder. This is checked when the inbox is chosen, when one of the other two is chosen, and on every scan. Folders managed by OneDrive or iCloud are allowed; reading an online-only file downloads it. Not tried with a real cloud folder yet.
+- `src/import/inbox.ts`: one scan. A file is read when its size and time did not change for 2 seconds. Title: front matter `title`, else the first top-level `#` heading, else the file name. Front matter `tags` as in the Markdown import; an http(s) `source`, `source_url` or `url` sets `web_origin`. Other front matter stays only in the processed file. At most 50 notes per scan.
+- Crash safety: the note, its tags and a marker (`inbox-folder:pending`: content hash, size and time, planned target name) are saved in one transaction, the database is flushed (WAL checkpoint), then the file is moved. While the marker exists, the same content under the same name is only moved. If the planned name is already taken in `Noesis processed`, the earlier move had finished, so the file was dropped again and is imported again.
+- Empty files, files that are not UTF-8, too large files, links and invalid names stay where they are and are listed with a reason in Settings.
+- `src/app/inbox-folder.ts`: every 10 seconds while the app runs, also with the window in the tray (the WebView may slow the timer down to about once a minute there); scans never overlap. Notes go to the workspace that is open, under its "Inbox" page, which is found by id and made again when it is in the trash or archived. Files already in the folder are imported only after a question.
+- Limits: a file edited while its move is stuck becomes a second note with the new text; two PCs watching one shared folder can both import a file; images next to the file are not copied.
+- Tests: `tests/unit/inbox-folder.test.ts` (crash points, half-written files, name collisions, failed moves), Rust `inboxfolder` tests (names, overlap, no overwriting, junctions), e2e `inbox folder`. Not yet tested by hand in the installed Windows app.
+
 ### Pre-update backup (unreleased)
 
 - Added `backupBeforeUpdate` and `beforeUpdateBackupNeeded` in `src/app/maintenance.ts`, wired through `openStore`'s `beforeMigrate` hook (`src/core/store.ts`, `src/app/boot.ts`, desktop only).
@@ -487,6 +498,7 @@ were not run. No Rust, dependency or schema changes.
 | Keyring secret storage | done | Linux/Windows backends compiled; Windows Credential Manager not verified on a real Windows host in this session |
 | Cloud sync | in-progress | Sync core phase 1 part 1 (schema v11 change log in `src/core/db/migrations.ts`, merge engine in `src/core/sync/engine.ts`, 25 unit tests in `tests/unit/sync.test.ts`) done; shared-folder transport, encryption and settings panel done (`src/core/sync/folder.ts`, `src/app/sync.ts`); attachments, settings sync, compaction and a two-PC OneDrive test pending; owner chose a shared cloud folder (Option A, `docs/architecture/sync-design.md`) |
 | Markdown folder (live one-way copy) | done | Settings → Markdown folder; `src/core/markdown-folder.ts`, `src/app/markdown-folder.ts`, `src-tauri/src/mdfolder.rs`; Rust path checks verified only by CI on Windows |
+| Inbox folder (dropped `.md` files become notes) | done | Settings → Inbox folder; `src/import/inbox.ts`, `src/app/inbox-folder.ts`, `src-tauri/src/inboxfolder.rs`; Rust file access verified only by CI on Windows |
 | Quick capture (global shortcut, tray) | done | `Ctrl+Shift+Space` system-wide; notes go to an Inbox page |
 | Close to tray (desktop) | done in code, not verified interactively | Closing the window hides it (Settings → General, default on); tray left click, tray "Open" and a second launch show it again; "Quit" exits for real. Hide/show must be checked on a Windows desktop (CI cannot) |
 | Web clipper (browser extension) | done | `extensions/web-clipper`, MV3; developer-mode install; not in stores |
