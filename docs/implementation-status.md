@@ -22,6 +22,10 @@ Security scanning, immutable action references and an English audit were added. 
 - `confirmDialog` no longer shows the button label of the previous confirmation.
 - Tests: `tests/unit/web-origin.test.ts`, e2e `a page from the web shows its source, and only the user removes the label`. Local run (Windows): typecheck passed, 699 unit tests in 93 files passed, and the new and MCP-related e2e scenarios passed in Chrome. The full e2e suite and the native app were not run.
 
+### Note maintenance report (unreleased, 2026-12-22)
+
+- `src/core/note-maintenance.ts` builds one read-only report of broken links, orphan pages, duplicate pages, untagged pages and stale pages (definitions and exclusions in [note-maintenance.md](note-maintenance.md)); it is shown in the **Note maintenance** view (sidebar, command palette) and returned by the MCP tool `get_maintenance_report`. Tagging untagged pages reuses the batch-with-undo path as the person's own action without an AI activity entry (`addTagToPages`, `apply(..., { activity: false })`). Verified with unit tests, a Playwright scenario and a 5,000-page timing (about 200 ms); not verified on the desktop shell.
+
 ### MCP page batches and user undo (unreleased, 2026-12-21)
 
 `batch_update_pages` shares title, move and tag validation with the individual MCP tools.

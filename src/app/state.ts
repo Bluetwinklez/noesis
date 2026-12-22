@@ -26,6 +26,7 @@ export type Route =
   | { name: 'search'; q?: string }
   | { name: 'favorites' }
   | { name: 'trash' }
+  | { name: 'maintenance' }
   | { name: 'settings'; section?: string };
 
 export type ThemePref = 'light' | 'dark' | 'system';

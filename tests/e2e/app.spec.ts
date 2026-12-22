@@ -3186,3 +3186,76 @@ test('external database writes refresh lists, reload clean editors, and keep dir
   await page.getByRole('button', { name: 'Tasks', exact: true }).click();
   await expect(page.getByText('External Task')).toBeVisible();
 });
+
+test('Note maintenance lists broken links, duplicates, untagged and stale notes, tags pages with Undo, and opens a note', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+
+  await page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos; workspaceId: string; bump(): void } } }).__noesis.getState();
+    const { repos, workspaceId } = state;
+    const doc = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+    const body = 'The same meeting notes, copied twice by mistake, with enough words to compare.';
+    const gone = await repos.pages.create({ workspaceId, title: 'Old reference' });
+    const overview = await repos.pages.create({ workspaceId, title: 'Overview' });
+    await repos.pages.saveContent(overview.id, {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Old reference', marks: [{ type: 'link', attrs: { href: `noesis://page/${gone.id}` } }] }] }],
+    });
+    await repos.pages.trash(gone.id);
+    for (let i = 0; i < 2; i++) {
+      const copy = await repos.pages.create({ workspaceId, title: 'Meeting copy' });
+      await repos.pages.saveContent(copy.id, doc(body));
+    }
+    const old = await repos.pages.create({ workspaceId, title: 'Forgotten idea' });
+    await repos.db.run('UPDATE pages SET updated_at = ? WHERE id = ?', [Date.now() - 200 * 86_400_000, old.id]);
+    const tagged = await repos.pages.create({ workspaceId, title: 'Already filed' });
+    await repos.pages.addTag(tagged.id, 'work');
+    await repos.db.flushNow();
+    state.bump();
+  });
+
+  // Reachable from the command palette.
+  await page.keyboard.press('Control+k');
+  await page.getByPlaceholder('Search or run a command…').fill('Note maint');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Note maintenance', level: 1 })).toBeVisible();
+
+  const count = (id: string) => page.getByTestId(`maint-count-${id}`);
+  await expect(count('brokenLinks')).toHaveText('1');
+  await expect(count('duplicates')).toHaveText('1');
+  await expect(count('untagged')).toHaveText('4');
+  await expect(count('stale')).toHaveText('1');
+  await expect(page.getByRole('list', { name: 'Broken links' })).toContainText('Overview');
+  await expect(page.getByRole('list', { name: 'Stale pages' })).toContainText('Forgotten idea');
+
+  // The stale threshold is selectable.
+  await page.getByLabel('Not edited for').selectOption('365');
+  await expect(count('stale')).toHaveText('0');
+  await page.getByLabel('Not edited for').selectOption('180');
+  await expect(count('stale')).toHaveText('1');
+
+  // Tag the two copies, then undo.
+  const untagged = page.getByRole('region', { name: /Untagged pages/ });
+  await untagged.getByRole('checkbox', { name: 'Select “Meeting copy”' }).first().check();
+  await untagged.getByRole('checkbox', { name: 'Select “Meeting copy”' }).last().check();
+  await expect(untagged.getByText('2 selected')).toBeVisible();
+  await untagged.getByLabel('Tag to add').fill('review');
+  await untagged.getByRole('button', { name: 'Add tag' }).click();
+  await expect(count('untagged')).toHaveText('2');
+  await expect(page.getByText('Added “review” to 2 pages.').first()).toBeVisible();
+  const names = () => page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos; workspaceId: string } } }).__noesis.getState();
+    return (await state.repos.pages.listTags(state.workspaceId)).map((t) => t.name);
+  });
+  expect(await names()).toContain('review');
+  await page.getByRole('status').getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(count('untagged')).toHaveText('4');
+  expect(await names()).not.toContain('review');
+
+  // Refresh keeps working and a row opens its page.
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(count('brokenLinks')).toHaveText('1');
+  await page.getByRole('list', { name: 'Broken links' }).getByRole('button', { name: 'Overview', exact: true }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Overview');
+});

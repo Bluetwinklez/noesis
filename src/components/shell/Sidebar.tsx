@@ -23,12 +23,12 @@ import {
   Archive,
   Check,
   Layers,
+  Wrench,
 } from 'lucide-react';
 import { useApp, repos, type Route } from '../../app/state';
 import { useT } from '../../i18n';
-import { confirmDialog, cx, IconButton, MenuButton, Popover, MenuList, useAsync, Kbd, type MenuItem } from '../ui';
-import { createPage, toggleFavorite, togglePinned, trashPage } from '../../features/actions';
-import { flushAllWrites } from '../../app/pendingWrites';
+import { cx, IconButton, MenuButton, Popover, MenuList, useAsync, Kbd, type MenuItem } from '../ui';
+import { createPage, mergePageInto, toggleFavorite, togglePinned, trashPage } from '../../features/actions';
 import { savePrefs, setWorkspace, reportError } from '../../app/services';
 import { SidebarCalendar } from '../../features/daily-notes/SidebarCalendar';
 import { MergePageDialog } from '../../features/pages/MergePageDialog';
@@ -261,38 +261,10 @@ export function Sidebar() {
     else n.add(id);
     return n;
   }), []);
-  const handleMergeSelect = useCallback(
-    async (source: PageMeta, target: PageMeta) => {
-      setMergeSource(null);
-      if (!workspaceId) return;
-      const sourceTitle = source.title || t('common.untitled');
-      const targetTitle = target.title || t('common.untitled');
-      const confirmed = await confirmDialog(
-        t('page.mergeConfirmTitle'),
-        t('page.mergeConfirmBody', { source: sourceTitle, target: targetTitle }),
-        { danger: true, confirmLabel: t('page.mergeConfirm') },
-      );
-      if (!confirmed) return;
-      try {
-        await flushAllWrites();
-        const res = await repos().pages.mergePages(workspaceId, target.id, [source.id]);
-        const st = useApp.getState();
-        st.markPageReplaced(target.id);
-        st.bump();
-        const viewingSource = st.route.name === 'page' && st.route.id === source.id;
-        st.navigate({ name: 'page', id: target.id }, { replace: viewingSource });
-        st.toast(
-          res.redirectedPages > 0
-            ? t('page.mergedWithLinks', { source: sourceTitle, target: targetTitle, links: res.redirectedPages })
-            : t('page.merged', { source: sourceTitle, target: targetTitle }),
-          'success',
-        );
-      } catch (e) {
-        reportError(e);
-      }
-    },
-    [workspaceId, t],
-  );
+  const handleMergeSelect = useCallback(async (source: PageMeta, target: PageMeta) => {
+    setMergeSource(null);
+    await mergePageInto(source, target);
+  }, []);
   const width = prefs.sidebarWidth;
 
   // Auto-expand ancestors of the active page.
@@ -413,6 +385,7 @@ export function Sidebar() {
       <div className="border-t border-line px-2 py-1.5">
         <NavItem icon={<Star className="size-4" />} label={t('nav.favorites')} route={{ name: 'favorites' }} active={is('favorites')} />
         <NavItem icon={<Trash2 className="size-4" />} label={t('nav.trash')} route={{ name: 'trash' }} active={is('trash')} />
+        <NavItem icon={<Wrench className="size-4" />} label={t('nav.maintenance')} route={{ name: 'maintenance' }} active={is('maintenance')} />
         <NavItem icon={<Settings className="size-4" />} label={t('nav.settings')} route={{ name: 'settings' }} active={is('settings')} shortcut="Ctrl ," />
       </div>
       <div

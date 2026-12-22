@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen, CalendarDays, CheckSquare, Database, FileText, Home, Library, Moon, Network, Plus, Search, Settings, Star, Trash2 } from 'lucide-react';
+import { BookOpen, CalendarDays, CheckSquare, Database, FileText, Home, Library, Moon, Network, Plus, Search, Settings, Star, Trash2, Wrench } from 'lucide-react';
 import { useApp, repos, type Route } from '../../app/state';
 import { useT } from '../../i18n';
 import { cx, Kbd } from '../ui';
@@ -74,6 +74,7 @@ export function CommandPalette() {
       { id: 'g-graph', group: t('cmd.goto'), label: t('nav.graph'), icon: <Network className="size-4" />, run: go({ name: 'graph' }) },
       { id: 'g-fav', group: t('cmd.goto'), label: t('nav.favorites'), icon: <Star className="size-4" />, run: go({ name: 'favorites' }) },
       { id: 'g-trash', group: t('cmd.goto'), label: t('nav.trash'), icon: <Trash2 className="size-4" />, run: go({ name: 'trash' }) },
+      { id: 'g-maint', group: t('cmd.goto'), label: t('nav.maintenance'), icon: <Wrench className="size-4" />, run: go({ name: 'maintenance' }) },
       { id: 'g-settings', group: t('cmd.goto'), label: t('nav.settings'), icon: <Settings className="size-4" />, run: go({ name: 'settings' }) },
     ];
     const needle = q.trim().toLocaleLowerCase();

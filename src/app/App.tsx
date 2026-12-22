@@ -31,6 +31,7 @@ const GraphPage = lazy(() => import('../features/graph/GraphPage'));
 const SearchPage = lazy(() => import('../features/search/SearchPage'));
 const FavoritesPage = lazy(() => import('../features/pages/FavoritesPage'));
 const TrashPage = lazy(() => import('../features/pages/TrashPage'));
+const NoteMaintenancePage = lazy(() => import('../features/maintenance/NoteMaintenancePage'));
 const SettingsPage = lazy(() => import('../features/settings/SettingsPage'));
 
 function RouteView() {
@@ -62,6 +63,8 @@ function RouteView() {
       return <FavoritesPage />;
     case 'trash':
       return <TrashPage />;
+    case 'maintenance':
+      return <NoteMaintenancePage />;
     case 'settings':
       return <SettingsPage section={route.section} />;
   }
