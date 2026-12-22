@@ -1,9 +1,25 @@
-import { useEffect, useId, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { Cloud, Copy, ExternalLink, FolderOpen, KeyRound, LogOut, QrCode, RefreshCw } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Cloud, Copy, ExternalLink, FolderOpen, KeyRound, LogOut, QrCode, RefreshCw, Trash2 } from 'lucide-react';
 import { useApp } from '../../app/state';
 import { errorMessage } from '../../app/services';
-import { currentSyncCode, inspectChosenFolder, leaveSync, pauseSync, resumeSync, setupSync, switchSyncToCode, syncNow, syncTarget, unlockSync, useSync } from '../../app/sync';
+import {
+  currentSyncCode,
+  deleteSyncChain,
+  folderTarget,
+  inspectChosenFolder,
+  joinRelaySync,
+  leaveSync,
+  pauseSync,
+  resumeSync,
+  setupSync,
+  startRelaySync,
+  switchSyncToCode,
+  syncNow,
+  syncTarget,
+  unlockSync,
+  useSync,
+} from '../../app/sync';
+import { relayUrl, useRelay } from '../../app/relay';
 import {
   cancelOneDriveSignIn,
   chooseOneDriveFolder,
@@ -20,32 +36,11 @@ import {
 import type { DriveFolder } from '../../core/sync/onedrive';
 import { syncStatus } from '../../core/sync/engine';
 import type { SyncFolderKind } from '../../core/sync/folder';
-import { generateSyncCode, isValidSyncCode, splitSyncCode, SYNC_CODE_WORDS, syncCodeFromQr, syncCodeQrText } from '../../core/sync/syncCode';
-import { openExternal, syncFolder } from '../../lib/platform';
-import { encodeQr, qrSvgPath } from '../../lib/qr';
-import { canScanQr, cancelQrScan, scanQrCode } from '../../lib/qrScanner';
+import { isAndroidApp, isIosApp, isMobileApp, openExternal, syncFolder } from '../../lib/platform';
 import { relativeTime } from '../../lib/util';
 import { useT } from '../../i18n';
-import { Badge, Button, confirmDialog, Input, Textarea, useAsync } from '../../components/ui';
-
-/** A labelled control; the hint is its description, not part of its name. */
-function Field({ label, hint, children }: { label: string; hint?: string; children: (ids: { id: string; describedBy?: string }) => React.ReactNode }) {
-  const id = useId();
-  const hintId = hint ? `${id}-hint` : undefined;
-  return (
-    <div className="space-y-1">
-      <label htmlFor={id} className="block text-sm font-medium">
-        {label}
-      </label>
-      {children({ id, describedBy: hintId })}
-      {hint && (
-        <p id={hintId} className="text-xs text-muted">
-          {hint}
-        </p>
-      )}
-    </div>
-  );
-}
+import { Badge, Button, confirmDialog, Input, useAsync } from '../../components/ui';
+import { Field, NewSyncCode, SyncCodeInput, SyncCodeQr, SyncCodeWords } from './SyncCode';
 
 export function SyncSettings() {
   const t = useT();
@@ -57,9 +52,15 @@ export function SyncSettings() {
   const [error, setError] = useState<string | null>(null);
   const { data: status, reload } = useAsync(async () => (repos ? syncStatus(repos.db) : null), [repos, sync.rounds]);
 
+  const relay = useRelay((s) => s.active);
+  /** Set while this screen starts a new chain: its code is shown right away, for the other device. */
+  const [started, setStarted] = useState(false);
+  const active = status?.mode === 'on' || status?.mode === 'paused' || status?.mode === 'applying';
+
+  // Setup is about the folder; the status shows wherever this device syncs now.
   useEffect(() => {
-    void syncTarget().current().then(setFolder);
-  }, [sync.rounds]);
+    void (async () => setFolder(await (active ? await syncTarget() : folderTarget()).current()))();
+  }, [sync.rounds, active, relay]);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -75,184 +76,90 @@ export function SyncSettings() {
   };
 
   if (!status) return null;
-  const active = status.mode === 'on' || status.mode === 'paused' || status.mode === 'applying';
 
   return (
     <section className="space-y-5">
-      <p className="rounded-lg bg-accent-soft/50 p-4 text-sm">{t(usesOneDrive() ? 'sync.introPhone' : 'sync.intro')}</p>
-      {active ? (
-        <Status folder={folder} status={status} lang={lang} busy={busy} run={run} />
-      ) : (
-        <Setup folder={folder} setFolder={setFolder} busy={busy} run={run} />
-      )}
       {(error || sync.lastError) && (
         <p role="alert" className="rounded-lg border border-danger/40 p-3 text-sm text-danger">
           {error ?? sync.lastError}
         </p>
       )}
+      {active ? (
+        <Status folder={folder} status={status} lang={lang} busy={busy} run={run} relay={relay} showCode={relay && started} />
+      ) : (
+        <>
+          <RelaySetup busy={busy} run={run} onStart={setStarted} />
+          <details open={!relayUrl()} className="rounded-lg border border-line p-4">
+            <summary className="cursor-pointer text-sm font-medium">{t(usesOneDrive() ? 'sync.otherWaysPhone' : 'sync.otherWays')}</summary>
+            <div className="mt-4 space-y-4">
+              <p className="rounded-lg bg-accent-soft/50 p-4 text-sm">{t(usesOneDrive() ? 'sync.introPhone' : 'sync.intro')}</p>
+              <Setup folder={folder} setFolder={setFolder} busy={busy} run={run} />
+            </div>
+          </details>
+        </>
+      )}
+      <p className="text-xs text-muted">{t('sync.noFiles')}</p>
     </section>
   );
 }
 
-/** The 24 words in numbered columns, with a copy button. */
-function SyncCodeWords({ code }: { code: string }) {
-  const t = useT();
-  const [copied, setCopied] = useState(false);
-  const words = code.split(' ');
-  return (
-    <div className="space-y-2">
-      <ol className="grid grid-cols-3 gap-x-4 gap-y-1 rounded-lg border border-line p-3 font-mono text-sm sm:grid-cols-4" aria-label={t('sync.codeWords')} data-testid="sync-code">
-        {words.map((w, i) => (
-          <li key={i} className="flex gap-2">
-            <span className="w-5 text-right text-muted">{i + 1}.</span>
-            <span>{w}</span>
-          </li>
-        ))}
-      </ol>
-      <Button
-        size="sm"
-        onClick={() =>
-          void navigator.clipboard
-            .writeText(code)
-            .then(() => setCopied(true))
-            .catch(() => setCopied(false))
-        }
-      >
-        <Copy className="size-4" aria-hidden="true" /> {copied ? t('sync.codeCopied') : t('sync.copyCode')}
-      </Button>
-    </div>
-  );
-}
+const defaultDeviceName = (): string => (isIosApp() ? 'iPhone' : isAndroidApp() ? 'Android' : isMobileApp() ? 'Phone' : 'PC');
 
-/** The sync code as a QR code, for a phone to scan. Always dark on white, whatever the theme. */
-function SyncCodeQr({ code }: { code: string }) {
+/** The recommended way: devices meet on the sync server, with nothing but the QR code or the 24 words. */
+function RelaySetup({ busy, run, onStart }: { busy: boolean; run: (fn: () => Promise<void>) => Promise<void>; onStart: (started: boolean) => void }) {
   const t = useT();
-  const [qr, setQr] = useState<{ size: number; path: string } | null>(null);
-  useEffect(() => {
-    let live = true;
-    void syncCodeQrText(code).then((text) => {
-      const q = encodeQr(text);
-      if (live) setQr({ size: q.size + 8, path: qrSvgPath(q, 4) });
-    });
-    return () => {
-      live = false;
-    };
-  }, [code]);
-  if (!qr) return null;
-  return (
-    <figure className="space-y-1">
-      <svg viewBox={`0 0 ${qr.size} ${qr.size}`} role="img" aria-label={t('sync.qrLabel')} className="size-48 rounded-md" shapeRendering="crispEdges" data-testid="sync-code-qr">
-        <rect width={qr.size} height={qr.size} fill="#fff" />
-        <path d={qr.path} fill="#000" />
-      </svg>
-      <figcaption className="text-xs text-muted">{t('sync.qrHint')}</figcaption>
-    </figure>
-  );
-}
-
-/** Shown over the camera picture while a QR code is scanned. */
-function ScanOverlay() {
-  const t = useT();
-  return createPortal(
-    <div className="fixed inset-0 z-[100] flex flex-col items-center justify-between p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))]">
-      <p className="rounded-lg bg-black/70 px-3 py-2 text-center text-sm text-white" role="status">
-        {t('sync.scanning')}
-      </p>
-      <div className="size-64 rounded-2xl border-4 border-white/90" aria-hidden="true" />
-      <Button onClick={() => void cancelQrScan()}>{t('common.cancel')}</Button>
-    </div>,
-    document.body,
-  );
-}
-
-/** A new code for the user to write down; `onChange` gets it once they confirm they saved it. */
-function NewSyncCode({ onChange }: { onChange: (code: string | null) => void }) {
-  const t = useT();
+  const [name, setName] = useState('');
+  const [joining, setJoining] = useState(false);
   const [code, setCode] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-  useEffect(() => {
-    void generateSyncCode().then(setCode);
-  }, []);
-  useEffect(() => onChange(saved ? code : null), [saved, code, onChange]);
-  if (!code) return null;
-  return (
-    <div className="space-y-2">
-      <div className="text-sm font-medium">{t('sync.newCode')}</div>
-      <p className="text-xs text-muted">{t('sync.newCodeHint', { n: SYNC_CODE_WORDS })}</p>
-      <SyncCodeWords code={code} />
-      <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
-        <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} className="size-3.5 rounded accent-accent" />
-        <span>{t('sync.codeSaved')}</span>
-      </label>
-    </div>
-  );
-}
-
-/** A field for the 24 words; reports the code once it is complete and valid. */
-function SyncCodeInput({ onChange, label }: { onChange: (code: string | null) => void; label?: string }) {
-  const t = useT();
-  const [text, setText] = useState('');
-  const [valid, setValid] = useState(false);
-  const [scanning, setScanning] = useState(false);
-  const [scanError, setScanError] = useState<string | null>(null);
-  const count = splitSyncCode(text).length;
-  const scan = async () => {
-    setScanError(null);
-    setScanning(true);
-    try {
-      const content = await scanQrCode();
-      if (content === null) return;
-      const code = await syncCodeFromQr(content);
-      if (code) setText(code);
-      else setScanError(t('sync.notSyncQr'));
-    } catch (e) {
-      setScanError(errorMessage(e));
-    } finally {
-      setScanning(false);
-    }
+  const deviceName = name.trim() || defaultDeviceName();
+  const start = () => {
+    onStart(true);
+    void run(() => startRelaySync(deviceName));
   };
-  useEffect(() => {
-    let live = true;
-    void isValidSyncCode(text).then((ok) => {
-      if (!live) return;
-      setValid(ok);
-      onChange(ok ? text : null);
-    });
-    return () => {
-      live = false;
-    };
-  }, [text, onChange]);
+  const join = (words: string) => {
+    onStart(false);
+    void run(() => joinRelaySync(words, deviceName));
+  };
   return (
-    <Field label={label ?? t('sync.code')} hint={t('sync.codeHint', { n: SYNC_CODE_WORDS })}>
-      {({ id, describedBy }) => (
-        <div className="space-y-1">
-          <Textarea
-            id={id}
-            aria-describedby={describedBy}
-            rows={3}
-            spellCheck={false}
-            autoComplete="off"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            aria-invalid={(count >= SYNC_CODE_WORDS && !valid) || undefined}
-          />
-          <p className={count >= SYNC_CODE_WORDS && !valid ? 'text-xs text-danger' : 'text-xs text-muted'} aria-live="polite">
-            {count >= SYNC_CODE_WORDS && !valid ? t('sync.codeInvalid') : valid ? t('sync.codeValid') : t('sync.codeCount', { n: count, total: SYNC_CODE_WORDS })}
-          </p>
-          {canScanQr() && (
-            <Button size="sm" onClick={() => void scan()} disabled={scanning}>
-              <QrCode className="size-4" aria-hidden="true" /> {t('sync.scanQr')}
-            </Button>
+    <section aria-labelledby="sync-relay-title" className="space-y-4 rounded-lg border border-accent/40 bg-accent-soft/50 p-4">
+      <div className="space-y-1">
+        <h3 id="sync-relay-title" className="flex flex-wrap items-center gap-2 text-sm font-medium">
+          {t('sync.relay.title')} <Badge color="green">{t('sync.relay.recommended')}</Badge>
+        </h3>
+        <p className="text-sm">{t('sync.relay.intro')}</p>
+      </div>
+      {!relayUrl() ? (
+        <p className="text-sm text-muted">{t('sync.relay.notConfigured')}</p>
+      ) : (
+        <>
+          <Field label={t('sync.relay.deviceName')}>
+            {({ id }) => <Input id={id} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder={defaultDeviceName()} />}
+          </Field>
+          {joining ? (
+            <div className="space-y-3">
+              <SyncCodeInput place="relay" onChange={setCode} onScan={join} hint={t('sync.relay.codeHint')} />
+              <div className="flex flex-wrap gap-2">
+                <Button variant="primary" disabled={busy || !code} onClick={() => join(code!)}>
+                  {busy ? t('sync.working') : t('sync.relay.joinNow')}
+                </Button>
+                <Button disabled={busy} onClick={() => setJoining(false)}>
+                  {t('common.cancel')}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="primary" disabled={busy} onClick={start}>
+                <RefreshCw className="size-4" aria-hidden="true" /> {busy ? t('sync.working') : t('sync.relay.start')}
+              </Button>
+              <Button disabled={busy} onClick={() => setJoining(true)}>
+                <QrCode className="size-4" aria-hidden="true" /> {t('sync.relay.join')}
+              </Button>
+            </div>
           )}
-          {scanError && (
-            <p role="alert" className="text-xs text-danger">
-              {scanError}
-            </p>
-          )}
-          {scanning && <ScanOverlay />}
-        </div>
+        </>
       )}
-    </Field>
+    </section>
   );
 }
 
@@ -305,7 +212,7 @@ function Setup({ folder, setFolder, busy, run }: { folder: string | null; setFol
         )}
       </Field>
       {kind === 'empty' && <NewSyncCode onChange={setCode} />}
-      {kind === 'code' && <SyncCodeInput onChange={setCode} />}
+      {kind === 'code' && <SyncCodeInput place="folder" onChange={setCode} />}
       {kind === 'passphrase' && (
         <Field label={t('sync.passphrase')} hint={t('sync.passphraseLegacyHint')}>
           {({ id, describedBy }) => <Input id={id} aria-describedby={describedBy} type="password" autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} />}
@@ -431,22 +338,26 @@ function OneDriveFolderPicker({ setFolder, busy, run }: { setFolder: (f: string 
   );
 }
 
-/** Shows this PC's sync code, to set up another PC. */
-function ShowSyncCode() {
+/** Shows this device's sync code, to set up another one; `open` shows it at once. */
+function ShowSyncCode({ relay, open }: { relay: boolean; open: boolean }) {
   const t = useT();
   const [code, setCode] = useState<string | null>(null);
+  useEffect(() => {
+    if (open) void currentSyncCode().then(setCode);
+  }, [open]);
   return code ? (
     <div className="space-y-2">
-      <p className="text-xs text-muted">{t('sync.showCodeHint')}</p>
+      <p className={relay ? 'text-sm' : 'text-xs text-muted'}>{t(relay ? 'sync.relay.showCodeHint' : 'sync.showCodeHint')}</p>
+      {relay && <SyncCodeQr code={code} place="relay" />}
       <SyncCodeWords code={code} />
-      <SyncCodeQr code={code} />
+      {!relay && <SyncCodeQr code={code} place="folder" />}
       <Button size="sm" onClick={() => setCode(null)}>
         {t('sync.hideCode')}
       </Button>
     </div>
   ) : (
     <Button size="sm" onClick={() => void currentSyncCode().then(setCode)}>
-      <KeyRound className="size-4" aria-hidden="true" /> {t('sync.showCode')}
+      <KeyRound className="size-4" aria-hidden="true" /> {t(relay ? 'sync.relay.addDevice' : 'sync.showCode')}
     </Button>
   );
 }
@@ -496,12 +407,16 @@ function Status({
   lang,
   busy,
   run,
+  relay,
+  showCode,
 }: {
   folder: string | null;
   status: Awaited<ReturnType<typeof syncStatus>>;
   lang: string;
   busy: boolean;
   run: (fn: () => Promise<void>) => Promise<void>;
+  relay: boolean;
+  showCode: boolean;
 }) {
   const t = useT();
   const sync = useSync();
@@ -509,8 +424,8 @@ function Status({
   const [pass, setPass] = useState('');
   const [code, setCode] = useState<string | null>(null);
   // Before the first round of this session the folder is read once to know its format.
-  const { data: folderKind } = useAsync(async () => (sync.kind ? sync.kind : folder ? inspectChosenFolder().catch(() => null) : null), [sync.kind, folder]);
-  const kind = sync.kind ?? folderKind ?? null;
+  const { data: folderKind } = useAsync(async () => (relay ? 'code' : sync.kind ? sync.kind : folder ? inspectChosenFolder().catch(() => null) : null), [relay, sync.kind, folder]);
+  const kind = relay ? 'code' : (sync.kind ?? folderKind ?? null);
   const paused = status.mode === 'paused';
   return (
     <div className="space-y-4">
@@ -519,18 +434,18 @@ function Status({
         <dd>
           <Badge color={paused ? 'amber' : 'green'}>{paused ? t('sync.paused') : t('sync.on')}</Badge>
         </dd>
-        <dt className="text-muted">{t('sync.folder')}</dt>
+        <dt className="text-muted">{t(relay ? 'sync.relay.place' : 'sync.folder')}</dt>
         <dd className="truncate">{folder ?? t('sync.noFolder')}</dd>
-        <dt className="text-muted">{t('sync.deviceName')}</dt>
+        <dt className="text-muted">{t(relay ? 'sync.relay.thisDevice' : 'sync.deviceName')}</dt>
         <dd>{status.deviceName}</dd>
         <dt className="text-muted">{t('sync.lastSync')}</dt>
-        <dd aria-live="polite">{sync.running ? t('sync.working') : sync.lastSyncAt ? relativeTime(sync.lastSyncAt, lang) : t('sync.never')}</dd>
+        <dd aria-live="polite">{sync.running ? t('sync.working') : sync.offline ? t('mobile.sync.offline') : sync.lastSyncAt ? relativeTime(sync.lastSyncAt, lang) : t('sync.never')}</dd>
         <dt className="text-muted">{t('sync.pending')}</dt>
         <dd>{status.pending}</dd>
-        <dt className="text-muted">{t('sync.otherPcs')}</dt>
+        <dt className="text-muted">{t(relay ? 'sync.relay.otherDevices' : 'sync.otherPcs')}</dt>
         <dd>
           {status.peers.length === 0
-            ? t('sync.noPeers')
+            ? t(relay ? 'sync.relay.noPeers' : 'sync.noPeers')
             : status.peers.map((p) => (
                 <div key={p.device}>
                   {p.name} · {relativeTime(p.appliedAt, lang)}
@@ -567,13 +482,13 @@ function Status({
       )}
       {sync.needs === 'code' && (
         <div className="space-y-2">
-          <SyncCodeInput onChange={setCode} label={t('sync.codeAgain')} />
+          <SyncCodeInput place={relay ? 'relay' : 'folder'} onChange={setCode} label={t('sync.codeAgain')} hint={relay ? t('sync.relay.codeHint') : undefined} />
           <Button disabled={busy || !code} onClick={() => void run(() => unlockSync({ code: code! }))}>
             {t('sync.unlock')}
           </Button>
         </div>
       )}
-      {!sync.needs && kind === 'code' && <ShowSyncCode />}
+      {!sync.needs && kind === 'code' && <ShowSyncCode relay={relay} open={showCode} />}
       {!sync.needs && kind === 'passphrase' && <SwitchToCode busy={busy} run={run} />}
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" disabled={busy || paused} onClick={() => void run(syncNow)}>
@@ -587,12 +502,25 @@ function Status({
           disabled={busy}
           onClick={() =>
             void run(async () => {
-              if (await confirmDialog(t('sync.leave'), t('sync.leaveConfirm'), { danger: true })) await leaveSync();
+              if (await confirmDialog(t(relay ? 'sync.relay.leave' : 'sync.leave'), t(relay ? 'sync.relay.leaveConfirm' : 'sync.leaveConfirm'), { danger: true })) await leaveSync();
             })
           }
         >
-          {t('sync.leave')}
+          {t(relay ? 'sync.relay.leave' : 'sync.leave')}
         </Button>
+        {relay && (
+          <Button
+            variant="danger"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                if (await confirmDialog(t('sync.relay.delete'), t('sync.relay.deleteConfirm'), { danger: true })) await deleteSyncChain();
+              })
+            }
+          >
+            <Trash2 className="size-4" aria-hidden="true" /> {t('sync.relay.delete')}
+          </Button>
+        )}
       </div>
     </div>
   );

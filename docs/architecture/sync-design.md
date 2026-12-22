@@ -5,6 +5,10 @@ the change log and merge engine (`src/core/sync/engine.ts`) and the encrypted sh
 with its settings panel (`src/core/sync/folder.ts`, `src/app/sync.ts`, Settings → Sync between PCs).
 Not yet: attachments (blobs), settings sync, compaction/snapshots, and a real two-PC OneDrive test.
 
+Update 2026-12-22: Option B exists in a small form, without accounts and as the recommended choice in
+the app: a relay that stores the same sealed files. See [sync-relay.md](../sync-relay.md). The folder
+and OneDrive stay as they are.
+
 ## Goal and non-goals
 
 Goal: the same person, on two or more Windows PCs, sees the same workspaces, pages, databases,
@@ -226,7 +230,9 @@ What Noesis takes, and why:
 Left out: the server, its Ed25519 sign-in and server-side device list (option A has no server; a
 PC is removed by leaving sync on it, and a lost PC means making a new folder with a new code);
 the 25th word and the QR code (an expiry would only be checked by our own UI, and Noesis runs on
-PCs without cameras; revisit both with a mobile app).
+PCs without cameras; revisit both with a mobile app). Since then the QR code was added for phones
+(`NOESIS SYNC` for a folder, `NOESIS RELAY` for the sync server, each followed by the words' first four
+letters), and the relay has a sign-in derived from the code.
 
 Folder format 2: `workspace.json` = `{ format, version: 2, kdf: { name: "HKDF-SHA256", salt, info },
 keys: { data, legacy? } }`. `keys.*` are 32-byte keys sealed with the code key (path bound as

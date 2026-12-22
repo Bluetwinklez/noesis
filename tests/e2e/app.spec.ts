@@ -2572,7 +2572,8 @@ test('sync between PCs: set up an encrypted folder with a sync code, sync, pause
   await newPage(page, 'Synced note');
   await page.waitForTimeout(600);
   await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Sync between PCs' }).click();
+  await page.getByRole('button', { name: 'Sync', exact: true }).click();
+  await page.getByText('Other ways to sync').click();
   const turnOn = page.getByRole('button', { name: 'Turn on sync' });
   await expect(turnOn).toBeDisabled();
   await page.getByRole('button', { name: 'Choose folder' }).click();
@@ -2607,6 +2608,7 @@ test('sync between PCs: set up an encrypted folder with a sync code, sync, pause
 
   await page.getByRole('button', { name: 'Stop syncing on this PC' }).click();
   await page.getByRole('dialog').getByRole('button', { name: /Stop syncing|Confirm|OK/ }).click();
+  await page.getByText('Other ways to sync').click();
   await expect(page.getByRole('button', { name: 'Turn on sync' })).toBeVisible();
   await expect(page.getByTestId('sync-folder')).toHaveText('No folder chosen');
 
