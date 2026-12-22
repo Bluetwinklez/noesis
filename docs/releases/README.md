@@ -9,7 +9,7 @@ Every push to `main` runs the **Release** workflow:
 3. It signs the update with the updater key and writes `latest.json` (`scripts/make-latest-json.mjs`).
 4. It publishes the build as the **latest** GitHub release.
 
-Installed copies check `https://github.com/Bluetwinklez/noesis/releases/latest/download/latest.json` on start and every 4 hours. If a newer build exists, they download it in the background. The update is installed when the app closes; you can also click **Restart now** in the banner (Settings → Updates). The update signature is verified against the public key in `tauri.conf.json` before anything is installed.
+Installed copies check `https://github.com/Bluetwinklez/noesis/releases/latest/download/latest.json` on start and every 4 hours. If a newer build exists, they download it in the background. The update is installed when the app closes; you can also click **Restart now** in the banner (Settings → Updates). The update signature is verified against the public key in `tauri.conf.json` before anything is installed. Copies installed from the MSI update with the MSI, all others with `setup.exe`.
 
 ### One-time setup: the updater signing key
 
