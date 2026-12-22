@@ -1,8 +1,9 @@
 import { Component, useState, type ErrorInfo, type ReactNode } from 'react';
 import { useT } from '../i18n';
+import { APP_NAME } from '../lib/brand';
 
 export function errorDetails(error: Error, componentStack = '') {
-  return `Noesis ${import.meta.env.VITE_APP_VERSION ?? 'development'}\n${error.stack || error.message}\n${componentStack}`;
+  return `${APP_NAME} ${import.meta.env.VITE_APP_VERSION ?? 'development'}\n${error.stack || error.message}\n${componentStack}`;
 }
 
 function Failure({ error, stack, scope, retry }: { error: Error; stack: string; scope: 'app' | 'view'; retry: () => void }) {

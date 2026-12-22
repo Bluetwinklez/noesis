@@ -1,11 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Anthracite",
   "identifier": "app.noesis.mobile",
   "app": {
     "windows": [
       {
         "label": "main",
-        "title": "Noesis"
+        "title": "Anthracite"
       }
     ]
   },
