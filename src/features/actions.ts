@@ -3,6 +3,9 @@ import { reportError } from '../app/services';
 import { t } from '../i18n';
 import type { DocNode } from '../core/doc';
 import { ensureDailyNote } from './daily-notes/daily';
+import { confirmDialog } from '../components/ui';
+import { flushAllWrites } from '../app/pendingWrites';
+import type { PageMeta } from '../core/types';
 
 export async function createPage(parentId: string | null = null, title = '', content: DocNode | null = null, webOrigin: string | null = null) {
   try {
@@ -83,4 +86,41 @@ export async function toggleFavorite(id: string, current: boolean) {
 export async function togglePinned(id: string, current: boolean) {
   await repos().pages.updateMeta(id, { is_pinned: current ? 0 : 1 });
   useApp.getState().bump();
+}
+
+/**
+ * Asks, then merges `source` into `target` (the source goes to the trash and stays restorable, links
+ * to it are redirected). Shared by the sidebar menu and the note maintenance view; `stay` keeps the
+ * current screen instead of opening the target.
+ */
+export async function mergePageInto(source: PageMeta, target: PageMeta, opts: { stay?: boolean } = {}): Promise<boolean> {
+  const workspaceId = useApp.getState().workspaceId;
+  if (!workspaceId) return false;
+  const sourceTitle = source.title || t('common.untitled');
+  const targetTitle = target.title || t('common.untitled');
+  const confirmed = await confirmDialog(
+    t('page.mergeConfirmTitle'),
+    t('page.mergeConfirmBody', { source: sourceTitle, target: targetTitle }),
+    { danger: true, confirmLabel: t('page.mergeConfirm') },
+  );
+  if (!confirmed) return false;
+  try {
+    await flushAllWrites();
+    const res = await repos().pages.mergePages(workspaceId, target.id, [source.id]);
+    const st = useApp.getState();
+    st.markPageReplaced(target.id);
+    st.bump();
+    const viewingSource = st.route.name === 'page' && st.route.id === source.id;
+    if (!opts.stay || viewingSource) st.navigate({ name: 'page', id: target.id }, { replace: viewingSource });
+    st.toast(
+      res.redirectedPages > 0
+        ? t('page.mergedWithLinks', { source: sourceTitle, target: targetTitle, links: res.redirectedPages })
+        : t('page.merged', { source: sourceTitle, target: targetTitle }),
+      'success',
+    );
+    return true;
+  } catch (e) {
+    reportError(e);
+    return false;
+  }
 }

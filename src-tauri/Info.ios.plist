@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
   <key>NSCameraUsageDescription</key>
-  <string>Noesis uses the camera only to scan the sync code QR shown on your computer.</string>
+  <string>Anthracite uses the camera only to scan the sync code QR shown on your computer.</string>
 </dict>
 </plist>

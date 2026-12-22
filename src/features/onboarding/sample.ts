@@ -1,6 +1,7 @@
 import type { Repos } from '../../core/store';
 import type { DocNode } from '../../core/doc';
 import type { IngestionPipeline } from '../../ingestion/pipeline';
+import { APP_NAME } from '../../lib/brand';
 
 const p = (text: string): DocNode => ({ type: 'paragraph', content: text ? [{ type: 'text', text }] : undefined });
 const h = (level: number, text: string): DocNode => ({ type: 'heading', attrs: { level }, content: [{ type: 'text', text }] });
@@ -47,7 +48,7 @@ export async function seedSampleContent(r: Repos, workspaceId: string, lang: 'en
   const projects = await r.pages.create({ workspaceId, title: tr ? 'Projeler' : 'Projects', icon: '🚀' });
   const tour = await r.pages.create({
     workspaceId,
-    title: tr ? 'Noesis turu' : 'Welcome tour',
+    title: tr ? `${APP_NAME} turu` : 'Welcome tour',
     icon: '👋',
     content: {
       type: 'doc',

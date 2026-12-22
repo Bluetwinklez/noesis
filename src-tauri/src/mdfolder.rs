@@ -31,7 +31,12 @@ struct Config {
 
 /// One file or folder name that is valid on Windows and is not hidden, a temp file or `..`.
 pub fn segment_ok(s: &str) -> bool {
-    if s.is_empty() || s.chars().count() > MAX_SEGMENT_CHARS {
+    s.chars().count() <= MAX_SEGMENT_CHARS && windows_name_ok(s)
+}
+
+/// The same check without the length limit; the inbox folder accepts longer names.
+pub fn windows_name_ok(s: &str) -> bool {
+    if s.is_empty() {
         return false;
     }
     // Leading dots: hidden files, `.`/`..`, and the temp files `atomic_write` creates.

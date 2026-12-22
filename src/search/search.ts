@@ -21,6 +21,8 @@ export interface SearchHit {
 }
 
 export interface SearchOptions {
+  /** Full text: only entries with every word, no fallback to partial matches (command palette, where they would push commands down). */
+  everyWord?: boolean;
   workspaceId: string;
   mode?: SearchMode;
   kinds?: SearchKind[];
@@ -68,9 +70,16 @@ async function keywordSearch(db: Database, q: string, o: SearchOptions): Promise
   return rows.map(toHit);
 }
 
+/** Finds entries with every word; when there are none, those with any of the words, best match first. */
 async function fullTextSearch(db: Database, q: string, o: SearchOptions): Promise<SearchHit[]> {
-  const fts = toFtsQuery(q);
-  if (!fts) return [];
+  const all = toFtsQuery(q);
+  if (!all) return [];
+  const hits = await matchFullText(db, all, o);
+  const any = toFtsQuery(q, 'any');
+  return hits.length || o.everyWord || any === all ? hits : matchFullText(db, any, o);
+}
+
+async function matchFullText(db: Database, fts: string, o: SearchOptions): Promise<SearchHit[]> {
   const limit = o.limit ?? 30;
   const { indexKinds, wantIndex, wantChunks } = splitKinds(o.kinds);
   const hits: SearchHit[] = [];
@@ -264,7 +273,47 @@ function publicPassages(rows: SourcePassage[]): PublicSearchHit[] {
 }
 
 function publicSearchWords(text: string): string[] {
-  return text.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').match(/[\p{L}\p{N}_]+/gu) ?? [];
+  return text.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replace(/ı/g, 'i').match(/[\p{L}\p{N}_]+/gu) ?? [];
+}
+
+const BM25_K1 = 1.2;
+const BM25_B = 0.75;
+/** Same title weight as the app's full-text search. */
+const TITLE_WEIGHT = 5;
+
+/** A longer word that starts with the term counts a little less than the word itself. */
+function wordMatch(term: string, word: string): number {
+  if (!word.startsWith(term)) return 0;
+  return word.length === term.length ? 1 : 0.8;
+}
+
+/**
+ * BM25 over already redacted text: rare words count more than common ones, repeated
+ * words saturate and long pages are not favoured. Sets `score`; 0 means no match.
+ */
+function scorePublicHits(hits: PublicSearchHit[], terms: string[]) {
+  // One pass keeps only the counts, so the words of a large workspace are never all in memory.
+  const matched: { hit: PublicSearchHit; frequency: number; length: number }[][] = terms.map(() => []);
+  let totalLength = 0;
+  for (const hit of hits) {
+    const title = publicSearchWords(hit.title);
+    const body = publicSearchWords(hit.text);
+    totalLength += body.length;
+    terms.forEach((term, i) => {
+      let frequency = 0;
+      for (const word of title) frequency += TITLE_WEIGHT * wordMatch(term, word);
+      for (const word of body) frequency += wordMatch(term, word);
+      if (frequency) matched[i].push({ hit, frequency, length: body.length });
+    });
+  }
+  const averageLength = totalLength / hits.length || 1;
+  for (const found of matched) {
+    const rarity = Math.log(1 + (hits.length - found.length + 0.5) / (found.length + 0.5));
+    for (const { hit, frequency, length } of found) {
+      const norm = BM25_K1 * (1 - BM25_B + (BM25_B * length) / averageLength);
+      hit.score += (rarity * frequency * (BM25_K1 + 1)) / (frequency + norm);
+    }
+  }
 }
 
 /** MCP search ranks public records without consulting private FTS matches or vectors. */
@@ -335,15 +384,7 @@ export async function searchPublic(
     );
     hits.push(...publicPassages(rows));
   }
-  for (const hit of hits) {
-    const title = publicSearchWords(hit.title);
-    const body = publicSearchWords(hit.text);
-    for (const term of terms) {
-      const inTitle = title.some((word) => word.startsWith(term));
-      const inBody = body.some((word) => word.startsWith(term));
-      if (inTitle || inBody) hit.score += 4 + Number(inTitle) * 2 + Number(inBody);
-    }
-  }
+  scorePublicHits(hits, terms);
   return hits.filter((hit) => hit.score > 0).sort((a, b) => b.score - a.score).slice(0, limit);
 }
 

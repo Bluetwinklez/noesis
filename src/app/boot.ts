@@ -1,5 +1,5 @@
 import { setPdfJsLoader } from '../ingestion/extractors';
-import { appInfo, isDesktopApp, isMobileApp, isTauri, previewMarkdownFiles } from '../lib/platform';
+import { appInfo, isDesktopApp, isMobileApp, isTauri, previewInboxFolder, previewMarkdownFiles } from '../lib/platform';
 import { openStore } from '../core/store';
 import type { SqlDriver } from '../core/db/driver';
 import { useApp } from './state';
@@ -81,10 +81,12 @@ async function initializeApp(): Promise<void> {
   startMaintenance();
   void import('./sync').then(({ startSyncLoop }) => startSyncLoop());
   void import('./markdown-folder').then(({ startMarkdownFolderLoop }) => startMarkdownFolderLoop());
+  void import('./inbox-folder').then(({ startInboxFolderLoop }) => startInboxFolderLoop());
   startUpdateLoop();
   startMcpIfEnabled();
   if (isDesktopApp()) startExternalWriteWatcher();
   // Dev-only handle for debugging and e2e diagnostics.
   if (import.meta.env.DEV) (window as unknown as { __noesis: typeof useApp }).__noesis = useApp;
   if (import.meta.env.DEV && !isTauri()) (window as unknown as { __noesisMarkdownFiles: typeof previewMarkdownFiles }).__noesisMarkdownFiles = previewMarkdownFiles;
+  if (import.meta.env.DEV && !isTauri()) (window as unknown as { __noesisInbox: typeof previewInboxFolder }).__noesisInbox = previewInboxFolder;
 }

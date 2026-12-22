@@ -1,7 +1,7 @@
 import type { Database, Executor } from '../db/driver';
 import type { Page, Tag } from '../types';
 import { now, uid } from '../../lib/util';
-import { applyTagPlan, changeString, pageParent, pageTagPlan, pageTitle, tagEdits, tagKey, validatePageMoves, writePageMetadata } from '../page-changes';
+import { applyTagPlan, changeString, pageParent, pageTitle, planTags, tagEdits, tagKey, validatePageMoves, writePageMetadata } from '../page-changes';
 import { AgentActivityRepo } from './agent-activity';
 
 export interface PageChange {
@@ -45,6 +45,25 @@ export function parsePageChanges(value: unknown): PageChange[] {
 }
 
 const ownTags = (ex: Executor, id: string) => ex.all<Tag>('SELECT t.* FROM tags t JOIN page_tags pt ON pt.tag_id = t.id WHERE pt.page_id = ? ORDER BY t.id', [id]);
+const byNameThenId = (a: Tag, b: Tag) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+const marks = (list: unknown[]) => list.map(() => '?').join(',');
+
+/** Tags of many pages with one query: on the desktop every query is a round trip to the Rust core. */
+async function tagsOf(ex: Executor, ids: string[]): Promise<Map<string, Tag[]>> {
+  const found = new Map<string, Tag[]>(ids.map((id) => [id, []]));
+  const rows = await ex.all<Tag & { page_ref: string }>(
+    `SELECT t.*, pt.page_id AS page_ref FROM tags t JOIN page_tags pt ON pt.tag_id = t.id WHERE pt.page_id IN (${marks(ids)}) ORDER BY t.id`,
+    ids,
+  );
+  for (const { page_ref, ...tag } of rows) found.get(page_ref)?.push(tag as Tag);
+  return found;
+}
+
+async function pagesOf(ex: Executor, workspaceId: string, ids: string[]): Promise<Map<string, Page>> {
+  const rows = await ex.all<Page>(`SELECT * FROM pages WHERE workspace_id = ? AND id IN (${marks(ids)})`, [workspaceId, ...ids]);
+  return new Map(rows.map((p) => [p.id, p]));
+}
+
 const values = (p: Page, tags: Tag[]): BatchValues => ({ title: p.title, parent_id: p.parent_id, sort_order: p.sort_order, tags });
 const tagIds = (tags: Tag[]) => JSON.stringify(tags.map((t) => t.id).sort());
 const tagValues = (tags: Tag[]) => JSON.stringify([...tags].sort((a, b) => a.id.localeCompare(b.id)));
@@ -56,12 +75,14 @@ export class PageBatchRepo {
   private async fingerprint(ex: Executor, workspaceId: string, changes: PageChange[]) {
     // Also guard tag identity/name/color, including names which would have been created.
     const tags = await ex.all<Tag>('SELECT * FROM tags WHERE workspace_id = ? ORDER BY id', [workspaceId]);
+    const ids = changes.map((c) => c.page_id);
+    const [pages, own] = [await pagesOf(ex, workspaceId, ids), await tagsOf(ex, ids)];
     const fingerprints: string[] = [];
     for (const c of changes) {
       const names = new Set([...c.add_tags, ...c.remove_tags].map(tagKey));
       fingerprints.push(JSON.stringify({
-        page: await ex.get<Page>('SELECT * FROM pages WHERE id = ? AND workspace_id = ?', [c.page_id, workspaceId]),
-        tags: await ownTags(ex, c.page_id),
+        page: pages.get(c.page_id),
+        tags: own.get(c.page_id),
         matchingTags: tags.filter((t) => names.has(tagKey(t.name))),
       }));
     }
@@ -75,13 +96,17 @@ export class PageBatchRepo {
   private async buildPlan(workspaceId: string, changes: PageChange[], ex: Executor) {
     const items = [];
     const plannedTagNames = new Map<string, string>();
+    const ids = changes.map((c) => c.page_id);
+    const pages = await pagesOf(ex, workspaceId, ids);
+    const own = await tagsOf(ex, ids);
+    const allTags = await ex.all<Tag>('SELECT * FROM tags WHERE workspace_id = ? ORDER BY name, id', [workspaceId]);
     for (let i = 0; i < changes.length; i++) {
       const c = changes[i];
       try {
-        const p = await ex.get<Page>('SELECT * FROM pages WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL', [c.page_id, workspaceId]);
-        if (!p) throw new Error('Page is missing, trashed or in another workspace.');
-        const tags = await ownTags(ex, p.id);
-        const tagPlan = await pageTagPlan(ex, workspaceId, p.id, c.add_tags, c.remove_tags);
+        const p = pages.get(c.page_id);
+        if (!p || p.deleted_at) throw new Error('Page is missing, trashed or in another workspace.');
+        const tags = own.get(p.id) ?? [];
+        const tagPlan = planTags(allTags, tags.filter((t) => t.workspace_id === workspaceId).sort(byNameThenId), c.add_tags, c.remove_tags);
         tagPlan.created = tagPlan.created.map((name) => {
           const key = tagKey(name);
           if (!plannedTagNames.has(key)) plannedTagNames.set(key, name);
@@ -112,7 +137,9 @@ export class PageBatchRepo {
     return { items, parentTitles, fingerprint: await this.fingerprint(ex, workspaceId, changes) };
   }
 
-  async apply(workspaceId: string, client: string, changes: PageChange[], approved: Awaited<ReturnType<PageBatchRepo['plan']>>, checkWrite: (ex: Executor) => Promise<void>) {
+  async apply(workspaceId: string, client: string, changes: PageChange[], approved: Awaited<ReturnType<PageBatchRepo['plan']>>, checkWrite: (ex: Executor) => Promise<void>, opts: { activity?: boolean } = {}) {
+    // `activity: false` is for the user's own changes in the app: they are not an AI client's work, so the agent timeline skips them (the batch itself, and its undo, are kept).
+    const recordActivity = opts.activity !== false;
     return this.db.transaction(async (tx) => {
       await checkWrite(tx);
       const current = await this.fingerprint(tx, workspaceId, changes);
@@ -123,10 +150,24 @@ export class PageBatchRepo {
       const id = uid();
       const timestamp = now();
       const records: BatchChange[] = [];
+      const positions = new Map<string, number>();
       // Add links before removing unused tags: another item may be about to reuse one.
+      // A new tag is made for the first page that gets it; the other pages only need the link.
+      const madeTags = new Map<string, Tag>();
       for (const c of approved.items) {
         try {
-          await applyTagPlan(tx, workspaceId, c.page_id, { ...c.tagPlan, removed: [] });
+          const added = [...c.tagPlan.added];
+          const created: string[] = [];
+          for (const name of c.tagPlan.created) {
+            const made = madeTags.get(tagKey(name));
+            if (made) added.push(made);
+            else created.push(name);
+          }
+          await applyTagPlan(tx, workspaceId, c.page_id, { added, created, removed: [] });
+          if (created.length) {
+            const keys = new Set(created.map(tagKey));
+            for (const tag of await ownTags(tx, c.page_id)) if (keys.has(tagKey(tag.name))) madeTags.set(tagKey(tag.name), tag);
+          }
         } catch (e) { throw new Error(`Item ${c.index} (${c.page_id}): ${e instanceof Error ? e.message : String(e)}`); }
       }
       for (const c of approved.items) {
@@ -134,12 +175,17 @@ export class PageBatchRepo {
           await applyTagPlan(tx, workspaceId, c.page_id, { added: [], created: [], removed: c.tagPlan.removed });
           // One step per item, so pages moved together keep the order of the request.
           const position = c.parent_id === c.before.parent_id ? c.before.sort_order : timestamp + c.index;
-          await writePageMetadata(tx, c.page_id, c.title, c.parent_id, position);
-          const tags = await ownTags(tx, c.page_id);
+          await writePageMetadata(tx, c.page_id, c.title, c.parent_id, position, c.title !== c.before.title || c.parent_id !== c.before.parent_id);
+          positions.set(c.page_id, position);
+          if (recordActivity) await new AgentActivityRepo(this.db).record({ workspaceId, client, action: 'batch_update_pages', pageId: c.page_id, batchId: id, createdAt: timestamp }, tx);
+        } catch (e) { throw new Error(`Item ${c.index} (${c.page_id}): ${e instanceof Error ? e.message : String(e)}`); }
+      }
+      const finalTags = await tagsOf(tx, approved.items.map((c) => c.page_id));
+      for (const c of approved.items) {
+          const tags = finalTags.get(c.page_id) ?? [];
+          const position = positions.get(c.page_id)!;
           const created = new Set(c.tagPlan.created.map(tagKey));
           records.push({ page_id: c.page_id, before: c.before, after: { title: c.title, parent_id: c.parent_id, sort_order: position, tags }, created_tag_ids: tags.filter((t) => created.has(tagKey(t.name))).map((t) => t.id) });
-          await new AgentActivityRepo(this.db).record({ workspaceId, client, action: 'batch_update_pages', pageId: c.page_id, batchId: id, createdAt: timestamp }, tx);
-        } catch (e) { throw new Error(`Item ${c.index} (${c.page_id}): ${e instanceof Error ? e.message : String(e)}`); }
       }
       await tx.run('INSERT INTO page_batches(id, workspace_id, client, created_at, changes_json) VALUES (?,?,?,?,?)', [id, workspaceId, client, timestamp, JSON.stringify(records)]);
       await tx.run('DELETE FROM page_batches WHERE id NOT IN (SELECT id FROM page_batches ORDER BY created_at DESC, rowid DESC LIMIT 50)');
@@ -183,6 +229,7 @@ export class PageBatchRepo {
           }
         }
       }
+      const currentTags = await tagsOf(tx, changes.map((c) => c.page_id));
       let restored = 0;
       const cleanupTags = new Set<string>();
       for (const c of changes) {
@@ -202,7 +249,7 @@ export class PageBatchRepo {
           else skip(c, 'sort_order', p.sort_order !== c.after.sort_order ? 'changed' : 'parentSkipped');
         }
         if (tagIds(c.before.tags) !== tagIds(c.after.tags)) {
-          if (tagValues(await ownTags(tx, p.id)) !== tagValues(c.after.tags)) skip(c, 'tags', 'changed');
+          if (tagValues(currentTags.get(p.id) ?? []) !== tagValues(c.after.tags)) skip(c, 'tags', 'changed');
           else {
             let conflict = false;
             for (const tag of c.before.tags) {
@@ -219,7 +266,7 @@ export class PageBatchRepo {
             }
           }
         }
-        if (changed) { await writePageMetadata(tx, p.id, title, parent, position); restored++; }
+        if (changed) { await writePageMetadata(tx, p.id, title, parent, position, title !== p.title || parent !== p.parent_id); restored++; }
       }
       // Clean up only tags created by this batch and actually removed by this undo.
       for (const id of cleanupTags) await tx.run('DELETE FROM tags WHERE id = ? AND id NOT IN (SELECT tag_id FROM page_tags)', [id]);

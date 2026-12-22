@@ -49,6 +49,11 @@ export function tagEdits(addValue: unknown, removeValue: unknown, addField = 'ad
 export async function pageTagPlan(ex: Executor, workspaceId: string, pageId: string, add: string[], remove: string[]) {
   const tags = await ex.all<Tag>('SELECT * FROM tags WHERE workspace_id = ? ORDER BY name, id', [workspaceId]);
   const own = await ex.all<Tag>('SELECT t.* FROM page_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.page_id = ? AND t.workspace_id = ? ORDER BY t.name, t.id', [pageId, workspaceId]);
+  return planTags(tags, own, add, remove);
+}
+
+/** The same plan from tags that are already loaded: every tag of the workspace, and the page's own. */
+export function planTags(tags: Tag[], own: Tag[], add: string[], remove: string[]) {
   const ownIds = new Set(own.map((t) => t.id));
   const added: Tag[] = [];
   const created: string[] = [];
@@ -113,8 +118,9 @@ export async function reindexChangedPage(ex: Executor, id: string) {
   else await indexUpsert(ex, 'page', id, p.workspace_id, p.parent_id, pageSearchTitle(p.title, p.aliases), p.content_text);
 }
 
-export async function writePageMetadata(ex: Executor, id: string, title: string, parent: string | null, position: number) {
+/** `reindex: false` only when title and parent stay the same: the search entry holds nothing else that changes here. */
+export async function writePageMetadata(ex: Executor, id: string, title: string, parent: string | null, position: number, reindex = true) {
   await ex.run('UPDATE pages SET title = ?, parent_id = ?, sort_order = ?, updated_at = ? WHERE id = ?', [title, parent, position, now(), id]);
-  await reindexChangedPage(ex, id);
+  if (reindex) await reindexChangedPage(ex, id);
 }
 

@@ -22,6 +22,7 @@ const SECTION_LABEL: Record<string, MessageKey> = {
   search: 'nav.search',
   favorites: 'nav.favorites',
   trash: 'nav.trash',
+  maintenance: 'nav.maintenance',
   settings: 'nav.settings',
 };
 

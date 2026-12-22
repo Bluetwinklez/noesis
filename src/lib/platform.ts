@@ -4,6 +4,7 @@
  * is clearly NOT secure secret storage (the UI says so).
  */
 import { safeFileName } from './util';
+import { MemoryInboxFolder, type InboxFolderFiles, type InboxListing, type InboxMove, type InboxRead } from './inbox-files';
 
 export const isTauri = (): boolean =>
   typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -351,4 +352,44 @@ export const markdownFolder = {
     if (!previewMdRoot) throw new Error('No Markdown folder is chosen.');
     previewMdFiles.delete(path);
   },
+};
+
+// ---------------- inbox folder (files become notes) ----------------
+/** The browser preview keeps its "inbox folder" in memory for the session (tests and demos only). */
+export const previewInboxFolder = new MemoryInboxFolder();
+let previewInboxRoot: string | null = null;
+
+/**
+ * The folder is picked in the native dialog and remembered by the Rust core; page script can only
+ * name `.md` files at its top level, read them and move them into `Noesis processed`.
+ */
+export const inboxFolder = {
+  async choose(): Promise<string | null> {
+    if (isTauri()) return tauriInvoke<string | null>('inbox_folder_choose');
+    previewInboxRoot = 'memory://Inbox';
+    return previewInboxRoot;
+  },
+  async current(): Promise<string | null> {
+    if (isTauri()) return tauriInvoke<string | null>('inbox_folder_get');
+    return previewInboxRoot;
+  },
+  async forget(): Promise<void> {
+    if (isTauri()) return tauriInvoke('inbox_folder_forget');
+    previewInboxRoot = null;
+  },
+  files: {
+    async list() {
+      if (isTauri()) return tauriInvoke<InboxListing>('inbox_folder_list');
+      return previewInboxFolder.list();
+    },
+    async read(name) {
+      if (!isTauri()) return previewInboxFolder.read(name);
+      const { meta, payload } = unpackBinary<Omit<InboxRead, 'bytes'>>(await tauriInvoke<ArrayBuffer>('inbox_folder_read', { name }));
+      return { ...meta, bytes: payload.slice() };
+    },
+    async move(name, target, { size, modified }) {
+      if (isTauri()) return tauriInvoke<InboxMove>('inbox_folder_move', { name, target, size, modified });
+      return previewInboxFolder.move(name, target, { size, modified });
+    },
+  } satisfies InboxFolderFiles as InboxFolderFiles,
 };

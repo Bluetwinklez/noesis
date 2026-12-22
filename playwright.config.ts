@@ -11,9 +11,8 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   fullyParallel: false,
   workers: 1,
-  // One retry in CI only: the "today shortcut" palette test fails about one run in five on the hosted
-  // runner (Enter leaves the palette open; not reproducible locally, cause not found yet). A test that
-  // passes on retry is reported as flaky, and its trace is kept, so the problem stays visible.
+  // One retry in CI only. A test that passes on retry is reported as flaky, and its trace is kept, so
+  // the problem stays visible.
   retries: process.env.CI ? 1 : 0,
   reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
   use: {

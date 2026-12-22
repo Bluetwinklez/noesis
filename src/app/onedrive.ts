@@ -8,6 +8,7 @@
 import { create } from 'zustand';
 import { httpFetch, isMobileApp, openExternal, secrets } from '../lib/platform';
 import type { SyncFolderIO } from '../core/sync/folder';
+import { APP_NAME } from '../lib/brand';
 import {
   createSyncFolderOnDrive,
   findSyncFolders,
@@ -87,7 +88,7 @@ async function requireSession(): Promise<OneDriveSession> {
  */
 export async function signInToOneDrive(): Promise<void> {
   const config = oneDriveConfig();
-  if (!config) throw new Error('OneDrive is not set up in this build of Noesis.');
+  if (!config) throw new Error(`OneDrive is not set up in this build of ${APP_NAME}.`);
   signIn?.abort();
   const controller = new AbortController();
   signIn = controller;

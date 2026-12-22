@@ -784,6 +784,29 @@ test('ask across notebooks sends only public page evidence to the AI provider', 
   await expect(ask.getByRole('button', { name: 'Moraine notes', exact: true })).toBeVisible();
 });
 
+test('command palette: a still mouse does not choose a row, and Enter right after typing runs the first match', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await page.keyboard.press('Control+k');
+  const options = page.getByRole('dialog', { name: 'Command palette' }).getByRole('option');
+  const row = (await options.nth(5).boundingBox())!;
+  await page.keyboard.press('Escape');
+  await expect(options).toHaveCount(0);
+  await page.mouse.move(row.x + 60, row.y + row.height / 2);
+  await page.keyboard.press('Control+k');
+  await expect(options.nth(5)).toBeVisible();
+  await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+  await page.mouse.move(row.x + 64, row.y + row.height / 2);
+  await expect(options.nth(5)).toHaveAttribute('aria-selected', 'true');
+  // The list gets shorter than the chosen row; Enter must still run the first match.
+  await page.getByLabel('Search or run a command…').evaluate((input: HTMLInputElement) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Knowledge gr');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Knowledge Graph');
+});
+
 test('today shortcut creates one daily note and the sidebar calendar navigates dates', async ({ page }) => {
   // Keep the date stable and let timers run during setup.
   await page.clock.install({ time: new Date('2026-11-03T11:59:00') });
@@ -3114,6 +3137,52 @@ test('markdown folder: keep a live copy, follow a rename and stop', async ({ pag
   expect(await mdFiles()).toContain('Beta note.md');
 });
 
+test('inbox folder: a dropped file becomes a note, a bad one is reported, then stop', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  type Inbox = { drop(name: string, text: string, modified?: number): void; inbox: Map<string, unknown>; processed: Map<string, unknown> };
+  const drop = (name: string, text: string) => page.evaluate(([n, c]) => (window as unknown as { __noesisInbox: Inbox }).__noesisInbox.drop(n, c), [name, text]);
+  const names = () =>
+    page.evaluate(() => {
+      const f = (window as unknown as { __noesisInbox: Inbox }).__noesisInbox;
+      return { inbox: [...f.inbox.keys()], processed: [...f.processed.keys()] };
+    });
+
+  await drop('old.md', 'Already there');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Inbox folder' }).click();
+  // Files that are already in the folder are taken only after a question.
+  await page.getByRole('button', { name: 'Choose folder…' }).click();
+  await expect(page.getByRole('dialog')).toContainText('already holds 1 Markdown file');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('button', { name: 'Choose folder…' })).toBeEnabled();
+  expect(await names()).toEqual({ inbox: ['old.md'], processed: [] });
+  await page.getByRole('button', { name: 'Choose folder…' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /Confirm|OK|Continue/ }).click();
+  await expect(page.getByTestId('inbox-folder')).toContainText('Inbox');
+  await expect(page.getByText('1 note added from the inbox folder')).toBeVisible();
+
+  await drop('trip.md', '---\ntags: [travel]\nsource: https://example.org/trip\n---\n# Trip plan\n\nPack a **warm** coat');
+  await drop('empty.md', '');
+  await page.getByRole('button', { name: 'Scan now' }).click();
+  await expect(page.getByTestId('inbox-failed')).toContainText('empty.md · The file is empty');
+  await expect.poll(names).toEqual({ inbox: ['empty.md'], processed: ['old.md', 'trip.md'] });
+
+  await page.getByRole('treeitem', { name: /Inbox/ }).getByRole('button', { name: 'Expand' }).click();
+  await page.getByRole('treeitem', { name: /Trip plan/ }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Trip plan');
+  await expect(editor(page)).toContainText('Pack a warm coat');
+  await expect(editor(page).locator('strong')).toHaveText('warm');
+  await expect(page.getByText('From the web')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Settings' }).first().click();
+  await page.getByRole('button', { name: 'Inbox folder' }).click();
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /Stop|Confirm|OK/ }).click();
+  await expect(page.getByRole('button', { name: 'Choose folder…' })).toBeVisible();
+  expect((await names()).inbox).toEqual(['empty.md']);
+});
+
 test('external database writes refresh lists, reload clean editors, and keep dirty editor edits with history recovery', async ({ page }) => {
   await freshApp(page);
   await onboard(page);
@@ -3185,4 +3254,81 @@ test('external database writes refresh lists, reload clean editors, and keep dir
   // Cached task list also refreshed from the external write.
   await page.getByRole('button', { name: 'Tasks', exact: true }).click();
   await expect(page.getByText('External Task')).toBeVisible();
+});
+
+test('Note maintenance lists broken links, duplicates, untagged and stale notes, tags pages with Undo, and opens a note', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+
+  await page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos; workspaceId: string; bump(): void } } }).__noesis.getState();
+    const { repos, workspaceId } = state;
+    const doc = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+    const body = 'The same meeting notes, copied twice by mistake, with enough words to compare.';
+    const gone = await repos.pages.create({ workspaceId, title: 'Old reference' });
+    const overview = await repos.pages.create({ workspaceId, title: 'Overview' });
+    await repos.pages.saveContent(overview.id, {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Old reference', marks: [{ type: 'link', attrs: { href: `noesis://page/${gone.id}` } }] }] }],
+    });
+    await repos.pages.trash(gone.id);
+    for (let i = 0; i < 2; i++) {
+      const copy = await repos.pages.create({ workspaceId, title: 'Meeting copy' });
+      await repos.pages.saveContent(copy.id, doc(body));
+    }
+    const old = await repos.pages.create({ workspaceId, title: 'Forgotten idea' });
+    await repos.db.run('UPDATE pages SET updated_at = ? WHERE id = ?', [Date.now() - 200 * 86_400_000, old.id]);
+    const tagged = await repos.pages.create({ workspaceId, title: 'Already filed' });
+    await repos.pages.addTag(tagged.id, 'work');
+    await repos.db.flushNow();
+    state.bump();
+  });
+
+  // Reachable from the command palette.
+  await page.keyboard.press('Control+k');
+  await page.getByPlaceholder('Search or run a command…').fill('Note maint');
+  await expect(page.getByRole('option', { name: 'Note maintenance' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Note maintenance', level: 1 })).toBeVisible();
+
+  const count = (id: string) => page.getByTestId(`maint-count-${id}`);
+  await expect(count('brokenLinks')).toHaveText('1');
+  await expect(count('duplicates')).toHaveText('1');
+  await expect(count('untagged')).toHaveText('4');
+  await expect(count('stale')).toHaveText('1');
+  await expect(page.getByRole('list', { name: 'Broken links' })).toContainText('Overview');
+  await expect(page.getByRole('list', { name: 'Stale pages' })).toContainText('Forgotten idea');
+
+  // The stale threshold is selectable.
+  await page.getByLabel('Not edited for').selectOption('365');
+  await expect(count('stale')).toHaveText('0');
+  await page.getByLabel('Not edited for').selectOption('180');
+  await expect(count('stale')).toHaveText('1');
+
+  // Tag the two copies, then undo.
+  const untagged = page.getByRole('region', { name: /Untagged pages/ });
+  await untagged.getByRole('button', { name: 'Select first 4' }).click();
+  await expect(untagged.getByText('4 selected')).toBeVisible();
+  await untagged.getByRole('button', { name: 'Clear selection' }).click();
+  await untagged.getByRole('checkbox', { name: 'Select “Meeting copy”' }).first().check();
+  await untagged.getByRole('checkbox', { name: 'Select “Meeting copy”' }).last().check();
+  await expect(untagged.getByText('2 selected')).toBeVisible();
+  await untagged.getByLabel('Tag to add').fill('review');
+  await untagged.getByRole('button', { name: 'Add tag' }).click();
+  await expect(count('untagged')).toHaveText('2');
+  await expect(page.getByText('Added “review” to 2 pages.').first()).toBeVisible();
+  const names = () => page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos; workspaceId: string } } }).__noesis.getState();
+    return (await state.repos.pages.listTags(state.workspaceId)).map((t) => t.name);
+  });
+  expect(await names()).toContain('review');
+  await page.getByRole('status').getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(count('untagged')).toHaveText('4');
+  expect(await names()).not.toContain('review');
+
+  // Refresh keeps working and a row opens its page.
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(count('brokenLinks')).toHaveText('1');
+  await page.getByRole('list', { name: 'Broken links' }).getByRole('button', { name: 'Overview', exact: true }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Overview');
 });

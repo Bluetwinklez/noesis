@@ -191,6 +191,10 @@ set `VITE_MS_TENANT=consumers` for the build.
 Nothing here is done by CI or by Claude: it needs the owner's Apple and Google accounts.
 
 iOS (App Store / TestFlight):
+The iPhone app is called **Anthracite**, because the name Noesis was taken in the App Store. The name is
+set in `tauri.ios.conf.json` and `src/lib/brand.ts`; the PC and Android apps, the `Noesis Sync` folder and
+the file formats keep the name Noesis.
+
 1. In the Apple Developer account, register the App ID `app.noesis.mobile` (or choose another
    identifier and change `tauri.ios.conf.json`).
 2. Create an App Store provisioning profile for it with the team's distribution certificate.

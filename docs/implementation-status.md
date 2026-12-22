@@ -22,6 +22,10 @@ Security scanning, immutable action references and an English audit were added. 
 - `confirmDialog` no longer shows the button label of the previous confirmation.
 - Tests: `tests/unit/web-origin.test.ts`, e2e `a page from the web shows its source, and only the user removes the label`. Local run (Windows): typecheck passed, 699 unit tests in 93 files passed, and the new and MCP-related e2e scenarios passed in Chrome. The full e2e suite and the native app were not run.
 
+### Note maintenance report (unreleased, 2026-12-22)
+
+- `src/core/note-maintenance.ts` builds one read-only report of broken links, orphan pages, duplicate pages, untagged pages and stale pages (definitions and exclusions in [note-maintenance.md](note-maintenance.md)); it is shown in the **Note maintenance** view (sidebar, command palette) and returned by the MCP tool `get_maintenance_report`. Tagging untagged pages reuses the batch-with-undo path as the person's own action without an AI activity entry (`addTagToPages`, `apply(..., { activity: false })`). Verified with unit tests, a Playwright scenario and a 5,000-page timing (about 200 ms); not verified on the desktop shell.
+
 ### MCP page batches and user undo (unreleased, 2026-12-21)
 
 `batch_update_pages` shares title, move and tag validation with the individual MCP tools.
@@ -218,6 +222,17 @@ were not run. No Rust, dependency or schema changes.
 - Tests: `tests/unit/markdown-folder.test.ts` (13), Rust `mdfolder` tests (3), e2e `markdown folder`.
 - Limits: one-way (edits in the folder are not read back); attachments and images are not copied (their links stay `attachment:` links); the copy follows the current workspace.
 
+### Inbox folder: dropped files become notes (unreleased)
+
+- `src-tauri/src/inboxfolder.rs` + `inbox_folder_choose/get/forget/list/read/move`: folder only from the native dialog (`<app data>/inbox-folder.json`); bare `.md` names at the top level, regular files only (no symbolic links or junctions), 2 MB per file, 2,000 files per listing. The move goes to `Noesis processed` with `MoveFileExW` without the replace flag, so it cannot overwrite, and only when size and time are still the ones that were read.
+- The inbox must not be, contain or be inside the Markdown folder, the sync folder or the app data folder. This is checked when the inbox is chosen, when one of the other two is chosen, and on every scan. Folders managed by OneDrive or iCloud are allowed; reading an online-only file downloads it. Not tried with a real cloud folder yet.
+- `src/import/inbox.ts`: one scan. A file is read when its size and time did not change for 2 seconds. Title: front matter `title`, else the first top-level `#` heading, else the file name. Front matter `tags` as in the Markdown import; an http(s) `source`, `source_url` or `url` sets `web_origin`. Other front matter stays only in the processed file. At most 50 notes per scan.
+- Crash safety: the note, its tags and a marker (`inbox-folder:pending`: content hash, size and time, planned target name) are saved in one transaction, the database is flushed (WAL checkpoint), then the file is moved. While the marker exists, the same content under the same name is only moved. If the planned name is already taken in `Noesis processed`, the earlier move had finished, so the file was dropped again and is imported again.
+- Empty files, files that are not UTF-8, too large files, links and invalid names stay where they are and are listed with a reason in Settings.
+- `src/app/inbox-folder.ts`: every 10 seconds while the app runs, also with the window in the tray (the WebView may slow the timer down to about once a minute there); scans never overlap. Notes go to the workspace that is open, under its "Inbox" page, which is found by id and made again when it is in the trash or archived. Files already in the folder are imported only after a question.
+- Limits: a file edited while its move is stuck becomes a second note with the new text; two PCs watching one shared folder can both import a file; images next to the file are not copied.
+- Tests: `tests/unit/inbox-folder.test.ts` (crash points, half-written files, name collisions, failed moves), Rust `inboxfolder` tests (names, overlap, no overwriting, junctions), e2e `inbox folder`. Not yet tested by hand in the installed Windows app.
+
 ### Pre-update backup (unreleased)
 
 - Added `backupBeforeUpdate` and `beforeUpdateBackupNeeded` in `src/app/maintenance.ts`, wired through `openStore`'s `beforeMigrate` hook (`src/core/store.ts`, `src/app/boot.ts`, desktop only).
@@ -265,6 +280,13 @@ were not run. No Rust, dependency or schema changes.
 - Added `SafetySnapshotThrottle` (`src/mcp/safety-snapshot.ts`, injectable clock, 30-minute per-client window, live preference check) wired in `src/mcp/host.ts` through the optional `McpContext.beforeDestructive` hook in `src/mcp/server.ts`, firing after user approval and before mutation on `update_page`, `trash_page`, `merge_pages`, and `move_page` (never on reads, creates, appends, renames, or denied/disabled calls).
 - Added `Prefs.backupBeforeAi` (default `true`) and `Prefs.lastBeforeAiBackupAt` (`src/app/state.ts`, `loadSettings` migration in `src/app/services.ts`), a Settings → Storage switch "Take a backup before AI changes", and a saved backups list labelled "Before AI changes" that restores through the normal confirmation + safety-copy restore flow (`src/features/settings/SettingsPage.tsx`, English and Turkish strings).
 - Unit tests in `tests/unit/safety-snapshot.test.ts`, `tests/unit/mcp.test.ts`, `src-tauri/src/files.rs`, and `src-tauri/src/lib.rs`; Playwright E2E flow in `tests/e2e/app.spec.ts`. Automated verification run pending by maintainer.
+
+### Search ranking (unreleased)
+
+- `searchPublic` (`search_notes`, `search_sources`) scores public text with BM25 (`scorePublicHits` in `src/search/search.ts`): term rarity, saturating counts, length normalisation, title weight 5, exact words above prefix matches, `ı` folded to `i`. Text in `<private>` still affects neither matches nor scores.
+- `fullTextSearch` asks for every word first and, only when nothing has them all, for any of them.
+- On-device embeddings were measured against this (40 questions fixed beforehand, one workspace, Turkish and English) and not added. The bar was +10 points of recall@5 for search fused with embeddings. multilingual-e5-small gave about +5. EmbeddingGemma 300M was better on paraphrased and cross-language questions, but its fused gain was +6 to +11 depending on how it was fused, at about 0.5 s per query; worth a second test with new questions before any work on it.
+- Unit tests: `tests/unit/search-ranking.test.ts`.
 
 ### MCP search filters, recent pages and outline tree (unreleased)
 
@@ -483,6 +505,7 @@ were not run. No Rust, dependency or schema changes.
 | Keyring secret storage | done | Linux/Windows backends compiled; Windows Credential Manager not verified on a real Windows host in this session |
 | Cloud sync | in-progress | Sync core phase 1 part 1 (schema v11 change log in `src/core/db/migrations.ts`, merge engine in `src/core/sync/engine.ts`, 25 unit tests in `tests/unit/sync.test.ts`) done; shared-folder transport, encryption and settings panel done (`src/core/sync/folder.ts`, `src/app/sync.ts`); attachments, settings sync, compaction and a two-PC OneDrive test pending; owner chose a shared cloud folder (Option A, `docs/architecture/sync-design.md`) |
 | Markdown folder (live one-way copy) | done | Settings → Markdown folder; `src/core/markdown-folder.ts`, `src/app/markdown-folder.ts`, `src-tauri/src/mdfolder.rs`; Rust path checks verified only by CI on Windows |
+| Inbox folder (dropped `.md` files become notes) | done | Settings → Inbox folder; `src/import/inbox.ts`, `src/app/inbox-folder.ts`, `src-tauri/src/inboxfolder.rs`; Rust file access verified only by CI on Windows |
 | Quick capture (global shortcut, tray) | done | `Ctrl+Shift+Space` system-wide; notes go to an Inbox page |
 | Close to tray (desktop) | done in code, not verified interactively | Closing the window hides it (Settings → General, default on); tray left click, tray "Open" and a second launch show it again; "Quit" exits for real. Hide/show must be checked on a Windows desktop (CI cannot) |
 | Web clipper (browser extension) | done | `extensions/web-clipper`, MV3; developer-mode install; not in stores |

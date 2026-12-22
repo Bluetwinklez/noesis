@@ -6,6 +6,7 @@ import { App } from './app/App';
 import { Spinner } from './components/ui';
 import { RecoveryScreen } from './app/RecoveryScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { APP_NAME } from './lib/brand';
 
 function Root() {
   const [state, setState] = useState<'loading' | 'ready' | Error>('loading');
@@ -18,7 +19,7 @@ function Root() {
   if (state === 'loading')
     return (
       <div className="flex h-full items-center justify-center gap-3 text-muted">
-        <Spinner /> Noesis
+        <Spinner /> {APP_NAME}
       </div>
     );
   if (state instanceof Error)
