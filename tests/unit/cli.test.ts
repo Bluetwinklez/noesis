@@ -109,7 +109,9 @@ describe('read commands', () => {
 
   it('lists every tag, beyond one page of results', async () => {
     const d = new NodeDriver(dbPath);
+    await d.exec('BEGIN'); // one commit: 520 separate disk syncs time out on slow machines
     for (let i = 0; i < 520; i++) await d.exec('INSERT INTO tags(id, workspace_id, name, color) VALUES (?,?,?,?)', [`t${i}`, wsId, `tag-${i}`, 'gray']);
+    await d.exec('COMMIT');
     await d.close();
     expect(JSON.parse((await run(['tags', '--json'])).out).tags).toHaveLength(521);
   });
