@@ -3114,6 +3114,52 @@ test('markdown folder: keep a live copy, follow a rename and stop', async ({ pag
   expect(await mdFiles()).toContain('Beta note.md');
 });
 
+test('inbox folder: a dropped file becomes a note, a bad one is reported, then stop', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  type Inbox = { drop(name: string, text: string, modified?: number): void; inbox: Map<string, unknown>; processed: Map<string, unknown> };
+  const drop = (name: string, text: string) => page.evaluate(([n, c]) => (window as unknown as { __noesisInbox: Inbox }).__noesisInbox.drop(n, c), [name, text]);
+  const names = () =>
+    page.evaluate(() => {
+      const f = (window as unknown as { __noesisInbox: Inbox }).__noesisInbox;
+      return { inbox: [...f.inbox.keys()], processed: [...f.processed.keys()] };
+    });
+
+  await drop('old.md', 'Already there');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Inbox folder' }).click();
+  // Files that are already in the folder are taken only after a question.
+  await page.getByRole('button', { name: 'Choose folder…' }).click();
+  await expect(page.getByRole('dialog')).toContainText('already holds 1 Markdown file');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('button', { name: 'Choose folder…' })).toBeEnabled();
+  expect(await names()).toEqual({ inbox: ['old.md'], processed: [] });
+  await page.getByRole('button', { name: 'Choose folder…' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /Confirm|OK|Continue/ }).click();
+  await expect(page.getByTestId('inbox-folder')).toContainText('Inbox');
+  await expect(page.getByText('1 note added from the inbox folder')).toBeVisible();
+
+  await drop('trip.md', '---\ntags: [travel]\nsource: https://example.org/trip\n---\n# Trip plan\n\nPack a **warm** coat');
+  await drop('empty.md', '');
+  await page.getByRole('button', { name: 'Scan now' }).click();
+  await expect(page.getByTestId('inbox-failed')).toContainText('empty.md · The file is empty');
+  await expect.poll(names).toEqual({ inbox: ['empty.md'], processed: ['old.md', 'trip.md'] });
+
+  await page.getByRole('treeitem', { name: /Inbox/ }).getByRole('button', { name: 'Expand' }).click();
+  await page.getByRole('treeitem', { name: /Trip plan/ }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Trip plan');
+  await expect(editor(page)).toContainText('Pack a warm coat');
+  await expect(editor(page).locator('strong')).toHaveText('warm');
+  await expect(page.getByText('From the web')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Inbox folder' }).click();
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /Stop|Confirm|OK/ }).click();
+  await expect(page.getByRole('button', { name: 'Choose folder…' })).toBeVisible();
+  expect((await names()).inbox).toEqual(['empty.md']);
+});
+
 test('external database writes refresh lists, reload clean editors, and keep dirty editor edits with history recovery', async ({ page }) => {
   await freshApp(page);
   await onboard(page);
