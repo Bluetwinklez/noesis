@@ -4,9 +4,9 @@ import { t } from '../i18n';
 import type { DocNode } from '../core/doc';
 import { ensureDailyNote } from './daily-notes/daily';
 
-export async function createPage(parentId: string | null = null, title = '', content: DocNode | null = null) {
+export async function createPage(parentId: string | null = null, title = '', content: DocNode | null = null, webOrigin: string | null = null) {
   try {
-    const page = await repos().pages.create({ workspaceId: wsId(), parentId, title, content });
+    const page = await repos().pages.create({ workspaceId: wsId(), parentId, title, content, webOrigin });
     useApp.getState().bump();
     useApp.getState().navigate({ name: 'page', id: page.id });
     return page;

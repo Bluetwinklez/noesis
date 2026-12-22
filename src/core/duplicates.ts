@@ -2,6 +2,7 @@ import type { Repos } from './store';
 import { PAGE_LINK_PREFIX, pageHref, parsePageHref, type DocNode } from './doc';
 import type { Page, PageMeta } from './types';
 import { parseJson } from '../lib/util';
+import { combineWebOrigins } from './web-origin';
 
 export const DEFAULT_MIN_DUPLICATE_CHARS = 20;
 
@@ -296,6 +297,7 @@ export async function trashDuplicateCopies(
   if (!kept || kept.deleted_at) throw new Error('Kept page does not exist or is in the trash.');
 
   const validTrashIds: string[] = [];
+  const origins = [kept.web_origin];
   const seen = new Set<string>([keepId]);
   for (const id of trashIds) {
     if (seen.has(id)) continue;
@@ -303,11 +305,16 @@ export async function trashDuplicateCopies(
     const p = await repos.pages.get(id);
     if (!p || p.workspace_id !== kept.workspace_id || p.deleted_at) continue;
     validTrashIds.push(id);
+    origins.push(p.web_origin);
   }
 
   if (!validTrashIds.length) {
     return { keptId: keepId, trashedIds: [], redirectedPages: 0, redirectedLinks: 0 };
   }
+
+  // The kept page stands in for the copies, so it takes over their "from the web" mark.
+  const webOrigin = combineWebOrigins(origins);
+  if (webOrigin !== kept.web_origin) await repos.pages.updateMeta(keepId, { web_origin: webOrigin });
 
   // If the kept page happens to be nested under one of the copies being trashed,
   // move it above the highest trashed ancestor first so recursive trash keeps it live.

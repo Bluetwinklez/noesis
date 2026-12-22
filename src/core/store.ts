@@ -1,4 +1,5 @@
 import { Database, type SqlDriver } from './db/driver';
+import { PageBatchRepo } from './repos/page-batches';
 import { AgentActivityRepo } from './repos/agent-activity';
 import { LATEST_VERSION, migrate } from './db/migrations';
 import { DatabaseRepo } from './repos/databases';
@@ -18,6 +19,7 @@ export interface Repos {
   links: SemanticLinkRepo;
   settings: SettingsRepo;
   activity: AgentActivityRepo;
+  pageBatches: PageBatchRepo;
 }
 
 export interface OpenStoreOptions {
@@ -57,5 +59,6 @@ export function createRepos(db: Database): Repos {
     links: new SemanticLinkRepo(db),
     settings: new SettingsRepo(db),
     activity: new AgentActivityRepo(db),
+    pageBatches: new PageBatchRepo(db),
   };
 }

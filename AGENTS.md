@@ -30,7 +30,7 @@ on Windows. Every push to `main` publishes a signed continuous build `v0.1.N` th
 
 | Path | What |
 | --- | --- |
-| `src/core/` | Types, document model, repositories (`repos/`), migrations (`db/migrations.ts`, latest v11), sync (`sync/`), backup |
+| `src/core/` | Types, document model, repositories (`repos/`), migrations (`db/migrations.ts`, latest v14), sync (`sync/`), backup |
 | `src/app/` | App state (`state.ts`, `Prefs`), theme/services, boot, maintenance (auto backup, trash), updater |
 | `src/editor/` | TipTap editor, Markdown/HTML/DOCX/PDF serialization |
 | `src/export/`, `src/import/` | Full workspace export (.zip of Markdown/CSV/files + `Noesis data/`) and import |
@@ -128,12 +128,12 @@ tombstones, attachments, encryption; recommends a shared folder first). The owne
 Option A (shared cloud folder) on 2026-12-07; defaults for the other decisions are listed at
 the end of that note. Implement phase 1 as described there.
 
-Done: sync core (`src/core/sync/`, schema v11, `tests/unit/sync.test.ts`). Next PRs, in order:
-shared-folder transport (per-device append-only files, encryption, OneDrive Files On-Demand),
-attachments by sha256, search/chunk refresh for `touchedPages`, settings sync, Settings UI with
-a backup before the first sync, compaction.
+Done: sync core (`src/core/sync/engine.ts`), the encrypted shared-folder transport with its settings
+panel (`src/core/sync/folder.ts`, `src/app/sync.ts`), the sync code, and OneDrive for phones
+(`src/core/sync/onedrive.ts`). Open: attachments by sha256, settings sync, compaction, and a real
+two-PC OneDrive test.
 
-Later: mind map / canvas, column layout, comments, YouTube sources, local embedding model.
+Later: YouTube sources, local embedding model. (Mind map, canvas, column layout and text comments are shipped; see `docs/feature-comparison.md`.)
 
 ## Needs the owner, not an agent
 

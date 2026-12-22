@@ -42,9 +42,11 @@ The sidecar opens the user's real database, so it is conservative:
   `noesis-mcp-before-*.db` files; the app's own backups are never touched). If the backup fails the
   server falls back to read-only.
 - **Same approval rules as the app.** Reading, searching and creating new pages/tasks are allowed.
-  Changing, moving, renaming, merging or trashing an existing page is applied only when the user
-  enabled "apply without asking" (`prefs.mcpAutoApprove`); otherwise the request is declined and saved
-  to `--proposals-dir`. The create/modify/trash switches in Settings -> AI connections
+  Changing, moving, renaming, merging or trashing an existing page follows the approval level
+  (`prefs.mcpApproval`: `all`, `risky` or `none`; databases that only have the older
+  `prefs.mcpAutoApprove` count `true` as `none`, anything else as `all`). A request that needs approval is
+  declined and saved to `--proposals-dir`. Rename, move and tag changes are low risk; append, update, merge and trash are
+  high risk (`src/mcp/approval.ts`). The create/modify/trash switches in Settings -> AI connections
   (`prefs.mcpPermissions`) apply here too.
 - **Write tools are derived from the server.** Every tool whose group is not `read` counts as a write
   (`toolGroup` in `src/mcp/server.ts`), so tools added later are blocked in read-only mode and backed
@@ -54,6 +56,23 @@ The sidecar opens the user's real database, so it is conservative:
   never read.
 - The sidecar and the desktop app should not write at the same time. SQLite WAL and a busy timeout
   prevent corruption, but the app caches state in memory.
+
+## Tag tools (shared with the desktop server)
+
+| Tool | Group | Behavior |
+| --- | --- | --- |
+| `list_tags` | read | Workspace tags as `{ id, name, color, page_count }`; `limit` (1–500, default 200), `offset`, `total`, `has_more`; counts exclude trashed and foreign-workspace pages. |
+| `suggest_tags` | read | `page_id`, `limit` (1–50, default 5); existing tags ranked by `PageRepo.suggestTags`, using only public target/reference text. |
+| `set_page_tags` | modify | `page_id`, optional `add`/`remove` name arrays (at most 50 each, 1–60 characters per name); previews added, removed and newly created tags. |
+
+Names are trimmed, accept a leading `#`, and match existing tags using NFC normalization and Turkish
+case folding. Overlapping additions/removals, control characters and private markers are rejected.
+Tags containing private markers are omitted from tag reads and suggestions. Missing tags are created
+with the default gray color. Changes and activity are committed atomically; approval is skipped for
+no-ops. Permissions, page scope and the planned changes are checked again after approval; a changed
+plan requires a fresh request. The existing sidecar approval/proposal, backup and read-only policies
+apply without transport changes. `read_page` includes `tags` (names) in all reading modes, and
+`list_pages`/`search_notes` accept a `tag` name filter (page results only for search).
 
 ## Agent names
 
@@ -67,6 +86,8 @@ The sidecar opens the user's real database, so it is conservative:
 - `scripts/mcp-node-smoke.mjs`: starts the built bundle as a real process and talks MCP over stdio.
   `node scripts/mcp-node-smoke.mjs --fresh` creates a temporary database at the current schema (this is
   what CI runs); `--db <copy>` runs against a **copy** of a real database.
+
+See also [cli.md](cli.md): a command line tool built from the same sidecar (`dist-mcp/noesis-cli.mjs`).
 
 ## Limits
 

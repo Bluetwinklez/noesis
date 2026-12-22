@@ -2,6 +2,7 @@ import type { HotkeyAction } from '../core/hotkeys';
 import type { CustomPrompt } from '../ai/custom-prompts';
 import { create } from 'zustand';
 import type { Repos } from '../core/store';
+import type { McpApprovalLevel } from '../mcp/approval';
 import type { Lang } from '../i18n';
 import type { AiConfig } from '../ai/types';
 import { DEFAULT_AI_CONFIG } from '../ai/types';
@@ -105,7 +106,9 @@ export interface Prefs {
   closeToTray: boolean;
   /** Local MCP endpoint for external AI assistants (desktop only). */
   mcpEnabled: boolean;
-  /** Apply AI assistants' changes to existing pages without asking. */
+  /** Which changes by AI assistants need approval: every change, only risky ones, or none. */
+  mcpApproval: McpApprovalLevel;
+  /** Legacy mirror of mcpApproval (true only for 'none'); older sidecar builds still read it. */
   mcpAutoApprove: boolean;
   /** Capability groups enabled for connected MCP assistants (read tools remain on while MCP is enabled). */
   mcpPermissions: McpPermissions;
@@ -151,6 +154,7 @@ export const DEFAULT_PREFS: Prefs = {
   autoInstallUpdates: true,
   closeToTray: true,
   mcpEnabled: false,
+  mcpApproval: 'all',
   mcpAutoApprove: false,
   mcpPermissions: { ...DEFAULT_MCP_PERMISSIONS },
   aiCustomPrompts: [],

@@ -4,16 +4,17 @@ import type { Database, Executor } from '../db/driver';
 import { extractDoc, type DocNode } from '../doc';
 import { rewriteDocPageLinks } from '../duplicates';
 import { buildMergedDoc, type MergePagesOptions, type MergePagesResult } from '../merge';
-import { redactDoc } from '../privacy';
+import { publicText, redactDoc, redactPlainText } from '../privacy';
 import type { Page, PageMeta, Tag, Workspace } from '../types';
 import { now, parseJson, uid } from '../../lib/util';
 import { indexRemove, indexUpsert } from './search-index';
 import { pageSearchTitle, parseAliases } from '../aliases';
+import { combineWebOrigins } from '../web-origin';
 
 export type { MergePagesOptions, MergePagesResult };
 
 const META_COLS =
-  'id, workspace_id, parent_id, kind, title, icon, cover, is_favorite, is_pinned, is_template, is_locked, aliases, archived_at, deleted_at, sort_order, created_at, updated_at';
+  'id, workspace_id, parent_id, kind, title, icon, cover, is_favorite, is_pinned, is_template, is_locked, aliases, web_origin, archived_at, deleted_at, sort_order, created_at, updated_at';
 
 const SNAPSHOT_INTERVAL_MS = 5 * 60 * 1000;
 const SNAPSHOTS_KEPT = 20;
@@ -70,6 +71,8 @@ export interface CreatePageInput {
   icon?: string | null;
   content?: DocNode | null;
   isTemplate?: boolean;
+  /** Set when `content` came from the web, or from a page that has the mark. */
+  webOrigin?: string | null;
 }
 
 export type BrokenLinkReason = 'missing' | 'trashed';
@@ -130,6 +133,7 @@ export class PageRepo {
       is_template: input.isTemplate ? 1 : 0,
       is_locked: 0,
       aliases: '[]',
+      web_origin: input.webOrigin ?? null,
       archived_at: null,
       deleted_at: null,
       sort_order: (max?.m ?? 0) + 1,
@@ -138,11 +142,11 @@ export class PageRepo {
     };
     await tx.run(
       `INSERT INTO pages(id, workspace_id, parent_id, kind, title, icon, cover, content_json, content_text,
-        is_favorite, is_pinned, is_template, archived_at, deleted_at, sort_order, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        is_favorite, is_pinned, is_template, web_origin, archived_at, deleted_at, sort_order, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [
         page.id, page.workspace_id, page.parent_id, page.kind, page.title, page.icon, page.cover,
-        page.content_json, page.content_text, 0, 0, page.is_template, null, null, page.sort_order, t, t,
+        page.content_json, page.content_text, 0, 0, page.is_template, page.web_origin, null, null, page.sort_order, t, t,
       ],
     );
     await this.syncLinks(tx, page.id, linkedPageIds);
@@ -239,7 +243,7 @@ export class PageRepo {
 
   async updateMeta(
     id: string,
-    patch: Partial<Pick<PageMeta, 'title' | 'icon' | 'cover' | 'is_favorite' | 'is_pinned' | 'is_template' | 'is_locked' | 'aliases'>>,
+    patch: Partial<Pick<PageMeta, 'title' | 'icon' | 'cover' | 'is_favorite' | 'is_pinned' | 'is_template' | 'is_locked' | 'aliases' | 'web_origin'>>,
   ) {
     const fields = Object.keys(patch) as (keyof typeof patch)[];
     if (!fields.length) return;
@@ -257,11 +261,13 @@ export class PageRepo {
   /**
    * Autosave entry point. Writes content atomically, refreshes links and the
    * search index, and keeps periodic snapshots for crash recovery / history.
+   * `expected` is the body the caller last loaded or saved: if the stored one is different, somebody
+   * else wrote it, and it is kept in the history first. Resolves to true when that happened.
    */
-  async saveContent(id: string, doc: DocNode, title?: string): Promise<void> {
+  async saveContent(id: string, doc: DocNode, title?: string, expected?: string | null): Promise<boolean> {
     const { text, linkedPageIds } = extractDoc(doc);
     const json = JSON.stringify(doc);
-    await this.db.transaction(async (tx) => {
+    return this.db.transaction(async (tx) => {
       const cur = await tx.get<Page>('SELECT * FROM pages WHERE id = ?', [id]);
       if (!cur) throw new Error('Page no longer exists');
       if (cur.is_locked) throw new Error('This page is locked. Unlock it to make changes.');
@@ -270,32 +276,45 @@ export class PageRepo {
         'UPDATE pages SET content_json = ?, content_text = ?, title = COALESCE(?, title), updated_at = ? WHERE id = ?',
         [json, text, title ?? null, t, id],
       );
-      const last = await tx.get<{ created_at: number }>(
-        'SELECT created_at FROM page_snapshots WHERE page_id = ? ORDER BY created_at DESC LIMIT 1',
-        [id],
-      );
-      if (cur.content_json && (!last || t - last.created_at > SNAPSHOT_INTERVAL_MS)) {
-        await tx.run('INSERT INTO page_snapshots(page_id, title, content_json, created_at) VALUES (?,?,?,?)', [
-          id,
-          cur.title,
-          cur.content_json,
-          t,
-        ]);
-        await tx.run(
-          `DELETE FROM page_snapshots WHERE page_id = ? AND id NOT IN (
-             SELECT id FROM page_snapshots WHERE page_id = ? ORDER BY created_at DESC LIMIT ?)`,
-          [id, id, SNAPSHOTS_KEPT],
-        );
-      }
+      const conflict = expected !== undefined && !!cur.content_json && cur.content_json !== expected && cur.content_json !== json;
+      if (cur.content_json) await this.addSnapshot(tx, id, cur.title, cur.content_json, conflict);
       await this.syncLinks(tx, id, linkedPageIds);
       if (cur.deleted_at || cur.archived_at) await indexRemove(tx, 'page', id);
       else await indexUpsert(tx, 'page', id, cur.workspace_id, cur.parent_id, pageSearchTitle(title ?? cur.title, cur.aliases), text);
+      return conflict;
     });
   }
 
+  /** Keeps a body in the page's history now, unless it is already the latest entry. */
+  saveSnapshot(pageId: string, title: string, contentJson: string): Promise<void> {
+    return this.db.transaction((tx) => this.addSnapshot(tx, pageId, title, contentJson, true));
+  }
+
+  /** Autosaves add at most one entry per interval; `always` is for a body that would otherwise be lost. */
+  private async addSnapshot(tx: Executor, pageId: string, title: string, contentJson: string, always: boolean): Promise<void> {
+    const t = now();
+    // Compared inside SQLite: an autosave must not read a whole old body back.
+    const last = await tx.get<{ created_at: number; same: number | null }>(
+      `SELECT created_at, ${always ? 'content_json = ?' : '0'} AS same FROM page_snapshots WHERE page_id = ? ORDER BY created_at DESC, id DESC LIMIT 1`,
+      always ? [contentJson, pageId] : [pageId],
+    );
+    if (last && (always ? last.same : t - last.created_at <= SNAPSHOT_INTERVAL_MS)) return;
+    // The page's "from the web" mark goes with the text, so restoring the entry can bring it back.
+    await tx.run(
+      'INSERT INTO page_snapshots(page_id, title, content_json, web_origin, created_at) VALUES (?,?,?,(SELECT web_origin FROM pages WHERE id = ?),?)',
+      [pageId, title, contentJson, pageId, t],
+    );
+    // By id, the order of insertion: after the clock was set back, the newest entry would have the oldest date.
+    await tx.run(
+      `DELETE FROM page_snapshots WHERE page_id = ? AND id NOT IN (
+         SELECT id FROM page_snapshots WHERE page_id = ? ORDER BY id DESC LIMIT ?)`,
+      [pageId, pageId, SNAPSHOTS_KEPT],
+    );
+  }
+
   listSnapshots(pageId: string) {
-    return this.db.all<{ id: number; title: string; content_json: string; created_at: number }>(
-      'SELECT id, title, content_json, created_at FROM page_snapshots WHERE page_id = ? ORDER BY created_at DESC',
+    return this.db.all<{ id: number; title: string; content_json: string; web_origin: string | null; created_at: number }>(
+      'SELECT id, title, content_json, web_origin, created_at FROM page_snapshots WHERE page_id = ? ORDER BY created_at DESC, id DESC',
       [pageId],
     );
   }
@@ -498,10 +517,11 @@ export class PageRepo {
 
       // 1. Preserve a pre-merge snapshot of the target page when it has content.
       if (target.content_json) {
-        await tx.run('INSERT INTO page_snapshots(page_id, title, content_json, created_at) VALUES (?,?,?,?)', [
+        await tx.run('INSERT INTO page_snapshots(page_id, title, content_json, web_origin, created_at) VALUES (?,?,?,?,?)', [
           targetId,
           target.title,
           target.content_json,
+          target.web_origin,
           t,
         ]);
         await tx.run(
@@ -520,9 +540,10 @@ export class PageRepo {
       );
       const { doc: mergedDoc, count: targetRewrittenLinks } = rewriteDocPageLinks(rawMergedDoc, idMap, targetTitle);
       const { text: mergedText, linkedPageIds: targetLinks } = extractDoc(mergedDoc);
-      await tx.run('UPDATE pages SET content_json = ?, content_text = ?, updated_at = ? WHERE id = ?', [
+      await tx.run('UPDATE pages SET content_json = ?, content_text = ?, web_origin = ?, updated_at = ? WHERE id = ?', [
         JSON.stringify(mergedDoc),
         mergedText,
+        combineWebOrigins([target.web_origin, ...sources.map((s) => s.web_origin)]),
         t,
         targetId,
       ]);
@@ -712,6 +733,7 @@ export class PageRepo {
       title: src.title ? `${src.title} (copy)` : '',
       icon: src.icon,
       content: src.content_json ? (JSON.parse(src.content_json) as DocNode) : null,
+      webOrigin: src.web_origin,
     });
   }
 
@@ -780,28 +802,33 @@ export class PageRepo {
   /**
    * Local tag suggestions for a page: existing workspace tags ranked by similarity to the pages that
    * already carry them. Read-only; nothing is added until the caller calls `addTag`.
+   * MCP callers use publicOnly to redact private target and reference text before ranking.
    */
-  async suggestTags(pageId: string, limit = 5): Promise<TagSuggestion[]> {
-    const page = await this.db.get<Pick<Page, 'workspace_id' | 'title' | 'content_text'>>(
-      'SELECT workspace_id, title, content_text FROM pages WHERE id = ? AND deleted_at IS NULL',
+  async suggestTags(pageId: string, limit = 5, options: { publicOnly?: boolean } = {}): Promise<TagSuggestion[]> {
+    const page = await this.db.get<Pick<Page, 'workspace_id' | 'title' | 'content_text' | 'content_json'>>(
+      'SELECT workspace_id, title, content_text, content_json FROM pages WHERE id = ? AND deleted_at IS NULL',
       [pageId],
     );
     if (!page) return [];
-    const tags = await this.listTags(page.workspace_id);
+    const tags = (await this.listTags(page.workspace_id)).filter((tag) => !options.publicOnly || !/<\/?private>/i.test(tag.name));
     if (!tags.length) return [];
     const own = (await this.pageTags(pageId)).map((tag) => tag.id);
-    const tagged = await this.db.all<{ tag_id: string; title: string; content_text: string }>(
-      `SELECT pt.tag_id, p.title, substr(p.content_text, 1, ${TAG_TEXT_LIMIT}) AS content_text
+    const tagged = await this.db.all<{ tag_id: string; title: string; content_text: string; content_json: string | null }>(
+      `SELECT pt.tag_id, p.title, ${options.publicOnly ? 'p.content_text, p.content_json' : `substr(p.content_text, 1, ${TAG_TEXT_LIMIT}) AS content_text, NULL AS content_json`}
          FROM page_tags pt JOIN pages p ON p.id = pt.page_id
         WHERE p.workspace_id = ? AND p.deleted_at IS NULL AND p.id != ?`,
       [page.workspace_id, pageId],
     );
+    // Redact whole documents before truncating: a private scope can cross blocks or the text budget.
+    const textOf = (row: { title: string; content_text: string; content_json: string | null }) => {
+      if (!options.publicOnly) return `${row.title}\n${row.content_text}`;
+      const doc = parseJson<DocNode | null>(row.content_json, null);
+      return `${redactPlainText(row.title)}\n${doc ? publicText(doc) : redactPlainText(row.content_text)}`;
+    };
     return suggestTags(
-      `${page.title}
-${page.content_text}`,
+      textOf(page),
       tags,
-      tagged.map((row) => ({ tagId: row.tag_id, text: `${row.title}
-${row.content_text}` })),
+      tagged.map((row) => ({ tagId: row.tag_id, text: textOf(row) })),
       own,
       limit,
     );

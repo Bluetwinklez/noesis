@@ -13,8 +13,8 @@
  *  - in read-write mode a consistent backup copy is taken (and verified) before anything is
  *    written; if that fails the server falls back to read-only;
  *  - changing existing pages needs the same approval as in the app: it is honoured only when
- *    the user enabled "apply without asking" (`prefs.mcpAutoApprove`), otherwise the request is
- *    declined and saved as a proposal file for review;
+ *    the approval level (`prefs.mcpApproval`, or the older `prefs.mcpAutoApprove`)
+ *    does not require asking for it, otherwise the request is declined and saved as a proposal file for review;
  *  - text written by agents is masked for secrets before it reaches the database.
  */
 import './dom-shim'; // must stay first: DOMPurify and TipTap look for `window` when they load
@@ -26,6 +26,7 @@ import { NodeDriver } from '../../core/db/node-driver';
 import { createRepos, type Repos } from '../../core/store';
 import { normalizeMcpPermissions } from '../../app/state';
 import { parseJson } from '../../lib/util';
+import { needsApproval, resolveMcpApproval } from '../approval';
 import { handleMcp, ToolError, type ApprovalRequest, type JsonRpcResponse } from '../server';
 import { BUSY_TIMEOUT_MS, readSchemaVersion, schemaReadOnlyReason, takeBackup } from './db-guard';
 import { maskDeep, maskSecrets } from './mask';
@@ -127,8 +128,8 @@ export async function openSidecar(options: SidecarOptions): Promise<Sidecar> {
   };
 
   const approve = async (req: ApprovalRequest): Promise<boolean> => {
-    const prefs = await repos.settings.get<{ mcpAutoApprove?: boolean }>('prefs', {});
-    if (prefs.mcpAutoApprove === true) return true;
+    const prefs = await repos.settings.get<{ mcpApproval?: unknown; mcpAutoApprove?: unknown }>('prefs', {});
+    if (!needsApproval(resolveMcpApproval(prefs), req.risk)) return true;
     if (options.proposalsDir) {
       mkdirSync(options.proposalsDir, { recursive: true });
       const createdAt = new Date().toISOString();

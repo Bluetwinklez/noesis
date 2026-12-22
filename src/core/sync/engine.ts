@@ -739,7 +739,7 @@ async function applyField(
   // Concurrent: this PC's version was written without the other PC having seen it.
   const concurrent = !!current && current.device !== who.device && op.prev !== current.hlc;
   if (isBody) {
-    const page = await tx.get<{ title: string; content_json: string | null }>('SELECT title, content_json FROM pages WHERE id = ?', [op.key[0] as string]);
+    const page = await tx.get<{ title: string; content_json: string | null; web_origin: string | null }>('SELECT title, content_json, web_origin FROM pages WHERE id = ?', [op.key[0] as string]);
     const cur = page?.content_json ?? null;
     if (page && cur !== value) {
       if (concurrent) {
@@ -749,7 +749,7 @@ async function applyField(
         res.conflicts.push({ kind: 'page-content', pageId: String(op.key[0]), copyId, otherDevice: loser.device });
       } else if (remoteWins && cur) {
         // Keep the body being replaced in this PC's page history.
-        await tx.run('INSERT INTO page_snapshots(page_id, title, content_json, created_at) VALUES (?, ?, ?, ?)', [op.key[0] as string, page.title, cur, Date.now()]);
+        await tx.run('INSERT INTO page_snapshots(page_id, title, content_json, web_origin, created_at) VALUES (?, ?, ?, ?, ?)', [op.key[0] as string, page.title, cur, page.web_origin, Date.now()]);
         await tx.run(
           'DELETE FROM page_snapshots WHERE page_id = ? AND id NOT IN (SELECT id FROM page_snapshots WHERE page_id = ? ORDER BY created_at DESC, id DESC LIMIT 20)',
           [op.key[0] as string, op.key[0] as string],
@@ -833,7 +833,7 @@ async function createConflictCopy(
   loser: { pageId: string; content: string | null; hlc: number; device: string },
   me: string,
 ): Promise<boolean> {
-  const page = await tx.get<Record<string, unknown>>('SELECT workspace_id, parent_id, kind, title, icon, sort_order FROM pages WHERE id = ?', [loser.pageId]);
+  const page = await tx.get<Record<string, unknown>>('SELECT workspace_id, parent_id, kind, title, icon, web_origin, sort_order FROM pages WHERE id = ?', [loser.pageId]);
   if (!page || page.kind !== 'page') return false;
   const key = JSON.stringify([id]);
   if (await tx.get(`SELECT 1 AS x FROM sync_versions WHERE tbl = 'pages' AND row_key = ?`, [key])) return false;
@@ -846,9 +846,9 @@ async function createConflictCopy(
   try {
     changes = (
       await tx.run(
-        `INSERT OR IGNORE INTO pages (id, workspace_id, parent_id, kind, title, icon, content_json, content_text, sort_order, created_at, updated_at)
-         VALUES (?, ?, ?, 'page', ?, ?, ?, '', ?, ?, ?)`,
-        [id, page.workspace_id as string, (page.parent_id as string | null) ?? null, title, (page.icon as string | null) ?? null, loser.content, Number(page.sort_order) + 0.0001, loser.hlc, loser.hlc],
+        `INSERT OR IGNORE INTO pages (id, workspace_id, parent_id, kind, title, icon, web_origin, content_json, content_text, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, 'page', ?, ?, ?, ?, '', ?, ?, ?)`,
+        [id, page.workspace_id as string, (page.parent_id as string | null) ?? null, title, (page.icon as string | null) ?? null, (page.web_origin as string | null) ?? null, loser.content, Number(page.sort_order) + 0.0001, loser.hlc, loser.hlc],
       )
     ).changes;
   } finally {

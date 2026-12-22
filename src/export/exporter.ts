@@ -72,7 +72,8 @@ export interface ExportManifest {
   exported_at: string;
   counts: { pages: number; databases: number; files: number; tasks: number; sources: number };
   /** Exact titles and icons (file names cannot hold every character). */
-  pages: { path: string; title: string; icon: string | null }[];
+  /** `web_origin` only on pages with text from the web (see core/web-origin.ts). */
+  pages: { path: string; title: string; icon: string | null; web_origin?: string }[];
 }
 
 const UNSAFE = /[<>:"/\\|?*\u0000-\u001f]/g;
@@ -246,7 +247,7 @@ export async function exportWorkspace(
     workspace: workspace?.name ?? '',
     exported_at: new Date().toISOString(),
     counts: { pages: pages.length - databases, databases, files: fileOf.size, tasks: tasks.length, sources: sources.length },
-    pages: pages.map((p) => ({ path: pathOf.get(p.id)!, title: p.title, icon: p.icon })),
+    pages: pages.map((p) => ({ path: pathOf.get(p.id)!, title: p.title, icon: p.icon, ...(p.web_origin === null ? {} : { web_origin: p.web_origin }) })),
   };
   zip.file(`${DATA_DIR}/manifest.json`, JSON.stringify(manifest, null, 2));
   const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 6 } });

@@ -14,6 +14,75 @@ Security scanning, immutable action references and an English audit were added. 
 
 ## Verification runs (this revision)
 
+### Web origin of page text (unreleased, 2026-12-21)
+
+- Schema v16 (`page_web_origin`): `pages.web_origin` (synced, `SYNC_TABLES_V16`) and `page_snapshots.web_origin` (local). `clip_web_page` sets it; merges, copies, templates, conflict copies and restored versions carry it (`src/core/web-origin.ts`). Existing clips are marked by `LEGACY_WEB_ORIGIN_SQL`, also when an older backup is restored.
+- `read_page`, `search_notes` and `list_recent_pages` add `origin: "web"` and one `notice` per response. In-app AI features already fence page text; unchanged.
+- The page shows "From the web" with the source link; only the user can remove it. What stays unmarked is listed in `docs/security/privacy-security.md`.
+- `confirmDialog` no longer shows the button label of the previous confirmation.
+- Tests: `tests/unit/web-origin.test.ts`, e2e `a page from the web shows its source, and only the user removes the label`. Local run (Windows): typecheck passed, 699 unit tests in 93 files passed, and the new and MCP-related e2e scenarios passed in Chrome. The full e2e suite and the native app were not run.
+
+### MCP page batches and user undo (unreleased, 2026-12-21)
+
+`batch_update_pages` shares title, move and tag validation with the individual MCP tools.
+It validates the combined final tree (including parent/child swaps), drops no-ops, supports
+read-only dry-run plans and applies all page/tag/activity/history changes in one write transaction.
+One low-risk approval previews every item; affected pages, tag membership and relevant tag
+identity/name/color are checked again after approval. Pending editor/title saves are flushed,
+and the single notification refreshes metadata without replacing open editor documents.
+
+Schema v15 adds `page_batches` (per-page before/after metadata and full tag identities stored
+in JSON) and `agent_activity.batch_id`. The newest 50 batches are retained on this PC. History
+is deliberately local like agent activity, so another PC cannot undo changes using incomplete
+local history. Backups include it and restore older backups without requiring the new table;
+portable workspace exports omit undo history. Page/tag edits and undo use existing sync triggers.
+The Activity panel groups before pagination and offers confirmed user-only undo, comparing each
+field against its recorded after value, skipping later edits, unavailable parents and cycles,
+and reporting restored pages and skipped fields. A second undo is refused. Node sidecar batches
+use the same records and can be undone after reopening through the app repositories.
+
+Coverage: `tests/unit/mcp-batch.test.ts`, `tests/unit/mcp-node.test.ts` and the batch approval,
+open-editor preservation and grouped undo scenario in `tests/e2e/app.spec.ts`. No Rust changes.
+
+Local verification (Windows): `npm run typecheck` and `npm run build:mcp` passed. The initial
+full Vitest runs exhausted worker memory. Using `--maxWorkers=2 --pool=threads --no-file-parallelism`,
+the suite passed 681 tests in 92 files with the existing 301 MiB archive-allocation test excluded;
+that test passed separately (1 passed, 8 filtered out), covering all 682 tests across the two runs.
+The final batch/tag/Node sidecar rerun passed all 82 tests in 3 files. The new Playwright scenario
+passed in Chrome with one worker, using an isolated worktree preview on port 1485 and constrained
+build threads after earlier preview attempts failed for lack of memory. The full E2E suite and
+native desktop behavior were not verified in this task.
+### Agent skill for Noesis MCP (unreleased, 2026-12-21)
+
+Added documentation-only agent skill for Claude Code and Codex (`extensions/agent-skill/noesis/SKILL.md`, `extensions/agent-skill/README.md`), plus one-line mentions in `README.md` and `CHANGELOG.md`. Covers tool selection, layered `read_page` usage, duplicate and tag workflows, approval levels (`all` / `risky` / `none`), refusal handling, untrusted-data and `<private>` rules, and offline fallback based on `src/mcp/server.ts`, `src/mcp/approval.ts`, and `docs/mcp-node-sidecar.md`. No app code or tests changed; no commands or checks were run (no shell in this session).
+
+### MCP tag tools (unreleased, 2026-12-21)
+
+Added `list_tags`, `suggest_tags` and `set_page_tags` to the shared server (25 tools total).
+Tag edits use one transaction for links, new tags, page timestamp and activity, with a localized
+approval preview and permission/page/plan checks after approval. Matching uses NFC and Turkish casing;
+no-ops skip approval. Suggestions redact whole target/reference documents before ranking, and tag
+names with private markers are rejected or omitted. All `read_page` modes include tag names;
+`list_pages` and `search_notes` support a tag-name filter. Node sidecar policies apply unchanged.
+Coverage: `tests/unit/mcp-tags.test.ts`, `tests/unit/mcp-node.test.ts`, and the MCP tag approval,
+open-page refresh and activity scenario in `tests/e2e/app.spec.ts`.
+
+Local verification (Windows, Node 26.15.0): `npm run typecheck` passed;
+`npm test -- --maxWorkers=1` passed all 637 tests in 90 files; `npm run build:mcp` passed;
+`node scripts/mcp-node-smoke.mjs --fresh` passed 10/10 checks on a synthetic database.
+The tag Playwright scenario passed (1/1, 11.2 seconds) using a temporary config with the same
+browser settings and an independently started preview, without the unused AI mock server.
+Default and two-worker Vitest runs encountered worker crashes; the serial run completed cleanly.
+The standard Playwright setup encountered a Node memory error and later a server teardown/port
+conflict; the isolated scenario exited cleanly. The full browser suite and native desktop transport
+were not run. No Rust, dependency or schema changes.
+### External database write detection (unreleased)
+
+- Desktop only: `src/app/externalWrites.ts` (started in `src/app/boot.ts`) reads `PRAGMA data_version` through the app's one SQLite connection every 3 seconds while the window is visible, and at once on focus. SQLite changes that number only for commits of another connection, so the app's own writes, its MCP host included, are ignored. The guard in `src-tauri/src/db.rs` already allows the pragma; no Rust change.
+- A change calls `bump()`. `PageView` compares the stored body with the one it last loaded or saved on every refresh: a different body replaces the editor's only when nothing is unsaved. Otherwise the autosave passes the body it expects to `PageRepo.saveContent`, which keeps an unexpected one in `page_snapshots` in the same transaction.
+- Body saves of a page run one at a time, and a page opened again waits for them. History keeps 20 entries per page; each preserved version takes one place.
+- Not covered: a title changed on both sides (the typed one wins), and a note that is not open in the app, where the other process follows the usual one snapshot per five minutes.
+
 ### Database buttons and automations (unreleased)
 
 - Schema v14 (`database_buttons_and_automations`): `db_properties.type` allows `'button'` (label and actions in `options_json.button`); new table `db_automations` (`config_json` = trigger + actions, `enabled`). Both sync (`SYNC_TABLES_V14`; `db_properties` triggers re-created after the rebuild, `db_automations` triggers new) and are in backups (`BACKUP_TABLES`, since v14). Buttons are left out of CSV export (they hold no data).
@@ -178,7 +247,7 @@ Security scanning, immutable action references and an English audit were added. 
 ### Node MCP sidecar and schema v10 (unreleased)
 
 - Added a standalone stdio MCP sidecar (`src/mcp/node/main.ts`, `src/mcp/node/sidecar.ts`, `src/mcp/node/mask.ts`, bundled with `npm run build:mcp` via `vite.mcp.config.ts` to `dist-mcp/noesis-mcp.mjs`, documented in `docs/mcp-node-sidecar.md`) running `src/mcp/server.ts` on Node's built-in `node:sqlite` (Node.js ≥ 22.13) for machines where unsigned `noesis.exe` cannot start.
-- Requires an exact schema version match (falls back to read-only, never migrates), creates a verified `VACUUM INTO` backup before the first write (`noesis-mcp-before-*.db`, newest 5), masks secrets on write (`src/mcp/node/mask.ts`), and enforces `prefs.mcpAutoApprove` (declined edits saved to `--proposals-dir`) and `prefs.mcpPermissions`. Built and smoke-tested (`scripts/mcp-node-smoke.mjs --fresh`) in `.github/workflows/ci.yml`; unit tests in `tests/unit/mcp-node.test.ts`.
+- Requires an exact schema version match (falls back to read-only, never migrates), creates a verified `VACUUM INTO` backup before the first write (`noesis-mcp-before-*.db`, newest 5), masks secrets on write (`src/mcp/node/mask.ts`), and enforces the approval level `prefs.mcpApproval` (declined edits saved to `--proposals-dir`) and `prefs.mcpPermissions`. Built and smoke-tested (`scripts/mcp-node-smoke.mjs --fresh`) in `.github/workflows/ci.yml`; unit tests in `tests/unit/mcp-node.test.ts`.
 - Schema v10 (`agent_activity_open_actions` in `src/core/db/migrations.ts`) replaces the fixed `agent_activity.action` SQLite `CHECK` list with `length(action) BETWEEN 1 AND 64` and enforces `AGENT_ACTIONS` in `AgentActivityRepo.record` (`src/core/repos/agent-activity.ts`), so adding an MCP tool no longer requires a table-rebuilding migration.
 
 ### Runtime and Tauri 2.13
@@ -417,11 +486,12 @@ Security scanning, immutable action references and an English audit were added. 
 | Quick capture (global shortcut, tray) | done | `Ctrl+Shift+Space` system-wide; notes go to an Inbox page |
 | Close to tray (desktop) | done in code, not verified interactively | Closing the window hides it (Settings → General, default on); tray left click, tray "Open" and a second launch show it again; "Quit" exits for real. Hide/show must be checked on a Windows desktop (CI cannot) |
 | Web clipper (browser extension) | done | `extensions/web-clipper`, MV3; developer-mode install; not in stores |
-| MCP server for AI assistants | done | 22 tools (`src/mcp/server.ts`: paginated/filtered `list_pages`, `list_recent_pages`, `get_page_outline_tree`, layered `read_page` with `outline_only`/`heading`/`max_chars`/`offset`, `search_notes` with `detail`/`snippet_chars`/`parent_id`/`kind`/`updated_since`/`sort`, `<private>...</private>` filtering across MCP outputs, `check_links`, `list_trash`, `get_backlinks`, `update_page`, `move_page`, `rename_page`, `merge_pages`, `trash_page`, `restore_page`, `find_duplicate_pages`, plus create/append/clip/tasks/sources), per-group capability permissions (`create`/`modify`/`trash`) in Settings → AI connections, approval for mutating existing pages, no permanent deletion, schema v10 open `agent_activity.action` (`src/core/repos/agent-activity.ts`), one-click config for Claude Desktop/Cursor/Windsurf/LM Studio, plus standalone Node MCP sidecar on `node:sqlite` (`src/mcp/node/main.ts`, `npm run build:mcp`, `docs/mcp-node-sidecar.md`) |
+| MCP server for AI assistants | done | 25 tools (`src/mcp/server.ts`: `list_tags`, `suggest_tags`, approval-gated `set_page_tags`, paginated/filtered `list_pages`, `list_recent_pages`, `get_page_outline_tree`, layered `read_page` with `outline_only`/`heading`/`max_chars`/`offset`, `search_notes` with `detail`/`snippet_chars`/`parent_id`/`kind`/`updated_since`/`sort`, `<private>...</private>` filtering across MCP outputs, `check_links`, `list_trash`, `get_backlinks`, `update_page`, `move_page`, `rename_page`, `merge_pages`, `trash_page`, `restore_page`, `find_duplicate_pages`, plus create/append/clip/tasks/sources), per-group capability permissions (`create`/`modify`/`trash`) in Settings → AI connections, approval for mutating existing pages, no permanent deletion, schema v10 open `agent_activity.action` (`src/core/repos/agent-activity.ts`), one-click config for Claude Desktop/Cursor/Windsurf/LM Studio, plus standalone Node MCP sidecar on `node:sqlite` (`src/mcp/node/main.ts`, `npm run build:mcp`, `docs/mcp-node-sidecar.md`) |
 | Desktop shell (Tauri 2.13) | done | `@tauri-apps/api` and `@tauri-apps/cli` `^2.13.0` (`package.json`), Rust `tauri = "2"` (`src-tauri/Cargo.toml`) |
 | Auto-update | done (config) | Tauri updater, minisign-signed, every push to `main` publishes a build. Needs the `TAURI_SIGNING_PRIVATE_KEY` secret; end-to-end update not yet observed |
 | Code signing | blocked | No certificate |
 | Performance benchmarks | done | Reproducible 5,000-page / 100,000-row / 1,000-source seed, data and browser startup, search, paginated table and full export/import measurements. Packaged WebView2 cold start remains manual |
+| Command line tool (`search`, `read`, `recent`, `tags`, `daily`, `create`) | done | `src/mcp/node/cli.ts` on the Node sidecar, bundled to `dist-mcp/noesis-cli.mjs` by `npm run build:mcp`; read commands are read-only, `create` uses the normal write path as "Noesis CLI"; `daily` only prints an existing note; `docs/cli.md`, `tests/unit/cli.test.ts` |
 | CI (GitHub Actions): Linux tests + E2E, Windows tests + installer + checksums; tag release | done | `.github/workflows/ci.yml` runs typecheck, Vitest, Node MCP sidecar build + smoke test, mock `eval:ai`, `npm audit`, `cargo audit`, Playwright on Linux, plus Rust tests, NSIS/MSI build, checksums and install/launch/uninstall smoke test on Windows |
 | REA research | partial | REA installed and verified, and used for self-analysis of the bundle. Competitor targets were blocked by the network policy. See `docs/research/` |
 

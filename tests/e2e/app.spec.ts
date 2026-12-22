@@ -1202,6 +1202,53 @@ function callMcpWithApproval(page: Page, name: string, args: Record<string, unkn
   );
 }
 
+test('MCP page batch has one approval, preserves the open editor and can be undone from grouped activity', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  const { pageId, parentId } = await page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos; workspaceId: string; bump(): void } } }).__noesis.getState();
+    const note = await state.repos.pages.create({ workspaceId: state.workspaceId, title: 'Batch original' });
+    const parent = await state.repos.pages.create({ workspaceId: state.workspaceId, title: 'Batch folder' });
+    await state.repos.pages.addTag(note.id, 'Original tag', 'blue');
+    state.bump();
+    return { pageId: note.id, parentId: parent.id };
+  });
+  await page.getByRole('treeitem', { name: /Batch original/ }).click();
+  await editor(page).fill('Draft typed immediately before the batch');
+  const pending = callMcpWithApproval(page, 'batch_update_pages', { changes: [
+    { page_id: pageId, title: 'Batch renamed', parent_id: parentId, add_tags: ['New tag'], remove_tags: ['Original tag'] },
+    { page_id: parentId, add_tags: ['New tag'] },
+  ] });
+  const approval = page.getByRole('dialog');
+  await expect(approval.getByLabel('Proposed text')).toContainText('2 pages: 1 renamed, 1 moved, 2 with tag changes.');
+  await expect(approval.getByLabel('Proposed text')).toContainText('Batch original → Batch renamed');
+  await expect(approval.getByLabel('Proposed text')).toContainText('Original tag → New tag');
+  await approval.getByRole('button', { name: 'Allow', exact: true }).click();
+  expect((await pending).isError).toBe(false);
+  await expect(approval).toHaveCount(0);
+  await expect(page.getByLabel('Page title')).toHaveValue('Batch renamed');
+  await expect(editor(page)).toContainText('Draft typed immediately before the batch');
+  await expect(page.getByRole('button', { name: 'Remove tag New tag', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove tag Original tag', exact: true })).toHaveCount(0);
+
+  await page.getByRole('button', { name: /^Working:/ }).click();
+  const timeline = page.getByRole('list', { name: 'Agent activity' });
+  await expect(timeline.getByRole('listitem')).toHaveCount(1);
+  await expect(timeline).toContainText('2 pages');
+  await timeline.getByRole('button', { name: 'Undo batch', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('Fields edited since this batch will be kept.');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+  await timeline.getByRole('button', { name: 'Undo batch', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Undo batch', exact: true }).click();
+  await expect(page.getByText('Restored 2 pages. Skipped 0 fields or pages.').first()).toBeVisible();
+  await expect(timeline).toContainText('Batch undone');
+  await expect(timeline.getByRole('button', { name: 'Undo batch', exact: true })).toHaveCount(0);
+  await page.getByRole('treeitem', { name: /Batch original/ }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Batch original');
+  await expect(editor(page)).toContainText('Draft typed immediately before the batch');
+  await expect(page.getByRole('button', { name: 'Remove tag Original tag', exact: true })).toBeVisible();
+});
+
 test('MCP approved Markdown keeps private text out of reads and search', async ({ page }) => {
   await freshApp(page);
   await onboard(page);
@@ -1248,6 +1295,51 @@ test('MCP trash requires fresh approval when a child is added', async ({ page })
   await expect(dialog.getByLabel('Proposed text')).toContainText('1 sub-page');
   await dialog.getByRole('button', { name: 'Allow', exact: true }).click();
   expect(await retry).toMatchObject({ isError: false });
+});
+
+test('MCP tag approvals refresh open pages and record filterable activity', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  const id = await page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos; workspaceId: string; bump(): void } } }).__noesis.getState();
+    const target = await state.repos.pages.create({ workspaceId: state.workspaceId, title: 'Tagged note' });
+    const reference = await state.repos.pages.create({ workspaceId: state.workspaceId, title: 'Reference' });
+    await state.repos.pages.addTag(target.id, 'Old');
+    await state.repos.pages.addTag(reference.id, 'İŞ', 'blue');
+    state.bump();
+    return target.id;
+  });
+  await page.getByRole('treeitem', { name: /Tagged note/ }).click();
+  await expect(page.getByRole('button', { name: 'Remove tag Old', exact: true })).toBeVisible();
+  const dialog = page.getByRole('dialog');
+  const args = { page_id: id, add: ['iş', 'Research'], remove: ['old'] };
+  const declined = callMcpWithApproval(page, 'set_page_tags', args);
+  await expect(dialog.getByLabel('Proposed text')).toHaveText('Added tags: İŞ, Research\nRemoved tags: Old\nNewly created tags: Research');
+  await dialog.getByRole('button', { name: 'Decline', exact: true }).click();
+  expect((await declined).isError).toBe(true);
+  await expect(page.getByRole('button', { name: 'Remove tag Old', exact: true })).toBeVisible();
+
+  const approved = callMcpWithApproval(page, 'set_page_tags', args);
+  await expect(dialog).toContainText('Claude asks to change tags on “Tagged note”.');
+  await dialog.getByRole('button', { name: 'Allow', exact: true }).click();
+  expect((await approved).isError).toBe(false);
+  await expect(page.getByRole('button', { name: 'Remove tag Research', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove tag İŞ', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove tag Old', exact: true })).toHaveCount(0);
+  const noop = await callMcpWithApproval(page, 'set_page_tags', { page_id: id, add: ['iş'] });
+  expect(noop.isError).toBe(false);
+  await expect(dialog).toHaveCount(0);
+  const listed = await callMcpWithApproval(page, 'list_pages', { tag: 'research' });
+  expect(JSON.parse(listed.text).pages).toMatchObject([{ id }]);
+  const read = await callMcpWithApproval(page, 'read_page', { page_id: id });
+  expect(JSON.parse(read.text).tags).toEqual(['Research', 'İŞ']);
+
+  await page.getByRole('button', { name: /^Working:/ }).click();
+  await page.getByLabel('Filter by action').selectOption('set_page_tags');
+  const timeline = page.getByRole('list', { name: 'Agent activity' });
+  await expect(timeline.getByRole('listitem')).toHaveCount(1);
+  await expect(timeline).toContainText('changed tags on');
+  await expect(timeline).toContainText('Tagged note');
 });
 
 test('MCP page-management approvals localize previews, respect decline and apply changes', async ({ page }) => {
@@ -1860,6 +1952,39 @@ test('Settings -> AI connections toggles MCP permissions and persists them acros
   await expect(page.getByRole('switch', { name: 'Create pages, tasks and clips' })).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByRole('switch', { name: 'Modify existing pages' })).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByRole('switch', { name: 'Move pages to trash' })).toHaveAttribute('aria-checked', 'false');
+});
+
+test('Settings -> AI connections approval level is a radio group that persists and mirrors the legacy flag', async ({ page }) => {
+  const db = await freshApp(page);
+  await onboard(page);
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'AI connections', exact: true }).click();
+
+  const group = page.getByRole('radiogroup', { name: /Approval for assistants/ });
+  await expect(group.getByRole('radio', { name: /Ask for every change/ })).toBeChecked();
+  await group.getByRole('radio', { name: /Ask only for risky changes/ }).check();
+  await expect(group.getByRole('radio', { name: /Ask only for risky changes/ })).toBeChecked();
+
+  await expect.poll(() => page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos } } }).__noesis.getState();
+    const saved = await state.repos.settings.get<{ mcpApproval?: string; mcpAutoApprove?: boolean }>('prefs', {});
+    await state.repos.db.flushNow();
+    return saved;
+  })).toMatchObject({ mcpApproval: 'risky', mcpAutoApprove: false });
+
+  await group.getByRole('radio', { name: /Never ask/ }).check();
+  await expect.poll(() => page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos } } }).__noesis.getState();
+    const saved = await state.repos.settings.get<{ mcpApproval?: string; mcpAutoApprove?: boolean }>('prefs', {});
+    await state.repos.db.flushNow();
+    return saved;
+  })).toMatchObject({ mcpApproval: 'none', mcpAutoApprove: true });
+
+  await page.goto(`/?db=${db}`);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'AI connections', exact: true }).click();
+  await expect(page.getByRole('radio', { name: /Never ask/ })).toBeChecked();
 });
 
 test('Settings -> Storage toggles "Take a backup before AI changes" and persists across restarts', async ({ page }) => {
@@ -2746,6 +2871,43 @@ test('a locked page opens read-only, and aliases find the page from @ mentions',
   await expect(editor(page).locator('[data-type="page-mention"]')).toContainText('New York');
 });
 
+test('a page from the web shows its source, and only the user removes the label', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await page.evaluate(async () => {
+    type App = { getState(): { repos: Repos; workspaceId: string; bump(): void; navigate(route: { name: 'page'; id: string }): void } };
+    const state = (window as unknown as { __noesis: App }).__noesis.getState();
+    const doc = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+    const clip = await state.repos.pages.create({ workspaceId: state.workspaceId, title: 'Clipped article', content: doc('Article text'), webOrigin: 'https://example.com/post' });
+    await state.repos.pages.saveContent(clip.id, doc('Edited text'));
+    state.bump();
+    state.navigate({ name: 'page', id: clip.id });
+  });
+  const label = page.getByRole('note', { name: 'From the web' });
+  await expect(label.getByRole('link', { name: 'example.com' })).toHaveAttribute('href', 'https://example.com/post');
+
+  const check = label.getByRole('button', { name: 'I have checked this page' });
+  await check.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(label).toBeVisible();
+  await check.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove label' }).click();
+  await expect(label).toHaveCount(0);
+  await expect(editor(page)).toContainText('Edited text');
+
+  // An older version brings the web text back, and the label with it.
+  await page.getByRole('button', { name: 'Page menu' }).click();
+  await page.getByRole('menuitem', { name: 'Version history' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Restore' }).first().click();
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  await expect(editor(page)).toContainText('Article text');
+  await expect(label).toBeVisible();
+
+  await newPage(page, 'My own note');
+  await expect(page.getByLabel('Page title')).toHaveValue('My own note');
+  await expect(label).toHaveCount(0);
+});
+
 test('a database form adds rows, checks required fields and can add several in a row', async ({ page }) => {
   await freshApp(page);
   await onboard(page, { sample: true });
@@ -2950,4 +3112,77 @@ test('markdown folder: keep a live copy, follow a rename and stop', async ({ pag
   await page.getByRole('dialog').getByRole('button', { name: /Stop|Confirm|OK/ }).click();
   await expect(page.getByRole('button', { name: 'Choose folder…' })).toBeVisible();
   expect(await mdFiles()).toContain('Beta note.md');
+});
+
+test('external database writes refresh lists, reload clean editors, and keep dirty editor edits with history recovery', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await newPage(page, 'External Watch Note');
+  await editor(page).click();
+  await page.keyboard.type('Initial clean content.');
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await page.evaluate(async () => {
+    const modulePath = '/src/app/pendingWrites.ts';
+    const pending = await import(/* @vite-ignore */ modulePath);
+    await pending.flushAllWrites();
+  });
+
+  // 1. External write while the open editor is clean reloads the editor and refreshes lists.
+  const watchId = await page.evaluate(async () => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos; workspaceId: string; bump(): void } } }).__noesis.getState();
+    const { repos, workspaceId } = state;
+    const pages = await repos.pages.listTree(workspaceId);
+    const target = pages.find((p) => p.title === 'External Watch Note')!;
+    await repos.pages.create({ workspaceId, title: 'Created Outside' });
+    await repos.tasks.create({ workspaceId, title: 'External Task' });
+    await repos.pages.saveContent(target.id, {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Reloaded external body.' }] }],
+    });
+    state.bump();
+    return target.id;
+  });
+
+  await expect(page.getByRole('treeitem', { name: /Created Outside/ })).toBeVisible();
+  await expect(editor(page)).toContainText('Reloaded external body.');
+  await expect(editor(page)).not.toContainText('Initial clean content.');
+
+  // 2. External write while the editor has unsaved edits keeps user text, preserves external snapshot, and toasts.
+  await editor(page).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Unsaved local tail.');
+
+  await page.evaluate(async (id) => {
+    const state = (window as unknown as { __noesis: { getState(): { repos: Repos; bump(): void } } }).__noesis.getState();
+    await state.repos.pages.saveContent(
+      id,
+      { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Conflicting external body.' }] }] },
+      'External Watch Note (outside)',
+    );
+    state.bump();
+  }, watchId);
+
+  await expect(editor(page)).toContainText('Unsaved local tail.');
+  await expect(page.getByRole('status').filter({ hasText: 'changed outside while you had unsaved edits' })).toBeVisible();
+
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await page.evaluate(async () => {
+    const modulePath = '/src/app/pendingWrites.ts';
+    const pending = await import(/* @vite-ignore */ modulePath);
+    await pending.flushAllWrites();
+  });
+  await expect(editor(page)).toContainText('Unsaved local tail.');
+
+  // External version is recoverable from Version history.
+  await page.getByRole('button', { name: 'Page menu' }).click();
+  await page.getByRole('menuitem', { name: 'Version history' }).click();
+  const historyDlg = page.getByRole('dialog');
+  await expect(historyDlg).toContainText('External Watch Note (outside)');
+  await historyDlg.getByRole('button', { name: 'Restore' }).first().click();
+  await page.getByRole('dialog').last().getByRole('button', { name: 'OK', exact: true }).click();
+  await expect(editor(page)).toContainText('Conflicting external body.');
+
+  // Cached task list also refreshed from the external write.
+  await page.getByRole('button', { name: 'Tasks', exact: true }).click();
+  await expect(page.getByText('External Task')).toBeVisible();
 });
