@@ -10,7 +10,7 @@ import { getPdfJsLoader } from '../ingestion/extractors';
 import { requestMediaConsent } from '../features/sources/MediaConsent';
 import { applyPalette } from './palettes';
 import { t } from '../i18n';
-import type { Lang } from '../i18n';
+import type { Lang, MessageKey } from '../i18n';
 import { applyVisualTheme, visualThemeById } from './visual-themes';
 
 export const apiKeyName = (p: ProviderId) => `ai.${p}.apiKey`;
@@ -189,10 +189,21 @@ export function ingestion(): IngestionPipeline {
   return pipeline;
 }
 
+/** Codes the Rust core returns for the inbox folder (src-tauri/src/inboxfolder.rs). */
+const INBOX_ERRORS: Record<string, MessageKey> = {
+  'inbox-overlap-data': 'inboxFolder.error.data',
+  'inbox-overlap-markdown': 'inboxFolder.error.markdown',
+  'inbox-overlap-sync': 'inboxFolder.error.sync',
+  'inbox-overlap-other': 'inboxFolder.error.other',
+  'inbox-cloud': 'inboxFolder.error.cloud',
+  'inbox-unavailable': 'inboxFolder.error.unavailable',
+  'inbox-none': 'inboxFolder.error.unavailable',
+  'inbox-processed': 'inboxFolder.error.processed',
+};
+
 export function errorMessage(e: unknown): string {
-  if (e instanceof AiError) return e.message;
-  if (e instanceof Error) return e.message;
-  return String(e);
+  const message = e instanceof Error ? e.message : String(e);
+  return message in INBOX_ERRORS ? t(INBOX_ERRORS[message]) : message;
 }
 
 export function reportError(e: unknown) {

@@ -774,24 +774,26 @@ export class PageRepo {
   }
 
   async addTag(pageId: string, name: string, color = 'gray'): Promise<Tag> {
+    return this.db.transaction((tx) => this.addTagIn(tx, pageId, name, color));
+  }
+
+  async addTagIn(tx: Executor, pageId: string, name: string, color = 'gray'): Promise<Tag> {
     const clean = name.trim().replace(/^#/, '').slice(0, 60);
     if (!clean) throw new Error('Tag name is required');
-    return this.db.transaction(async (tx) => {
-      const page = await tx.get<Page>('SELECT workspace_id FROM pages WHERE id = ?', [pageId]);
-      if (!page) throw new Error('Page not found');
-      let tag = await tx.get<Tag>('SELECT * FROM tags WHERE workspace_id = ? AND name = ?', [page.workspace_id, clean]);
-      if (!tag) {
-        tag = { id: uid(), workspace_id: page.workspace_id, name: clean, color };
-        await tx.run('INSERT INTO tags(id, workspace_id, name, color) VALUES (?,?,?,?)', [
-          tag.id,
-          tag.workspace_id,
-          tag.name,
-          tag.color,
-        ]);
-      }
-      await tx.run('INSERT OR IGNORE INTO page_tags(page_id, tag_id) VALUES (?,?)', [pageId, tag.id]);
-      return tag;
-    });
+    const page = await tx.get<Page>('SELECT workspace_id FROM pages WHERE id = ?', [pageId]);
+    if (!page) throw new Error('Page not found');
+    let tag = await tx.get<Tag>('SELECT * FROM tags WHERE workspace_id = ? AND name = ?', [page.workspace_id, clean]);
+    if (!tag) {
+      tag = { id: uid(), workspace_id: page.workspace_id, name: clean, color };
+      await tx.run('INSERT INTO tags(id, workspace_id, name, color) VALUES (?,?,?,?)', [
+        tag.id,
+        tag.workspace_id,
+        tag.name,
+        tag.color,
+      ]);
+    }
+    await tx.run('INSERT OR IGNORE INTO page_tags(page_id, tag_id) VALUES (?,?)', [pageId, tag.id]);
+    return tag;
   }
 
   async removeTag(pageId: string, tagId: string) {

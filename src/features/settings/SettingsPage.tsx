@@ -8,6 +8,7 @@ import {
   FolderOpen,
   Globe,
   HardDrive,
+  Inbox,
   Keyboard,
   Palette,
   RefreshCw,
@@ -34,12 +35,13 @@ import { activeProvider, apiKeyName, configForProvider, errorMessage, reportErro
 import { McpSettings } from '../mcp/McpSettings';
 import { SyncSettings } from './SyncSettings';
 import { MarkdownFolderSettings } from './MarkdownFolderSettings';
+import { InboxFolderSettings } from './InboxFolderSettings';
 import { DuplicatePagesPanel } from './DuplicatePagesPanel';
 import { LinkHealthPanel } from './LinkHealthPanel';
 import { runExportAll, runImport } from '../import/runImport';
 import { PalettePicker } from '../../components/PalettePicker';
 import { checkForUpdates, installUpdate, setUpdatePrefs, useUpdates } from '../../app/updater';
-import { appInfo, isTauri, notify, pickFiles, revealDataDir, saveFile, secrets, blobStore } from '../../lib/platform';
+import { appInfo, isMobileApp, isTauri, notify, pickFiles, revealDataDir, saveFile, secrets, blobStore } from '../../lib/platform';
 import { createBackup, restoreBackup } from '../../core/backup';
 import { rebuildSearchIndex, rebuildSearchIndexInTx } from '../../core/search-rebuild';
 import { VISUAL_THEMES } from '../../app/visual-themes';
@@ -61,6 +63,7 @@ const SECTIONS: { id: string; label: MessageKey; icon: React.ReactNode }[] = [
   { id: 'storage', label: 'settings.storage', icon: <HardDrive className="size-4" /> },
   { id: 'sync', label: 'settings.sync', icon: <ArrowLeftRight className="size-4" /> },
   { id: 'markdown-folder', label: 'settings.markdownFolder', icon: <FileText className="size-4" /> },
+  { id: 'inbox-folder', label: 'settings.inboxFolder', icon: <Inbox className="size-4" /> },
   { id: 'shortcuts', label: 'settings.shortcuts', icon: <Keyboard className="size-4" /> },
   { id: 'privacy', label: 'settings.privacy', icon: <Shield className="size-4" /> },
   { id: 'notifications', label: 'settings.notifications', icon: <Bell className="size-4" /> },
@@ -78,7 +81,7 @@ export default function SettingsPage({ section }: { section?: string }) {
     <div className="mx-auto flex max-w-[1040px] flex-col gap-4 px-4 py-6 sm:flex-row sm:gap-8 sm:px-8 sm:py-10">
       <nav className="grid shrink-0 grid-cols-2 gap-0.5 sm:block sm:w-52 sm:space-y-0.5" aria-label={t('settings.title')}>
         <h1 className="col-span-2 mb-4 font-display text-2xl font-bold">{t('settings.title')}</h1>
-        {SECTIONS.map((s) => (
+        {SECTIONS.filter((s) => s.id !== 'inbox-folder' || !isMobileApp()).map((s) => (
           <button
             key={s.id}
             onClick={() => setCur(s.id)}
@@ -101,6 +104,7 @@ export default function SettingsPage({ section }: { section?: string }) {
         {cur === 'storage' && <Storage />}
         {cur === 'sync' && <SyncSettings />}
         {cur === 'markdown-folder' && <MarkdownFolderSettings />}
+        {cur === 'inbox-folder' && <InboxFolderSettings />}
         {cur === 'shortcuts' && <Shortcuts />}
         {cur === 'privacy' && <Privacy />}
         {cur === 'notifications' && <Notifications />}
