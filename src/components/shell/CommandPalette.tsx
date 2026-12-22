@@ -108,9 +108,6 @@ export function CommandPalette() {
   }, [q, hits, recent, t]);
 
   useEffect(() => {
-    setActive(0);
-  }, [q]);
-  useEffect(() => {
     listRef.current?.querySelector(`[data-idx="${active}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [active]);
 
@@ -133,7 +130,11 @@ export function CommandPalette() {
           <input
             autoFocus
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => {
+              // Together with the text: in an effect it came too late for a quick Enter, which then hit a row that was gone.
+              setQ(e.target.value);
+              setActive(0);
+            }}
             placeholder={t('cmd.placeholder')}
             aria-label={t('cmd.placeholder')}
             className="h-12 flex-1 bg-transparent text-[15px] outline-none placeholder:text-faint"
@@ -164,7 +165,8 @@ export function CommandPalette() {
                   data-idx={i}
                   role="option"
                   aria-selected={i === active}
-                  onMouseEnter={() => setActive(i)}
+                  // Not mouseenter: that also fires when the list appears or changes under a mouse that lies still.
+                  onMouseMove={() => i !== active && setActive(i)}
                   onClick={() => run(it)}
                   className={cx('flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-sm', i === active && 'bg-hover')}
                 >

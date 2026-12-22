@@ -784,6 +784,29 @@ test('ask across notebooks sends only public page evidence to the AI provider', 
   await expect(ask.getByRole('button', { name: 'Moraine notes', exact: true })).toBeVisible();
 });
 
+test('command palette: a still mouse does not choose a row, and Enter right after typing runs the first match', async ({ page }) => {
+  await freshApp(page);
+  await onboard(page);
+  await page.keyboard.press('Control+k');
+  const options = page.getByRole('dialog', { name: 'Command palette' }).getByRole('option');
+  const row = (await options.nth(5).boundingBox())!;
+  await page.keyboard.press('Escape');
+  await expect(options).toHaveCount(0);
+  await page.mouse.move(row.x + 60, row.y + row.height / 2);
+  await page.keyboard.press('Control+k');
+  await expect(options.nth(5)).toBeVisible();
+  await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+  await page.mouse.move(row.x + 64, row.y + row.height / 2);
+  await expect(options.nth(5)).toHaveAttribute('aria-selected', 'true');
+  // The list gets shorter than the chosen row; Enter must still run the first match.
+  await page.getByLabel('Search or run a command…').evaluate((input: HTMLInputElement) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Knowledge gr');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Knowledge Graph');
+});
+
 test('today shortcut creates one daily note and the sidebar calendar navigates dates', async ({ page }) => {
   // Keep the date stable and let timers run during setup.
   await page.clock.install({ time: new Date('2026-11-03T11:59:00') });
