@@ -3152,7 +3152,7 @@ test('inbox folder: a dropped file becomes a note, a bad one is reported, then s
   await expect(editor(page).locator('strong')).toHaveText('warm');
   await expect(page.getByText('From the web')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Settings' }).first().click();
   await page.getByRole('button', { name: 'Inbox folder' }).click();
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: /Stop|Confirm|OK/ }).click();
