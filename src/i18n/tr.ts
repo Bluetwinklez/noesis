@@ -1339,7 +1339,7 @@ export const tr: Record<keyof typeof en, string> = {
   'inboxFolder.failedToast': "Gelen kutusu klasöründeki {n} dosyayla ilgili sorun var",
   'inboxFolder.failed': "İlgilenmen gereken dosyalar",
   'inboxFolder.failedMore': "ve {n} dosya daha",
-  'inboxFolder.reason.link': "Sıradan bir dosya değil: bir bağlantı veya bulut hizmetinin yönettiği bir dosya",
+  'inboxFolder.reason.link': 'Bu sıradan bir dosya değil, bir bağlantı',
   'inboxFolder.reason.size': "2 MB’tan büyük",
   'inboxFolder.reason.name': "Dosya adı uygun değil",
   'inboxFolder.reason.encoding': "UTF-8 metin olarak kaydedilmemiş",
@@ -1352,7 +1352,6 @@ export const tr: Record<keyof typeof en, string> = {
   'inboxFolder.error.markdown': "Gelen kutusu klasörü ile Markdown klasörü çakışıyor. Notlar durmadan dışarı kopyalanıp yeniden eklenirdi. Ayrı klasörler kullan.",
   'inboxFolder.error.sync': "Gelen kutusu klasörü ile eşitleme klasörü çakışıyor. Ayrı klasörler kullan.",
   'inboxFolder.error.other': "Bu klasör, gelen kutusu klasörüyle çakışıyor. Başka bir klasör seç veya önce gelen kutusu klasörünü durdur.",
-  'inboxFolder.error.cloud': "Bu klasörü OneDrive gibi bir bulut hizmeti yönetiyor. Bu bilgisayarda sıradan bir klasör seç.",
   'inboxFolder.error.unavailable': "Gelen kutusu klasörü açılamıyor. Sürücünün bağlı olduğundan ve klasörün hâlâ durduğundan emin ol.",
   'inboxFolder.error.processed': "Gelen kutusu klasöründeki \"Noesis processed\" sıradan bir klasör değil. Adını değiştir veya kaldır.",
 };

@@ -195,7 +195,6 @@ const INBOX_ERRORS: Record<string, MessageKey> = {
   'inbox-overlap-markdown': 'inboxFolder.error.markdown',
   'inbox-overlap-sync': 'inboxFolder.error.sync',
   'inbox-overlap-other': 'inboxFolder.error.other',
-  'inbox-cloud': 'inboxFolder.error.cloud',
   'inbox-unavailable': 'inboxFolder.error.unavailable',
   'inbox-none': 'inboxFolder.error.unavailable',
   'inbox-processed': 'inboxFolder.error.processed',

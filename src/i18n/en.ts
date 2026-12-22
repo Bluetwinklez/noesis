@@ -1335,7 +1335,7 @@ export const en = {
   'inboxFolder.failedToast': "{n} {n|file|files} in the inbox folder could not be handled",
   'inboxFolder.failed': "Files that need attention",
   'inboxFolder.failedMore': "and {n} more",
-  'inboxFolder.reason.link': "This is a link or a file managed by a cloud service, not an ordinary file",
+  'inboxFolder.reason.link': 'This is a link, not an ordinary file',
   'inboxFolder.reason.size': "Larger than 2 MB",
   'inboxFolder.reason.name': "The file name is not allowed",
   'inboxFolder.reason.encoding': "Not saved as UTF-8 text",
@@ -1348,7 +1348,6 @@ export const en = {
   'inboxFolder.error.markdown': "The inbox folder and the Markdown folder overlap. Notes would be copied out and added again without end. Use separate folders.",
   'inboxFolder.error.sync': "The inbox folder and the sync folder overlap. Use separate folders.",
   'inboxFolder.error.other': "This folder overlaps with the inbox folder. Choose another folder, or stop the inbox folder first.",
-  'inboxFolder.error.cloud': "This folder is managed by a cloud service such as OneDrive. Choose an ordinary folder on this PC.",
   'inboxFolder.error.unavailable': "The inbox folder cannot be opened. Check that the drive is connected and the folder still exists.",
   'inboxFolder.error.processed': "\"Noesis processed\" in the inbox folder is not an ordinary folder. Rename or remove it.",
 } as const;

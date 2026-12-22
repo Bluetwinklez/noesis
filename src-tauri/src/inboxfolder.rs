@@ -5,7 +5,7 @@
 //! `<app data>/inbox-folder.json`; the WebView never passes a path of its own, only bare file
 //! names of `.md` files at the top level of that folder. Nothing here writes into, overwrites or
 //! deletes a file: the only change is the move, and it fails when the target name is taken.
-//! Links, junctions and every other reparse point are refused.
+//! Symbolic links and junctions are refused.
 //!
 //! Errors starting with `inbox-` are codes the UI translates (`src/app/services.ts`).
 
@@ -151,13 +151,6 @@ pub fn check_choice(data_dir: &Path, root: &Path) -> Result<(), String> {
     if !root.is_absolute() || !root.is_dir() {
         return Err("inbox-unavailable".into());
     }
-    // A link is resolved here; what is still a reparse point is managed by a cloud service, and
-    // the files in it would all be refused one by one.
-    let real = root.canonicalize().map_err(|_| "inbox-unavailable".to_string())?;
-    let meta = fs::symlink_metadata(&real).map_err(|_| "inbox-unavailable".to_string())?;
-    if is_reparse_point(&meta) {
-        return Err("inbox-cloud".into());
-    }
     check_root(data_dir, root)
 }
 
@@ -170,15 +163,10 @@ pub fn root(data_dir: &Path) -> Result<PathBuf, String> {
 
 // ------------------------------------------------------------ files
 
-#[cfg(windows)]
-fn is_reparse_point(meta: &fs::Metadata) -> bool {
-    use std::os::windows::fs::MetadataExt;
-    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-    meta.file_type().is_symlink() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-}
-
-#[cfg(not(windows))]
-fn is_reparse_point(meta: &fs::Metadata) -> bool {
+/// Symbolic links and junctions: on Windows the standard library reports every reparse point that
+/// stands for another place as a link. Files kept by OneDrive or iCloud are reparse points too,
+/// but they are ordinary files that are downloaded when read, so they are allowed.
+fn is_link(meta: &fs::Metadata) -> bool {
     meta.file_type().is_symlink()
 }
 
@@ -192,7 +180,7 @@ pub fn valid_name(name: &str) -> bool {
 }
 
 fn stat_of(meta: &fs::Metadata) -> Stat {
-    if is_reparse_point(meta) {
+    if is_link(meta) {
         return Stat::Link;
     }
     if !meta.is_file() {
@@ -263,7 +251,7 @@ pub fn list(root: &Path) -> Result<Listing, String> {
 fn processed_dir(root: &Path) -> Result<Option<PathBuf>, String> {
     let dir = root.join(PROCESSED);
     match fs::symlink_metadata(&dir) {
-        Ok(meta) if meta.is_dir() && !is_reparse_point(&meta) => Ok(Some(dir)),
+        Ok(meta) if meta.is_dir() && !is_link(&meta) => Ok(Some(dir)),
         Ok(_) => Err("inbox-processed".into()),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.to_string()),
