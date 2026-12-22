@@ -58,6 +58,8 @@ jobs:
       contents: write
     env:
       HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+      # Address of the owner's sync server (docs/sync-relay.md). Not secret; without it the app says so.
+      VITE_SYNC_RELAY_URL: ${{ vars.NOESIS_SYNC_RELAY_URL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

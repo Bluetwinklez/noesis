@@ -54,7 +54,7 @@ So the same SQL, migrations and repository code run under unit tests, E2E tests 
 
 ## Sync
 
-There is no cloud sync. All data is local. The repository layer depends only on `Executor`, so a future sync engine would hook in at the repository write path. Change-log tables are not implemented, and nothing in the app claims sync exists.
+Every device has its full database and works offline. A change log and merge engine (`src/core/sync/engine.ts`) exchange encrypted batches through one of three transports: the sync server ([sync-relay.md](../sync-relay.md), recommended), a folder that a cloud client syncs, or OneDrive on phones. See the [sync design](sync-design.md). Attachments do not sync.
 
 ## Directory layout
 

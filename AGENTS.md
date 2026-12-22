@@ -130,7 +130,8 @@ the end of that note. Implement phase 1 as described there.
 
 Done: sync core (`src/core/sync/engine.ts`), the encrypted shared-folder transport with its settings
 panel (`src/core/sync/folder.ts`, `src/app/sync.ts`), the sync code, and OneDrive for phones
-(`src/core/sync/onedrive.ts`). Open: attachments by sha256, settings sync, compaction, and a real
+(`src/core/sync/onedrive.ts`), and the sync server (`relay/`, `src/core/sync/relay.ts`,
+`docs/sync-relay.md`; not deployed yet). Open: attachments by sha256, settings sync, compaction, and a real
 two-PC OneDrive test.
 
 Later: YouTube sources, local embedding model. (Mind map, canvas, column layout and text comments are shipped; see `docs/feature-comparison.md`.)

@@ -11,7 +11,7 @@
 
 Settings → Storage and Settings → Diagnostics show the actual paths and sizes (`app_info`).
 
-Nothing leaves the machine unless the user configures an AI provider, consents to sending content to it, or imports a web URL. There is no telemetry and no cloud sync.
+Nothing leaves the machine unless the user configures an AI provider, consents to sending content to it, imports a web URL, or turns on sync. There is no telemetry. Sync is off until the user starts it; what it sends is encrypted on the device first, and [sync-relay.md](../sync-relay.md#what-the-server-can-see) lists what the sync server can still see.
 
 ## Private text
 
