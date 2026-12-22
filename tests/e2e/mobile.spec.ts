@@ -330,8 +330,17 @@ test('a note opens at its top, and going back returns to the same place in the l
   }
   const main = page.locator('#main-scroll');
   const top = () => main.evaluate((el) => el.scrollTop);
-  await main.evaluate((el) => (el.scrollTop = el.scrollHeight));
-  const listTop = await top();
+  // Rows off screen have an estimated height until they are drawn, so the end of the list moves a few
+  // pixels after the first jump. Take the position once it has stayed the same for ten frames.
+  const listTop = await main.evaluate(async (el) => {
+    for (let same = 0, last = -1; same < 10; ) {
+      el.scrollTop = el.scrollHeight;
+      await new Promise(requestAnimationFrame);
+      same = el.scrollTop === last ? same + 1 : 0;
+      last = el.scrollTop;
+    }
+    return el.scrollTop;
+  });
   expect(listTop).toBeGreaterThan(100);
 
   const notes = page.getByRole('list', { name: 'Notes' });
