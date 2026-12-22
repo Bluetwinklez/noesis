@@ -3218,6 +3218,7 @@ test('Note maintenance lists broken links, duplicates, untagged and stale notes,
   // Reachable from the command palette.
   await page.keyboard.press('Control+k');
   await page.getByPlaceholder('Search or run a command…').fill('Note maint');
+  await expect(page.getByRole('option', { name: 'Note maintenance' })).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Note maintenance', level: 1 })).toBeVisible();
 
