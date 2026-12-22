@@ -62,6 +62,13 @@ describe('app full-text search', () => {
     expect((await appTitles('which flour for sourdough pizza', 'hybrid'))[0]).toBe('Bread');
   });
 
+  it('can leave partial matches out, so a command stays first in the palette', async () => {
+    await page('Bread', 'Sourdough starter and flour');
+    const strict = (q: string) => search(s.db, q, { workspaceId, mode: 'fulltext', everyWord: true });
+    expect(await strict('flour settings')).toEqual([]);
+    expect(await strict('flour starter')).toHaveLength(1);
+  });
+
   it('keeps strict results when a page has every word', async () => {
     await page('Bread', 'Sourdough starter and flour');
     await page('Cake', 'Plain flour');

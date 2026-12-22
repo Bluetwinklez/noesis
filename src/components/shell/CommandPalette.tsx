@@ -43,7 +43,7 @@ export function CommandPalette() {
     }
     let alive = true;
     const h = setTimeout(() => {
-      void search(repos().db, q, { workspaceId, mode: 'fulltext', limit: 12 }).then((r) => alive && setHits(r));
+      void search(repos().db, q, { workspaceId, mode: 'fulltext', everyWord: true, limit: 12 }).then((r) => alive && setHits(r));
     }, 80);
     return () => {
       alive = false;

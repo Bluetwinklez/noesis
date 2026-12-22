@@ -21,6 +21,8 @@ export interface SearchHit {
 }
 
 export interface SearchOptions {
+  /** Full text: only entries with every word, no fallback to partial matches (command palette, where they would push commands down). */
+  everyWord?: boolean;
   workspaceId: string;
   mode?: SearchMode;
   kinds?: SearchKind[];
@@ -74,7 +76,7 @@ async function fullTextSearch(db: Database, q: string, o: SearchOptions): Promis
   if (!all) return [];
   const hits = await matchFullText(db, all, o);
   const any = toFtsQuery(q, 'any');
-  return hits.length || any === all ? hits : matchFullText(db, any, o);
+  return hits.length || o.everyWord || any === all ? hits : matchFullText(db, any, o);
 }
 
 async function matchFullText(db: Database, fts: string, o: SearchOptions): Promise<SearchHit[]> {
