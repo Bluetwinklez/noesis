@@ -3,11 +3,12 @@
  * drawn behind the web view, so while scanning the page turns transparent (the `qr-scanning`
  * class in styles/index.css) and only the scan overlay with its Cancel button stays visible.
  */
+import { APP_NAME } from './brand';
 import { isMobileApp } from './platform';
 
 export class CameraDeniedError extends Error {
   constructor() {
-    super('Noesis may not use the camera. Allow it in the phone settings, or type the words instead.');
+    super(`${APP_NAME} may not use the camera. Allow it in the phone settings, or type the words instead.`);
     this.name = 'CameraDeniedError';
   }
 }

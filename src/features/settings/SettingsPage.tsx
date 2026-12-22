@@ -49,6 +49,7 @@ import { integrityCheck, LATEST_VERSION } from '../../core/db/migrations';
 import type { ProviderId } from '../../ai/types';
 import { mediaConsentKey } from '../../ingestion/pipeline';
 import { formatBytes, relativeTime } from '../../lib/util';
+import { APP_NAME } from '../../lib/brand';
 
 const APP_VERSION: string = import.meta.env.VITE_APP_VERSION ?? '0.1.0';
 
@@ -1067,7 +1068,7 @@ function Notifications() {
       <Row label={t('settings.notifyReminders')}>
         <Switch checked={prefs.notifyReminders} onChange={(v) => void savePrefs({ notifyReminders: v })} />
       </Row>
-      <Button className="mt-4" onClick={() => void notify('Noesis', t('settings.testNotification')).then((ok) => !ok && useApp.getState().toast(t('settings.notificationsBlocked'), 'error'))}>
+      <Button className="mt-4" onClick={() => void notify(APP_NAME, t('settings.testNotification')).then((ok) => !ok && useApp.getState().toast(t('settings.notificationsBlocked'), 'error'))}>
         {t('settings.testNotification')}
       </Button>
     </section>
