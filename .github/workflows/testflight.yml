@@ -1,0 +1,93 @@
+name: TestFlight
+
+# Started by hand: builds the iPhone app from main, signs it and uploads it to TestFlight.
+# There is no certificate file. Apple keeps the certificate and signs with it ("cloud signing");
+# the App Store Connect API key in the ASC_API_* secrets asks for that. Setup: docs/mobile.md.
+#
+# The repository is public: secrets are given only to the steps that need them, the build itself
+# runs without them, and the signed IPA is not uploaded as an artifact.
+# Build numbers come from this workflow's run number, so do not rename or replace this file.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, e.g. 1.0.0 (leave empty for the version in the repository)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    name: Sign and upload
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - name: Only from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo '::error::Start this workflow from the main branch.'
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check the App Store Connect key
+        env:
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_PRIVATE_KEY: ${{ secrets.ASC_API_PRIVATE_KEY }}
+        run: node scripts/testflight.mjs check
+      - name: Set the build number
+        env:
+          APP_VERSION: ${{ inputs.version }}
+        run: node scripts/testflight.mjs config "$RUNNER_TEMP/testflight.conf.json"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          targets: aarch64-apple-ios
+      - run: npm ci
+      - name: Generate the Xcode project
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          npx tauri ios init --ci --config "$RUNNER_TEMP/testflight.conf.json"
+      - name: Put the icons in the Xcode project
+        run: |
+          npx tauri icon "$PWD/src-tauri/icons/mobile/icon.json" -o "$PWD/src-tauri/.icons-scratch"
+          node scripts/testflight.mjs icon
+      - name: Build the unsigned archive (arm64)
+        env:
+          # Client ID of the owner's Microsoft app registration for OneDrive sign-in (docs/mobile.md).
+          # Not secret; without it the phone app says OneDrive is not set up.
+          VITE_MS_CLIENT_ID: ${{ vars.NOESIS_MS_CLIENT_ID }}
+        run: |
+          npx tauri ios build --no-sign --archive-only --target aarch64 --ci --config "$RUNNER_TEMP/testflight.conf.json"
+          test -d src-tauri/gen/apple/build/noesis_iOS.xcarchive
+      - name: Check the archive and add its entitlements
+        run: node scripts/testflight.mjs prepare src-tauri/gen/apple/build/noesis_iOS.xcarchive
+      - name: Sign with Apple's cloud certificate
+        env:
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_PRIVATE_KEY: ${{ secrets.ASC_API_PRIVATE_KEY }}
+        run: |
+          node scripts/testflight.mjs sign src-tauri/gen/apple/build/noesis_iOS.xcarchive "$RUNNER_TEMP/signed"
+          mv "$RUNNER_TEMP"/signed/*.ipa "$RUNNER_TEMP/signed/app.ipa"
+      - name: Verify the signature and entitlements
+        run: node scripts/testflight.mjs verify "$RUNNER_TEMP/signed/app.ipa"
+      - name: Upload to TestFlight
+        env:
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_PRIVATE_KEY: ${{ secrets.ASC_API_PRIVATE_KEY }}
+        run: node scripts/testflight.mjs upload "$RUNNER_TEMP/signed/app.ipa"
+      - name: Remove the key and the signed app
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc-key" "$RUNNER_TEMP/signed"

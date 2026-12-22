@@ -16,6 +16,8 @@ public/ocr
 *.pem
 *.p12
 *.pfx
+*.p8
+*.mobileprovision
 id_rsa
 id_ed25519
 service-account*.json
