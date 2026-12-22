@@ -348,9 +348,13 @@ export default function NoteMaintenancePage() {
                       }}
                     >
                       <span className="text-xs text-muted">{selected.size > 0 ? t('maint.selected', { n: selected.size }) : t('maint.limitHint', { n: MAX_TAGGED_PAGES })}</span>
-                      {selected.size > 0 && (
+                      {selected.size > 0 ? (
                         <Button type="button" size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
                           {t('maint.clearSelection')}
+                        </Button>
+                      ) : (
+                        <Button type="button" size="sm" variant="ghost" onClick={() => setSelected(new Set(report.untagged.slice(0, MAX_TAGGED_PAGES).map((n) => n.id)))}>
+                          {t('maint.selectFirst', { n: Math.min(MAX_TAGGED_PAGES, report.untagged.length) })}
                         </Button>
                       )}
                       <Input

@@ -3237,6 +3237,9 @@ test('Note maintenance lists broken links, duplicates, untagged and stale notes,
 
   // Tag the two copies, then undo.
   const untagged = page.getByRole('region', { name: /Untagged pages/ });
+  await untagged.getByRole('button', { name: 'Select first 4' }).click();
+  await expect(untagged.getByText('4 selected')).toBeVisible();
+  await untagged.getByRole('button', { name: 'Clear selection' }).click();
   await untagged.getByRole('checkbox', { name: 'Select “Meeting copy”' }).first().check();
   await untagged.getByRole('checkbox', { name: 'Select “Meeting copy”' }).last().check();
   await expect(untagged.getByText('2 selected')).toBeVisible();
