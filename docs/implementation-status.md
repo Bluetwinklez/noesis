@@ -281,6 +281,13 @@ were not run. No Rust, dependency or schema changes.
 - Added `Prefs.backupBeforeAi` (default `true`) and `Prefs.lastBeforeAiBackupAt` (`src/app/state.ts`, `loadSettings` migration in `src/app/services.ts`), a Settings → Storage switch "Take a backup before AI changes", and a saved backups list labelled "Before AI changes" that restores through the normal confirmation + safety-copy restore flow (`src/features/settings/SettingsPage.tsx`, English and Turkish strings).
 - Unit tests in `tests/unit/safety-snapshot.test.ts`, `tests/unit/mcp.test.ts`, `src-tauri/src/files.rs`, and `src-tauri/src/lib.rs`; Playwright E2E flow in `tests/e2e/app.spec.ts`. Automated verification run pending by maintainer.
 
+### Search ranking (unreleased)
+
+- `searchPublic` (`search_notes`, `search_sources`) scores public text with BM25 (`scorePublicHits` in `src/search/search.ts`): term rarity, saturating counts, length normalisation, title weight 5, exact words above prefix matches, `ı` folded to `i`. Text in `<private>` still affects neither matches nor scores.
+- `fullTextSearch` asks for every word first and, only when nothing has them all, for any of them.
+- On-device embeddings were measured against this (40 questions fixed beforehand, one workspace, Turkish and English) and not added. The bar was +10 points of recall@5 for search fused with embeddings. multilingual-e5-small gave about +5. EmbeddingGemma 300M was better on paraphrased and cross-language questions, but its fused gain was +6 to +11 depending on how it was fused, at about 0.5 s per query; worth a second test with new questions before any work on it.
+- Unit tests: `tests/unit/search-ranking.test.ts`.
+
 ### MCP search filters, recent pages and outline tree (unreleased)
 
 - Pushed `SearchOptions.kinds` down into `keywordSearch`, `fullTextSearch`, and `semanticSearch` (`src/search/search.ts`) so kind-filtered queries do not get starved by higher-ranked hits of other kinds.
