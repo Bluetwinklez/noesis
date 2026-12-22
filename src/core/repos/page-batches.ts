@@ -112,7 +112,9 @@ export class PageBatchRepo {
     return { items, parentTitles, fingerprint: await this.fingerprint(ex, workspaceId, changes) };
   }
 
-  async apply(workspaceId: string, client: string, changes: PageChange[], approved: Awaited<ReturnType<PageBatchRepo['plan']>>, checkWrite: (ex: Executor) => Promise<void>) {
+  async apply(workspaceId: string, client: string, changes: PageChange[], approved: Awaited<ReturnType<PageBatchRepo['plan']>>, checkWrite: (ex: Executor) => Promise<void>, opts: { activity?: boolean } = {}) {
+    // `activity: false` is for the user's own changes in the app: they are not an AI client's work, so the agent timeline skips them (the batch itself, and its undo, are kept).
+    const recordActivity = opts.activity !== false;
     return this.db.transaction(async (tx) => {
       await checkWrite(tx);
       const current = await this.fingerprint(tx, workspaceId, changes);
@@ -138,7 +140,7 @@ export class PageBatchRepo {
           const tags = await ownTags(tx, c.page_id);
           const created = new Set(c.tagPlan.created.map(tagKey));
           records.push({ page_id: c.page_id, before: c.before, after: { title: c.title, parent_id: c.parent_id, sort_order: position, tags }, created_tag_ids: tags.filter((t) => created.has(tagKey(t.name))).map((t) => t.id) });
-          await new AgentActivityRepo(this.db).record({ workspaceId, client, action: 'batch_update_pages', pageId: c.page_id, batchId: id, createdAt: timestamp }, tx);
+          if (recordActivity) await new AgentActivityRepo(this.db).record({ workspaceId, client, action: 'batch_update_pages', pageId: c.page_id, batchId: id, createdAt: timestamp }, tx);
         } catch (e) { throw new Error(`Item ${c.index} (${c.page_id}): ${e instanceof Error ? e.message : String(e)}`); }
       }
       await tx.run('INSERT INTO page_batches(id, workspace_id, client, created_at, changes_json) VALUES (?,?,?,?,?)', [id, workspaceId, client, timestamp, JSON.stringify(records)]);

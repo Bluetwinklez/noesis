@@ -8,10 +8,12 @@ export const DEFAULT_MIN_DUPLICATE_CHARS = 20;
 
 /**
  * Normalises plain text or titles for duplicate comparisons: trims outer
- * whitespace, collapses internal whitespace runs to a single space, and lowercases.
+ * whitespace, collapses internal whitespace runs to a single space, and lowercases
+ * with Turkish rules (İ -> i, I -> ı), then folds dotless ı into i so that
+ * "IŞIK", "ışık" and "Işık" compare equal, as do "Image" and "image".
  */
 export function normalizeDuplicateText(s: string): string {
-  return s.trim().replace(/\s+/g, ' ').toLowerCase();
+  return s.trim().replace(/\s+/g, ' ').normalize('NFC').toLocaleLowerCase('tr-TR').replace(/ı/g, 'i');
 }
 
 export type DuplicatePageInput = Pick<
@@ -46,6 +48,8 @@ export interface FindDuplicatesOptions<T extends DuplicatePageInput = DuplicateP
   getText?: (page: T) => string;
   /** Custom display-title extractor (e.g. MCP strips `<private>` markers from titles). */
   getTitle?: (page: T) => string;
+  /** Pages that must not take part in a group (templates, daily notes, archived pages, ...). They still appear in parent paths. */
+  exclude?: (page: T) => boolean;
 }
 
 function defaultTitle(page: DuplicatePageInput): string {
@@ -88,7 +92,7 @@ export function findDuplicateGroups<T extends DuplicatePageInput>(
   const buckets = new Map<string, { entries: DuplicatePageEntry[]; normTitles: Set<string>; characters: number }>();
 
   for (const p of live) {
-    if (p.kind !== 'page') continue;
+    if (p.kind !== 'page' || opts.exclude?.(p)) continue;
     const text = normalizeDuplicateText(getText(p));
     if (text.length < minChars) continue;
     const title = getTitle(p) || 'Untitled';
