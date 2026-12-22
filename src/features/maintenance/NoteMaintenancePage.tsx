@@ -187,7 +187,6 @@ export default function NoteMaintenancePage() {
       } else {
         const batchId = result.batchId;
         setUndoable({ batchId, tag: name, pages: result.changedPages });
-        st.toast(t('maint.tagged', { tag: name, n: result.changedPages }), 'success', { label: t('maint.undo'), run: () => void undo(batchId) });
         st.bump();
       }
       setSelected(new Set());
