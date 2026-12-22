@@ -38,6 +38,18 @@ export interface SyncFolderIO {
   read(path: string): Promise<Uint8Array | null>;
   /** Writes the whole file at once (temp file + rename), creating missing folders. */
   write(path: string, bytes: Uint8Array): Promise<void>;
+  /** Several files at once, where that is cheaper than one by one; missing files are left out. */
+  readMany?(paths: string[]): Promise<Map<string, Uint8Array>>;
+  /** Roughly how many characters of changes to put in one batch, where file size is limited. */
+  readonly batchChars?: number;
+}
+
+/** A transport that writes files once (relay.ts) already has other bytes under this path. */
+export class SyncFileExistsError extends Error {
+  constructor() {
+    super('This sync file already exists.');
+    this.name = 'SyncFileExistsError';
+  }
 }
 
 export const FOLDER_FORMAT = 'noesis-sync-folder';
@@ -198,7 +210,9 @@ function parseWorkspace(bytes: Uint8Array): WorkspaceFile {
     return w;
   }
   if (w.version === 2) {
-    if (w.kdf?.name !== 'HKDF-SHA256' || typeof w.kdf.salt !== 'string' || typeof w.kdf.info !== 'string' || typeof w.keys?.data !== 'string') {
+    // `info` must be ours: whoever stores this file could otherwise pick one that turns the code key
+    // into another key derived from the same code, such as the sign-in secret the relay is sent.
+    if (w.kdf?.name !== 'HKDF-SHA256' || typeof w.kdf.salt !== 'string' || w.kdf.info !== HKDF_INFO || typeof w.keys?.data !== 'string') {
       throw new Error('workspace.json in the sync folder is damaged.');
     }
     return w;
@@ -324,14 +338,32 @@ export async function pushChanges(db: Database, s: SyncFolderSession): Promise<n
   if (!DEVICE_RE.test(device)) throw new Error('Sync is not set up on this PC.');
   let written = 0;
   for (let i = 0; i < 1000; i++) {
-    const batch = await exportBatch(db);
+    const batch = await exportBatch(db, undefined, s.io.batchChars);
     if (!batch) break;
     const path = `devices/${device}/${batchFileName(batch)}`;
-    await s.io.write(path, await sealFile(s, path, enc(JSON.stringify(batch))));
+    try {
+      await s.io.write(path, await sealFile(s, path, enc(JSON.stringify(batch))));
+    } catch (e) {
+      // An earlier try may have arrived although its answer did not. Sealing uses a fresh random IV,
+      // so the bytes differ; the changes inside must be the same.
+      if (!(e instanceof SyncFileExistsError)) throw e;
+      if (!(await holdsBatch(s, path, batch))) throw new Error(SAME_IDENTITY);
+    }
     await markExported(db, batch.seqTo);
     written++;
   }
   return written;
+}
+
+const SAME_IDENTITY = 'Another PC uses the same sync identity as this one (a copied Noesis folder?). Reset sync on one of them.';
+
+/** True when the stored file at `path` carries exactly the changes of `batch`. */
+async function holdsBatch(s: SyncFolderSession, path: string, batch: SyncBatch): Promise<boolean> {
+  const bytes = await s.io.read(path);
+  const plain = bytes && (await openFile(s, path, bytes));
+  if (!plain) return false;
+  const stored = JSON.parse(new TextDecoder().decode(plain)) as SyncBatch;
+  return stored.device === batch.device && stored.after === batch.after && stored.seqTo === batch.seqTo && JSON.stringify(stored.ops) === JSON.stringify(batch.ops);
 }
 
 export interface PullResult extends ApplyResult {
@@ -346,27 +378,31 @@ export async function pullChanges(db: Database, s: SyncFolderSession): Promise<P
   const have = new Map(status.peers.map((p) => [p.device, p.seq]));
   const batches: SyncBatch[] = [];
   const unreadable: string[] = [];
+  const wanted: { path: string; device: string; after: number; seqTo: number }[] = [];
   for (const device of await s.io.list('devices')) {
     if (!DEVICE_RE.test(device) || device === me) continue;
     for (const name of (await s.io.list(`devices/${device}`)).sort()) {
       const m = BATCH_RE.exec(name);
       if (!m || Number(m[2]) <= (have.get(device) ?? 0)) continue;
-      const path = `devices/${device}/${name}`;
-      const bytes = await s.io.read(path);
-      const plain = bytes && (await openFile(s, path, bytes));
-      let batch: SyncBatch | null = null;
-      try {
-        batch = plain ? (JSON.parse(new TextDecoder().decode(plain)) as SyncBatch) : null;
-      } catch {
-        batch = null;
-      }
-      // The name and the sealed content must agree: a batch filed under another PC is not merged.
-      if (!batch || batch.device !== device || batch.after !== Number(m[1]) || batch.seqTo !== Number(m[2])) {
-        unreadable.push(path);
-        continue;
-      }
-      batches.push(batch);
+      wanted.push({ path: `devices/${device}/${name}`, device, after: Number(m[1]), seqTo: Number(m[2]) });
     }
+  }
+  const many = wanted.length && s.io.readMany ? await s.io.readMany(wanted.map((w) => w.path)) : null;
+  for (const { path, device, after, seqTo } of wanted) {
+    const bytes = many ? (many.get(path) ?? null) : await s.io.read(path);
+    const plain = bytes && (await openFile(s, path, bytes));
+    let batch: SyncBatch | null = null;
+    try {
+      batch = plain ? (JSON.parse(new TextDecoder().decode(plain)) as SyncBatch) : null;
+    } catch {
+      batch = null;
+    }
+    // The name and the sealed content must agree: a batch filed under another PC is not merged.
+    if (!batch || batch.device !== device || batch.after !== after || batch.seqTo !== seqTo) {
+      unreadable.push(path);
+      continue;
+    }
+    batches.push(batch);
   }
   await checkOwnFolder(db, s, me);
   const res = await applyBatches(db, batches);
@@ -383,7 +419,7 @@ async function checkOwnFolder(db: Database, s: SyncFolderSession, me: string) {
   for (const name of await s.io.list(`devices/${me}`)) {
     const m = BATCH_RE.exec(name);
     if (m && Number(m[2]) > sent) {
-      throw new Error('Another PC uses the same sync identity as this one (a copied Noesis folder?). Reset sync on one of them.');
+      throw new Error(SAME_IDENTITY);
     }
   }
 }

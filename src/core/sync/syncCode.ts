@@ -110,16 +110,24 @@ export async function isValidSyncCode(input: string): Promise<boolean> {
 
 /** What a sync code QR holds: a tag, then the first four letters of each word (enough for BIP39). */
 export const SYNC_QR_PREFIX = 'NOESIS SYNC ';
+/**
+ * The tag for a chain on the sync server. It differs from the older one so that a phone knows where
+ * to look, and an older Noesis says "not a sync code" instead of searching for a folder.
+ */
+export const RELAY_QR_PREFIX = 'NOESIS RELAY ';
+
+/** Where the devices of a code meet: a folder (also the one in OneDrive), or the sync server. */
+export type SyncCodePlace = 'folder' | 'relay';
 
 /**
  * The text for a QR code of `code`. Upper case letters and spaces fit the QR alphanumeric mode,
  * so the 24 words make a small symbol that a phone reads quickly.
  */
-export async function syncCodeQrText(code: string): Promise<string> {
+export async function syncCodeQrText(code: string, place: SyncCodePlace = 'folder'): Promise<string> {
   const canonical = await canonicalSyncCode(code);
   if (!canonical) throw new InvalidSyncCodeError('checksum');
   return (
-    SYNC_QR_PREFIX +
+    (place === 'relay' ? RELAY_QR_PREFIX : SYNC_QR_PREFIX) +
     canonical
       .split(' ')
       .map((w) => w.slice(0, 4).toUpperCase())
@@ -127,9 +135,13 @@ export async function syncCodeQrText(code: string): Promise<string> {
   );
 }
 
-/** The sync code in a scanned QR, or null when the QR is not a Noesis sync code. */
-export async function syncCodeFromQr(text: string): Promise<string | null> {
+/** The sync code in a scanned QR and where it is for, or null when the QR is not a Noesis sync code. */
+export async function syncCodeFromQr(text: string): Promise<{ code: string; place: SyncCodePlace } | null> {
   const t = text.trim();
-  if (!t.toUpperCase().startsWith(SYNC_QR_PREFIX.trim())) return null;
-  return canonicalSyncCode(t.slice(SYNC_QR_PREFIX.trim().length));
+  for (const [prefix, place] of [[SYNC_QR_PREFIX, 'folder'], [RELAY_QR_PREFIX, 'relay']] as const) {
+    if (!t.toUpperCase().startsWith(prefix.trim())) continue;
+    const code = await canonicalSyncCode(t.slice(prefix.trim().length));
+    return code ? { code, place } : null;
+  }
+  return null;
 }

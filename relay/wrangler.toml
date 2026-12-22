@@ -1,0 +1,45 @@
+# Cloudflare settings of the sync relay (docs/sync-relay.md). Deployed by hand with the
+# "Sync relay" workflow; nothing here is secret.
+name = "noesis-sync-relay"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+preview_urls = false
+
+# No request logs: they would keep addresses and times.
+[observability]
+enabled = false
+
+[vars]
+# New chains the relay accepts in total. 20 x 200 MB stays under the free plan's 5 GB.
+MAX_CHAINS = "20"
+
+[[durable_objects.bindings]]
+name = "CHAINS"
+class_name = "Chain"
+
+[[durable_objects.bindings]]
+name = "REGISTRY"
+class_name = "Registry"
+
+# SQLite storage is the only kind the free plan has.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Chain", "Registry"]
+
+# Per address (an IPv6 /64 counts as one) and per Cloudflare location, approximate.
+[[ratelimits]]
+name = "ADDRESS_LIMIT"
+namespace_id = "7301"
+
+  [ratelimits.simple]
+  limit = 600
+  period = 60
+
+[[ratelimits]]
+name = "CREATE_LIMIT"
+namespace_id = "7302"
+
+  [ratelimits.simple]
+  limit = 5
+  period = 60
