@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import jsQR from 'jsqr';
 import { encodeQr, qrCodewords, QrTooLongError, type QrCode } from '../../src/lib/qr';
-import { generateSyncCode, SYNC_QR_PREFIX, syncCodeFromQr, syncCodeQrText } from '../../src/core/sync/syncCode';
+import { generateSyncCode, RELAY_QR_PREFIX, SYNC_QR_PREFIX, syncCodeFromQr, syncCodeQrText } from '../../src/core/sync/syncCode';
 
 const CODE = 'hamster diagram private dutch cause delay private meat slide toddler razor book happy fancy gospel tennis maple dilemma loan word shrug inflict delay length';
 
@@ -65,13 +65,26 @@ describe('sync code QR', () => {
     expect(qr.version).toBeLessThanOrEqual(7);
     const scanned = decode(qr);
     expect(scanned).toBe(text);
-    expect(await syncCodeFromQr(scanned!)).toBe(CODE);
+    expect(await syncCodeFromQr(scanned!)).toEqual({ code: CODE, place: 'folder' });
+  });
+
+  it('tells a sync server code from a folder code, which older apps wrote and must still work', async () => {
+    const old = 'NOESIS SYNC ' + CODE.split(' ').map((w) => w.slice(0, 4).toUpperCase()).join(' ');
+    expect(await syncCodeQrText(CODE)).toBe(old);
+    expect(await syncCodeFromQr(old)).toEqual({ code: CODE, place: 'folder' });
+    const text = await syncCodeQrText(CODE, 'relay');
+    expect(text.startsWith(RELAY_QR_PREFIX)).toBe(true);
+    // An earlier Noesis looks for this prefix and says "not a sync code" when it is missing.
+    expect(text.startsWith(SYNC_QR_PREFIX.trim())).toBe(false);
+    const qr = encodeQr(text);
+    expect(qr.version).toBeLessThanOrEqual(7);
+    expect(await syncCodeFromQr(decode(qr)!)).toEqual({ code: CODE, place: 'relay' });
   });
 
   it('round-trips random codes', async () => {
     for (let i = 0; i < 5; i++) {
       const code = await generateSyncCode();
-      expect(await syncCodeFromQr(decode(encodeQr(await syncCodeQrText(code)))!)).toBe(code);
+      expect((await syncCodeFromQr(decode(encodeQr(await syncCodeQrText(code)))!))?.code).toBe(code);
     }
   });
 

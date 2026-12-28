@@ -1,5 +1,5 @@
 /**
- * Runs sync through the shared folder: setting it up, a sync round now and then, pausing and
+ * Runs sync through the sync server, a shared folder or OneDrive: setting it up, a sync round now and then, pausing and
  * leaving. The merge rules live in core/sync/engine.ts and the folder format in core/sync/folder.ts.
  */
 import { create } from 'zustand';
@@ -8,6 +8,7 @@ import { runAutoBackup } from './maintenance';
 import { flushAllWrites } from './pendingWrites';
 import { isTauri, secrets, syncFolder } from '../lib/platform';
 import { oneDriveSyncTarget, usesOneDrive } from './onedrive';
+import { beginRelay, deleteRelayChain, dropRelay, keepRelay, loadRelay, reconnectRelay, refreshRelay, relayErrorText, relaySyncTarget, SYNC_CODE_KEY, usesRelay } from './relay';
 import { disableSync, enableSync, resetSync, syncStatus, type SyncConflict } from '../core/sync/engine';
 import {
   createSyncFolder,
@@ -19,12 +20,14 @@ import {
   syncWithFolder,
   WrongPassphraseError,
   WrongSyncCodeError,
+  type SyncFolderIO,
   type SyncFolderKind,
   type SyncFolderSession,
   type SyncSecret,
 } from '../core/sync/folder';
-import { canonicalSyncCode, InvalidSyncCodeError } from '../core/sync/syncCode';
+import { canonicalSyncCode, generateSyncCode, InvalidSyncCodeError } from '../core/sync/syncCode';
 import { isNetworkFailure } from '../core/sync/onedrive';
+import { relayBackoffMs, RelayError } from '../core/sync/relay';
 import { chunkSourcePages } from '../ingestion/chunker';
 import { localHashEmbed } from '../search/vectors';
 import type { Repos } from '../core/store';
@@ -32,8 +35,10 @@ import type { Repos } from '../core/store';
 /** Older sync folders (format 1) are opened with a passphrase the user chose. */
 export const SYNC_PASSPHRASE_KEY = 'sync-passphrase';
 /** Sync-code folders (format 2): the 24 words, kept in the credential store like Brave keeps its seed. */
-export const SYNC_CODE_KEY = 'sync-code';
+export { SYNC_CODE_KEY };
 const ROUND_MS = 2 * 60_000;
+/** How often the sync server is asked for changes while Noesis is on screen (one small request each). */
+const RELAY_CHECK_MS = 30_000;
 
 /** Which secret the user has to type for syncing to go on, from the error that stopped it. */
 export type SyncSecretNeeded = 'code' | 'passphrase' | null;
@@ -60,7 +65,7 @@ export interface SyncUiState {
   kind: SyncFolderKind | null;
   /** Set when syncing stopped until the user types the sync code or passphrase. */
   needs: SyncSecretNeeded;
-  /** A phone with no connection: rounds wait until it is back online instead of failing. */
+  /** No connection to OneDrive or the sync server: rounds wait until it is back online instead of failing. */
   offline: boolean;
 }
 
@@ -78,15 +83,29 @@ export const useSync = create<SyncUiState>(() => ({
 
 let session: { root: string; s: SyncFolderSession } | null = null;
 
-/** Where the sync folder is: a local folder on PCs, OneDrive over the web on phones. */
-export function syncTarget(): Pick<typeof syncFolder, 'current' | 'forget' | 'files'> {
+type SyncTarget = Pick<typeof syncFolder, 'current' | 'forget'> & { files: SyncFolderIO };
+
+/** The folder way to sync: a local folder on PCs, OneDrive over the web on phones. */
+export function folderTarget(): SyncTarget {
   return usesOneDrive() ? oneDriveSyncTarget : syncFolder;
 }
-let inFlight: Promise<void> | null = null;
 
-/** Only the OneDrive target needs the network; a local folder syncs offline too. */
+/** Where this device syncs: the sync server when it was set up that way, else its folder. */
+export async function syncTarget(): Promise<SyncTarget> {
+  await loadRelay();
+  return usesRelay() ? relaySyncTarget : folderTarget();
+}
+let inFlight: Promise<void> | null = null;
+/** Set once a round has finished: until something changes here or on the server, there is nothing to do. */
+let settled = false;
+let failures = 0;
+let failedAt = 0;
+
+/** A local folder syncs offline too; OneDrive and the sync server need the network. */
+const needsNetwork = (): boolean => usesRelay() || usesOneDrive();
+
 function waitingForNetwork(): boolean {
-  return usesOneDrive() && typeof navigator !== 'undefined' && navigator.onLine === false;
+  return needsNetwork() && typeof navigator !== 'undefined' && navigator.onLine === false;
 }
 
 function repos(): Repos {
@@ -120,17 +139,28 @@ function opened(root: string, s: SyncFolderSession): SyncFolderSession {
 }
 
 async function openSession(secret?: SyncSecret): Promise<SyncFolderSession> {
-  const root = await syncTarget().current();
+  const target = await syncTarget();
+  if (usesRelay() && secret) {
+    if (!('code' in secret)) throw new InvalidSyncCodeError('count');
+    await reconnectRelay(secret.code);
+  }
+  const root = await target.current();
   if (!root) throw new Error('No sync folder is chosen.');
   if (session && session.root === root && !secret) return session.s;
   const use = secret ?? (await storedSecret());
   if (!use) throw new Error(useSync.getState().kind === 'passphrase' ? 'Enter the sync passphrase again to continue syncing.' : 'Enter the sync code again to continue syncing.');
-  return opened(root, await openSyncFolder(syncTarget().files, use));
+  try {
+    return opened(root, await openSyncFolder(target.files, use));
+  } catch (e) {
+    // The server never held a passphrase folder: do not let a false one ask for a passphrase.
+    if (usesRelay() && e instanceof PassphraseNeededError) throw new RelayError('server');
+    throw e;
+  }
 }
 
 /** What the chosen folder holds, so the setup screen can offer a new code or ask for the existing one. */
 export async function inspectChosenFolder(): Promise<SyncFolderKind> {
-  return inspectSyncFolder(syncTarget().files);
+  return inspectSyncFolder(folderTarget().files);
 }
 
 /**
@@ -140,13 +170,14 @@ export async function inspectChosenFolder(): Promise<SyncFolderKind> {
  */
 export async function setupSync(opts: { secret: SyncSecret; deviceName: string; create?: boolean }) {
   const r = repos();
+  await dropRelay();
   const secret = 'code' in opts.secret ? { code: (await canonicalSyncCode(opts.secret.code)) ?? opts.secret.code } : opts.secret;
   // Checks the secret (or sets up the empty folder) before anything changes on this PC.
   if (opts.create) {
     if (!('code' in secret)) throw new Error('A new sync folder is set up with a sync code.');
-    const root = await syncTarget().current();
+    const root = await folderTarget().current();
     if (!root) throw new Error('No sync folder is chosen.');
-    opened(root, await createSyncFolder(syncTarget().files, secret.code));
+    opened(root, await createSyncFolder(folderTarget().files, secret.code));
   } else {
     await openSession(secret);
   }
@@ -154,6 +185,52 @@ export async function setupSync(opts: { secret: SyncSecret; deviceName: string; 
   await enableSync(r.db, { deviceName: opts.deviceName });
   await rememberSecret(secret);
   await syncNow();
+}
+
+/**
+ * Turns sync on through the sync server: with a new code, which makes a chain there, or with the
+ * code of another device, which joins its chain. Takes a backup first.
+ */
+async function setupRelay(code: string, deviceName: string, create: boolean) {
+  const r = repos();
+  session = null;
+  settled = false;
+  await beginRelay(code);
+  let remembered = false;
+  try {
+    if (create) opened((await relaySyncTarget.current())!, await createSyncFolder(relaySyncTarget.files, code));
+    else {
+      try {
+        await refreshRelay();
+      } catch (e) {
+        throw e instanceof RelayError && e.code === 'no_chain' ? new RelayError('join_none') : e;
+      }
+      await openSession({ code });
+    }
+    if (isTauri()) await runAutoBackup();
+    // Kept before sync is turned on, so a crash in between cannot leave sync on without its code.
+    remembered = true;
+    await rememberSecret({ code });
+    await keepRelay();
+    await enableSync(r.db, { deviceName });
+  } catch (e) {
+    session = null;
+    await dropRelay();
+    if (remembered) await secrets.remove(SYNC_CODE_KEY);
+    throw e;
+  }
+  await syncNow();
+}
+
+/** Starts a new sync chain on the server; the code is then shown for the other devices. */
+export async function startRelaySync(deviceName: string) {
+  await setupRelay(await generateSyncCode(), deviceName, true);
+}
+
+export async function joinRelaySync(code: string, deviceName: string) {
+  const canonical = await canonicalSyncCode(code);
+  if (!canonical) throw new InvalidSyncCodeError('checksum');
+  await setupRelay(canonical, deviceName, false);
 }
 
 /** Enters the sync code or passphrase again (after another PC switched the folder, or the credential store lost it). */
@@ -174,14 +251,14 @@ export async function currentSyncCode(): Promise<string | null> {
  * for the code). Changes not yet sent go out first, so nothing waits behind the switch.
  */
 export async function switchSyncToCode(code: string) {
-  const root = await syncTarget().current();
+  const root = await folderTarget().current();
   if (!root) throw new Error('No sync folder is chosen.');
   const passphrase = await secrets.get(SYNC_PASSPHRASE_KEY);
   if (!passphrase) throw new Error('Enter the sync passphrase again to continue syncing.');
   const canonical = await canonicalSyncCode(code);
   if (!canonical) throw new InvalidSyncCodeError('checksum');
   await syncNow();
-  opened(root, await switchToSyncCode(syncTarget().files, passphrase, canonical));
+  opened(root, await switchToSyncCode(folderTarget().files, passphrase, canonical));
   await rememberSecret({ code: canonical });
   await syncNow();
 }
@@ -205,14 +282,17 @@ export function syncNow(): Promise<void> {
   inFlight ??= (async () => {
     useSync.setState({ running: true });
     try {
+      await loadRelay();
       const r = repos();
       if ((await syncStatus(r.db)).mode !== 'on') return;
-      // Notes keep saving on the phone; they go out with the first round after the connection is back.
+      // Notes keep saving on this device; they go out with the first round after the connection is back.
       if (waitingForNetwork()) {
         useSync.setState({ offline: true });
         return;
       }
       useSync.setState({ offline: false });
+      // The folder list below answers from this; a chain that is gone is noticed here.
+      if (usesRelay()) await refreshRelay();
       const s = await openSession();
       // Typing not yet saved goes out with this round instead of being replaced by a merge.
       await flushAllWrites();
@@ -227,17 +307,23 @@ export function syncNow(): Promise<void> {
       useSync.setState((st) => ({
         lastSyncAt: Date.now(),
         lastError: null,
+        offline: false,
         unreadable: pull.unreadable.length,
         conflicts: [...pull.conflicts, ...st.conflicts].slice(0, 50),
       }));
+      settled = true;
+      failures = 0;
     } catch (e) {
       session = null;
-      if (usesOneDrive() && isNetworkFailure(e)) {
+      settled = false;
+      failures++;
+      failedAt = Date.now();
+      if (e instanceof RelayError ? e.code === 'offline' : usesOneDrive() && isNetworkFailure(e)) {
         // A dropped connection is not a sync problem to show; the next round retries.
         useSync.setState({ offline: true });
         return;
       }
-      useSync.setState((st) => ({ lastError: (e as Error).message, needs: secretNeededBy(e, st.kind) }));
+      useSync.setState((st) => ({ lastError: relayErrorText(e) ?? (e as Error).message, needs: secretNeededBy(e, st.kind) }));
       throw e;
     } finally {
       useSync.setState((st) => ({ running: false, rounds: st.rounds + 1 }));
@@ -265,14 +351,51 @@ export async function leaveSync() {
   await r.db.transaction((tx) => resetSync(tx));
   await secrets.remove(SYNC_PASSPHRASE_KEY);
   await secrets.remove(SYNC_CODE_KEY);
-  await syncTarget().forget();
+  await (await syncTarget()).forget();
   session = null;
+  settled = false;
+  failures = 0;
   useSync.setState({ lastSyncAt: null, lastError: null, conflicts: [], unreadable: 0, kind: null, needs: null, offline: false });
   useSync.setState((st) => ({ rounds: st.rounds + 1 }));
 }
 
+/**
+ * Removes the chain from the sync server, then leaves it here. Every device keeps its notes; the
+ * others report that the chain is gone.
+ */
+export async function deleteSyncChain() {
+  await inFlight?.catch(() => undefined);
+  await deleteRelayChain();
+  await leaveSync();
+}
+
+/**
+ * The regular look at the sync server: one small request when nothing changed on either side, a full
+ * round otherwise. After failures it waits longer and longer.
+ */
+async function checkRelay() {
+  if (inFlight || waitingForNetwork()) return;
+  const waited = Date.now() - failedAt;
+  if (failures && waited >= 0 && waited < relayBackoffMs(failures)) return;
+  const status = await syncStatus(repos().db);
+  if (status.mode !== 'on') return;
+  if (settled && !status.pending) {
+    // A problem here is met again, and reported, by the round.
+    const changed = await refreshRelay().catch(() => true);
+    if (!changed) {
+      useSync.setState({ lastSyncAt: Date.now() });
+      return;
+    }
+  }
+  await syncNow();
+}
+
 let loopStarted = false;
-/** Syncs every two minutes, when the window comes back into focus and when a phone is back online, while sync is on. */
+/**
+ * Syncs every two minutes, when the window comes back into focus and when a phone is back online,
+ * while sync is on. The sync server is asked more often while Noesis is on screen, and once more when
+ * it leaves the screen, so that a note written on the phone is out before the phone is put away.
+ */
 export function startSyncLoop() {
   if (loopStarted || typeof window === 'undefined') return;
   loopStarted = true;
@@ -280,15 +403,22 @@ export function startSyncLoop() {
     if (!useApp.getState().repos) return;
     void syncNow().catch((e) => console.warn('sync', e));
   };
+  const check = () => {
+    if (!useApp.getState().repos) return;
+    void checkRelay().catch((e) => console.warn('sync', e));
+  };
+  void loadRelay().catch((e) => console.warn('sync', e));
   setTimeout(tick, 15_000);
-  setInterval(tick, ROUND_MS);
+  setInterval(() => (usesRelay() ? document.visibilityState === 'hidden' && check() : tick()), ROUND_MS);
+  setInterval(() => usesRelay() && document.visibilityState === 'visible' && check(), RELAY_CHECK_MS);
   window.addEventListener('focus', tick);
   // Phones rarely fire focus; coming back to the app is the moment to catch up.
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') tick();
+    else if (usesRelay()) check();
   });
   window.addEventListener('online', tick);
   window.addEventListener('offline', () => {
-    if (usesOneDrive()) useSync.setState({ offline: true });
+    if (needsNetwork()) useSync.setState({ offline: true });
   });
 }

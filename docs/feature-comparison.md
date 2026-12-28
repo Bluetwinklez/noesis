@@ -63,7 +63,7 @@ Legend: ✅ Noesis has it · 🟡 partial · ❌ missing · ➕ Noesis goes furt
 | Import an Obsidian vault | ✅ | |
 | Works offline, data stays on your PC | ✅ | SQLite in the app data folder rather than plain `.md` files 🟡 |
 | Plain Markdown folder as the live storage | 🟡 | One-way copy: Settings → Markdown folder keeps a live `.md` mirror of the workspace (front matter with `noesis-id`, sub-pages in folders) for Obsidian, grep and backups; edits in the folder are not read back |
-| Sync between your own PCs | ✅ | Encrypted shared folder, no account needed ➕ |
+| Sync between your own devices | ✅ | End-to-end encrypted, no account: scan a QR code or type 24 words ([own sync server](sync-relay.md)), or use a shared folder ➕ |
 | Canvas (free-form board of cards and links) | ✅ | **Canvas** block; imports/exports JSON Canvas `.canvas` files (#104) |
 | Page embeds (`![[page]]`) and block references | ✅ | Page embeds (#98); block links and block embeds (**Copy link to block**, **Copy block embed**) (#110) |
 | Page aliases | ✅ | Other names for a page, found by search, @ mentions and link suggestions (#108) |

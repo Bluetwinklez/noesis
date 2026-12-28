@@ -9,6 +9,7 @@ import { IngestionPipeline, mediaConsentKey } from '../ingestion/pipeline';
 import { getPdfJsLoader } from '../ingestion/extractors';
 import { requestMediaConsent } from '../features/sources/MediaConsent';
 import { applyPalette } from './palettes';
+import { relayErrorText } from './relay';
 import { t } from '../i18n';
 import type { Lang, MessageKey } from '../i18n';
 import { applyVisualTheme, visualThemeById } from './visual-themes';
@@ -201,6 +202,8 @@ const INBOX_ERRORS: Record<string, MessageKey> = {
 };
 
 export function errorMessage(e: unknown): string {
+  const relay = relayErrorText(e);
+  if (relay) return relay;
   const message = e instanceof Error ? e.message : String(e);
   return message in INBOX_ERRORS ? t(INBOX_ERRORS[message]) : message;
 }

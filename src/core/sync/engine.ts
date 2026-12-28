@@ -211,8 +211,10 @@ async function snapshot(tx: Executor, device: string, now: number): Promise<numb
  * The changes not yet handed to the transport, or null when there are none. Until `markExported`
  * confirms it, the same batch is returned again (after a crash between writing the file and
  * confirming it, the file and the next export agree), and those ops are no longer folded.
+ * `maxChars` ends a new batch early once its values add up to that much, for transports with a
+ * size limit per file; a batch always holds at least one change.
  */
-export async function exportBatch(db: Executor, limit = 5000): Promise<SyncBatch | null> {
+export async function exportBatch(db: Executor, limit = 5000, maxChars = Infinity): Promise<SyncBatch | null> {
   const exported = Number(await meta(db, 'exported')) || 0;
   const inflight = Number(await meta(db, 'inflight')) || 0;
   type Row = { seq: number; hlc: number; tbl: string; row_key: string; col: string; value: string | null; prev: number };
@@ -223,6 +225,9 @@ export async function exportBatch(db: Executor, limit = 5000): Promise<SyncBatch
     seen = parseJson<Record<string, number>>(await meta(db, 'inflight_seen'), {});
   } else {
     rows = await db.all<Row>('SELECT seq, hlc, tbl, row_key, col, value, prev FROM sync_ops WHERE seq > ? ORDER BY seq LIMIT ?', [exported, limit]);
+    let chars = 0;
+    const end = rows.findIndex((r, i) => (chars += (r.value?.length ?? 0) + r.row_key.length + 100) > maxChars && i > 0);
+    if (end > 0) rows = rows.slice(0, end);
     seen = Object.fromEntries(
       (await db.all<{ device: string; seq: number }>('SELECT device, seq FROM sync_peers ORDER BY device')).map((p) => [p.device, Number(p.seq)]),
     );

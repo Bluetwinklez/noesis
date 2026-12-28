@@ -4,6 +4,15 @@ Last updated: 2026-12-11 · Version 0.1.x (continuous builds) · Machine-readabl
 
 Status values: `done` (implemented and covered by an automated test or recorded evidence) · `in-progress` · `partial` · `not-started` · `blocked`.
 
+## Sync server (unreleased, 2026-12-22)
+
+Status: `in-progress`; not deployed and not tried on real devices. Design, limits and owner setup: [sync-relay.md](sync-relay.md).
+
+- `relay/`: Cloudflare Worker with a SQLite-backed Durable Object per chain. Sign-in secret from the sync code (HKDF, own label), chain id = its SHA-256, strict paths, batches and `workspace.json` written once, chunked blobs, limits, expiry after 365 unused days, chain deletion, switch for new chains. Deployed by hand with `.github/workflows/sync-relay.yml`.
+- `src/core/sync/relay.ts`, `src/app/relay.ts`: third transport beside the folder and OneDrive. Settings → Sync offers **Start sync** and **Join with QR or words** first, then **Other ways to sync**.
+- `src/core/sync/folder.ts`: a batch refused as already written is compared by content; a key label other than Noesis's own in `workspace.json` is refused; optional `readMany` and `batchChars`, which the folder and OneDrive do not use.
+- Tests: `tests/unit/relay-server.test.ts`, `relay-client.test.ts`, `relay-app.test.ts`, e2e `sync-relay.spec.ts` (a PC and a phone-sized browser). Attachments still do not sync, and there is no compaction.
+
 ## iOS and Android, first step (unreleased, 2026-12-11)
 
 Status: `in-progress`. Phone layout (`MobileShell`: notes and databases, full-text search, favorites, tasks, databases, trash, a sync status chip and offline-aware sync), mobile Tauri config, desktop-only code compiled out, and a CI workflow that builds an unsigned iOS IPA and an Android debug APK. Covered by `tests/e2e/mobile.spec.ts` (iPhone-sized touch screen). Not verified locally: the workflow and `tsc`/Playwright ran only in CI, and the apps have not been run on a real phone. Phone sync through OneDrive (Microsoft Graph, device code sign-in, sync code typed or scanned from a QR code on a PC) and Android secret storage in the Android Keystore are in; they need the owner's Microsoft app registration and have not run on a real phone. A TestFlight workflow (cloud signing, `testflight.yml`) is written but has not run with a real key; Google Play signing is open. See [mobile.md](mobile.md).

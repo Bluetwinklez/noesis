@@ -87,6 +87,10 @@ Store or Google Play yet. A workflow for TestFlight is ready and waits for the o
 
 ## Sync on the phone
 
+The recommended way is the sync server: **Join with QR or words** and nothing else to set up on the phone
+([sync-relay.md](sync-relay.md), which also has the owner's setup). It needs `NOESIS_SYNC_RELAY_URL` in the
+build. The rest of this section is about OneDrive, now under **Other ways to sync**.
+
 The PCs keep syncing through the "Noesis Sync" folder that the OneDrive app keeps on disk. A phone
 has no such folder, so it reads and writes the same files over the internet with Microsoft Graph.
 The folder format, the encryption (format 2) and the 24-word sync code are the same as on the PCs
@@ -238,7 +242,8 @@ the desktop site.
 
    Put them nowhere else: not in a variable, an issue or a chat. Lost line breaks and extra spaces
    in the key are repaired by the workflow.
-6. For OneDrive sign-in in this build, `NOESIS_MS_CLIENT_ID` must be set as well (see above).
+6. For the sync server in this build, `NOESIS_SYNC_RELAY_URL` must be set ([sync-relay.md](sync-relay.md)).
+   For OneDrive sign-in, `NOESIS_MS_CLIENT_ID` must be set as well (see above).
 
 ### Send a build
 
@@ -262,9 +267,9 @@ Apple asks for each build whether the app uses encryption that is not exempt fro
 project does not answer it: `ITSAppUsesNonExemptEncryption` is left out on purpose, so App Store
 Connect asks. The facts to answer with:
 
-- Connections to OneDrive, AI services and web pages use HTTPS. Part of it runs through the TLS library
+- Connections to the sync server, OneDrive, AI services and web pages use HTTPS. Part of it runs through the TLS library
   built into the app (rustls), not through iOS.
-- With sync on, notes are encrypted before they go to OneDrive: AES-256-GCM, with keys from
+- With sync on, notes are encrypted before they go to the sync server or OneDrive: AES-256-GCM, with keys from
   HKDF-SHA256 or, for older folders, PBKDF2-SHA256. These are published standard algorithms, run by
   the system's web view; there is no home-made cipher (`src/core/sync/folder.ts`).
 - Sync codes and sign-ins are kept in the iOS Keychain. The notes database itself is not encrypted.

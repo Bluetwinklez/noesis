@@ -86,6 +86,8 @@ jobs:
           # Client ID of the owner's Microsoft app registration for OneDrive sign-in (docs/mobile.md).
           # Not secret; without it the phone app says OneDrive is not set up.
           VITE_MS_CLIENT_ID: ${{ vars.NOESIS_MS_CLIENT_ID }}
+          # Address of the owner's sync server (docs/sync-relay.md). Not secret.
+          VITE_SYNC_RELAY_URL: ${{ vars.NOESIS_SYNC_RELAY_URL }}
         run: |
           export NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
           npx tauri android build --debug --apk --target aarch64 --ci
@@ -137,6 +139,8 @@ jobs:
           # Client ID of the owner's Microsoft app registration for OneDrive sign-in (docs/mobile.md).
           # Not secret; without it the phone app says OneDrive is not set up.
           VITE_MS_CLIENT_ID: ${{ vars.NOESIS_MS_CLIENT_ID }}
+          # Address of the owner's sync server (docs/sync-relay.md). Not secret.
+          VITE_SYNC_RELAY_URL: ${{ vars.NOESIS_SYNC_RELAY_URL }}
         run: |
           npx tauri ios build --no-sign --target aarch64 --ci --config "$RUNNER_TEMP/ios.conf.json"
           find src-tauri/gen/apple/build -name '*.ipa' -print | tee ipa-list.txt

@@ -26,7 +26,8 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   webServer: [
-    { command: 'npm run dev', url: 'http://localhost:1420', reuseExistingServer: true, timeout: 60_000 },
+    // The sync server's address is made up: tests answer for it with the relay's own code (tests/relay-server.ts).
+    { command: 'npm run dev', url: 'http://localhost:1420', reuseExistingServer: true, timeout: 60_000, env: { VITE_SYNC_RELAY_URL: 'https://relay.example.test' } },
     { command: 'node scripts/mock-ai-server.mjs 11435', url: 'http://127.0.0.1:11435/health', reuseExistingServer: true },
   ],
 });

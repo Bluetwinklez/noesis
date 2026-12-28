@@ -190,7 +190,7 @@ These checks are useful evidence, not a claim that every device or live AI provi
 
 - Preview software; installers are not code-signed (needs a purchased certificate).
 - Live AI provider compatibility, transcription and speech quality still need real-provider verification. OCR runs offline (Tesseract); accuracy on poor scans is limited.
-- Sync between PCs is in progress (change-log core only; shared-folder transport and UI are not built yet); no database encryption at rest or YouTube transcript import.
+- Sync covers text, databases and tasks, not attached files, and has not been tried on real devices much; the [sync server](docs/sync-relay.md) is new and must be deployed by whoever builds the app. No database encryption at rest or YouTube transcript import.
 - Local hashed vectors are a fallback, not a replacement for a trained embedding model (use Ollama or a cloud provider for real semantic search).
 - Direct PDF export embeds Roboto: emoji and CJK characters are dropped (use **Print…** for those).
 - The web clipper is installed in developer mode; it is not in the Chrome/Firefox stores yet.
