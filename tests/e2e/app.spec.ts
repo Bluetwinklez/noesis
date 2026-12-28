@@ -3010,6 +3010,9 @@ test('comments attach to selected text, are listed under the page, resolve and s
   await newPage(page, 'Draft');
   await editor(page).click();
   await page.keyboard.type('The budget needs review');
+  // The editor puts its own selection back once, about 20 ms after it gets focus. Keys sent faster than a
+  // person can press them land before that and lose the selection, so select after the text is saved.
+  await expect(page.getByText('Saved')).toBeVisible();
   await page.keyboard.press('Shift+ArrowLeft');
   for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowLeft');
   await page.getByRole('button', { name: 'Comment', exact: true }).click();

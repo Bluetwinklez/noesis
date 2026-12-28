@@ -22,6 +22,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test tests/e2e/diag.spec.ts --repeat-each=60 --retries=0 --reporter=list
+      - run: npx playwright test tests/e2e/app.spec.ts -g 'comments attach' --repeat-each=60 --retries=0 --reporter=list
         env:
           PW_CHANNEL: chromium
